@@ -53,9 +53,10 @@ export const ELICITATION_TIMEOUT_MS = 270_000;
  *            pods in 256Mi with no headroom at all. This stays under the grace period
  *            until remote-mcp-server drains in-flight calls on shutdown.
  *
- * `BROWSERSTACK_RUN_SETTLE_MS` overrides both, read per call so it can be tuned or taken
- * to 0 (today's behaviour) without a release — the same reason `ASK_BROWSERSTACK_DISABLED`
- * is not fixed at boot.
+ * `BROWSERSTACK_RUN_SETTLE_MS` overrides both, and 0 disables the wait entirely. It is a
+ * startup setting like the rest of this tool's configuration, so it is read once onto the
+ * config singleton (rules/tool-design.md) instead of from `process.env` here — which also
+ * gives the remote wrapper, which forwards only env it knows about, one place to look.
  */
 export const RUN_SETTLE_STDIO_MS = 90_000;
 export const RUN_SETTLE_HOSTED_MS = 20_000;
@@ -65,8 +66,8 @@ export const RUN_SETTLE_INTERVAL_MS = 3_000;
 
 /** The ceiling for this process, honouring the override. 0 disables the wait entirely. */
 export function runSettleCeilingMs(): number {
-  const raw = process.env.BROWSERSTACK_RUN_SETTLE_MS;
-  if (raw !== undefined && /^\d+$/.test(raw.trim())) return Number(raw.trim());
+  const override = appConfig.BROWSERSTACK_RUN_SETTLE_MS;
+  if (override !== undefined) return override;
   return appConfig.REMOTE_MCP ? RUN_SETTLE_HOSTED_MS : RUN_SETTLE_STDIO_MS;
 }
 
@@ -78,7 +79,7 @@ export class AskError extends Error {}
  *
  * The only setting here still read from `process.env` per call, and deliberately: a kill
  * switch that needs a process restart is slowest exactly when it is needed fastest. The
- * other three are on the config singleton (rules/tool-design.md).
+ * other four are on the config singleton (rules/tool-design.md).
  */
 export function isEnabled(): boolean {
   return (process.env.ASK_BROWSERSTACK_DISABLED || "").toLowerCase() !== "true";

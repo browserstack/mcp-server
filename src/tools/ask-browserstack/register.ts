@@ -839,6 +839,9 @@ export function addAskBrowserStackAITool(
           {
             ceilingMs: runSettleCeilingMs(),
             intervalMs: RUN_SETTLE_INTERVAL_MS,
+            // The caller's cancellation ends the wait: nothing downstream of a tool call
+            // the client has abandoned is worth the ceiling.
+            signal: extra?.signal,
             onWait: (elapsed) =>
               notify(
                 `BrowserStack AI is still working (${Math.round(elapsed / 1000)}s)`,

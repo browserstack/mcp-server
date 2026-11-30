@@ -128,9 +128,9 @@ const PRODUCT_TITLES: Record<string, string> = {
  */
 export function agentToolDescription(product: string): string {
   return (
-    `Use this tool to run a BrowserStack AI agent for ${agentProductTitle(product)}, ` +
-    "not askBrowserStackAI or individual tools. The agent does the whole task and asks " +
-    "before saving. Agents: see `agent`."
+    `Run a BrowserStack AI agent for ${agentProductTitle(product)}, not ` +
+    "askBrowserStackAI or single tools. It does the whole task and asks before saving. " +
+    "Agents: see `agent`."
   );
 }
 
@@ -139,13 +139,20 @@ export function agentProductTitle(product: string): string {
   return PRODUCT_TITLES[product] || product;
 }
 
-/** The `agent` parameter's description: the agents, one line each. */
+/**
+ * The `agent` parameter's description: what a handle does not say on its own.
+ *
+ * `agent` is a `z.enum`, so EVERY handle is already in the schema the client reads. A line
+ * per agent repeated them there in prose; this annotates only the agents whose handle
+ * leaves the choice open, so the field carries nothing the enum already carries.
+ */
 export function agentParamDescription(agents: AgentDoc[]): string {
   return agents
     .map((agent) => {
       const line = agentTagline(agent);
-      return `- ${agentHandle(agent)}${line ? `: ${line}` : ""}`;
+      return line ? `- ${agentHandle(agent)}: ${line}` : "";
     })
+    .filter(Boolean)
     .join("\n");
 }
 

@@ -135,23 +135,47 @@ export async function settleRun(
     onWait?: (elapsedMs: number) => void;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
+    /**
+     * The call's cancellation signal. A client that has given up — a cancelled tool call, a
+     * closed transport — must not leave this waiting out the ceiling and then reading the
+     * run again on a connection nobody is listening to. The wait ends at the next
+     * checkpoint and returns the last reading, exactly as running out of ceiling does.
+     */
+    signal?: AbortSignal;
   },
 ): Promise<{ status: number; body: unknown }> {
   const now = opts.now ?? (() => Date.now());
-  const sleep =
-    opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const sleep = opts.sleep ?? ((ms: number) => abortableSleep(ms, opts.signal));
   const started = now();
   let latest = await read();
   // `ceilingMs <= 0` disables the wait: one read, as before.
   while (
     stillWorking(latest) &&
+    !opts.signal?.aborted &&
     now() - started + opts.intervalMs <= opts.ceilingMs
   ) {
     opts.onWait?.(now() - started);
     await sleep(opts.intervalMs);
+    // Checked again after the sleep, which is where cancellation almost always lands: a
+    // read started here would outlive the call it belongs to.
+    if (opts.signal?.aborted) break;
     latest = await read();
   }
   return latest;
+}
+
+/** `setTimeout`, cut short when the call is cancelled, so the wait ends with it. */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 export function conversationResult(

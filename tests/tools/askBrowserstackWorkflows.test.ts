@@ -163,6 +163,56 @@ describe("settling a run before the model sees it", () => {
     expect(reads).toBe(1);
   });
 
+  /**
+   * A cancelled tool call must take the wait with it. Without this the client is gone and
+   * the server sits out the whole ceiling, re-reading the run on a connection nobody is
+   * listening to — up to 90s on stdio, every time somebody presses escape.
+   */
+  it("stops when the call is cancelled, and hands back the last reading", async () => {
+    const controller = new AbortController();
+    const clock = fakeTime();
+    let reads = 0;
+    const out = await settleRun(
+      async () => {
+        reads += 1;
+        // Cancelled while the first wait is in flight, which is where it lands in life.
+        if (reads === 1) controller.abort();
+        return reading("running");
+      },
+      {
+        ceilingMs: 90_000,
+        intervalMs: 3_000,
+        signal: controller.signal,
+        sleep: clock.sleep,
+        now: clock.now,
+      },
+    );
+    expect(out.body).toMatchObject({ status: "running" });
+    expect(reads).toBe(1);
+  });
+
+  it("reads once and no more when the call was already cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const clock = fakeTime();
+    let reads = 0;
+    await settleRun(
+      async () => {
+        reads += 1;
+        return reading("running");
+      },
+      {
+        ceilingMs: 90_000,
+        intervalMs: 3_000,
+        signal: controller.signal,
+        sleep: clock.sleep,
+        now: clock.now,
+      },
+    );
+    expect(reads).toBe(1);
+    expect(clock.elapsed).toBe(0);
+  });
+
   it("surfaces a failed read instead of sitting on it", async () => {
     const { out, reads } = await settle([reading("running", 503)]);
     expect(out.status).toBe(503);

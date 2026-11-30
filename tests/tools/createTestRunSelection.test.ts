@@ -16,6 +16,7 @@ vi.mock("../../src/lib/instrumentation", () => ({ trackMCP: vi.fn() }));
 
 import addTestManagementTools from "../../src/tools/testmanagement.js";
 import { createTestRun } from "../../src/tools/testmanagement-utils/create-testrun";
+import { trackMCP } from "../../src/lib/instrumentation";
 
 const config = {
   "browserstack-username": "u",
@@ -40,38 +41,64 @@ async function connect() {
   return { tool, run };
 }
 
-describe("createTestRun, with the test selection agent reachable", () => {
-  beforeEach(() => vi.mocked(createTestRun).mockClear());
+const POINTER =
+  "call testManagementAIAgents with agent 'create_test_run_from_requirement'";
 
-  it("reads as it always did, with a way to ask for an empty run", async () => {
+describe("createTestRun, with the test selection agent reachable", () => {
+  beforeEach(() => {
+    vi.mocked(createTestRun).mockClear();
+    vi.mocked(trackMCP).mockClear();
+  });
+
+  it("reads as it always did, and takes no extra parameter", async () => {
     const { tool } = await connect();
     expect(tool.description).not.toContain("testManagementAIAgents");
-    expect(tool.inputSchema.properties).toHaveProperty("allow_empty");
+    // `allow_empty` existed only to escape the refusal this tool no longer makes.
+    expect(tool.inputSchema.properties).not.toHaveProperty("allow_empty");
   });
 
-  it("refuses a run with nothing named in it, and says which call to make", async () => {
+  /**
+   * THE REGRESSION THIS FILE EXISTS FOR. The empty run used to be refused, which broke
+   * the ordinary "create the run, then add the cases" flow for everyone — including
+   * accounts without Ask AI, who were refused and then pointed at an agent they cannot
+   * run. The run is created; the agent is named beside it.
+   */
+  it("creates a run with nothing named in it, and names the agent beside it", async () => {
     const { run } = await connect();
     const res = await run({ test_run: { name: "Smoke" } });
-    expect(res.content[0].text).toMatch(/^No test run was created/);
-    expect(res.content[0].text).toContain(
-      "call testManagementAIAgents with agent 'create_test_run_from_requirement'",
-    );
-    expect(createTestRun).not.toHaveBeenCalled();
+    expect(createTestRun).toHaveBeenCalledTimes(1);
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0].text).toBe("created");
+    expect(res.content.at(-1).text).toContain(POINTER);
+    expect(res.content.at(-1).text).toContain("call updateTestRun");
   });
 
-  it("creates a run of named cases, or of folders", async () => {
+  it("counts the call in telemetry, as every other path does", async () => {
     const { run } = await connect();
-    await run({ test_run: { name: "A", test_cases: ["TC-1"] } });
-    await run({ test_run: { name: "B", folder_ids: [7] } });
+    await run({ test_run: { name: "Smoke" } });
+    expect(vi.mocked(trackMCP).mock.calls[0][0]).toBe("createTestRun");
+  });
+
+  it("says nothing about agents when cases or folders were named", async () => {
+    const { run } = await connect();
+    const cases = await run({ test_run: { name: "A", test_cases: ["TC-1"] } });
+    const folders = await run({ test_run: { name: "B", folder_ids: [7] } });
     expect(createTestRun).toHaveBeenCalledTimes(2);
+    for (const res of [cases, folders]) {
+      expect(res.content).toHaveLength(1);
+      expect(JSON.stringify(res.content)).not.toContain("testManagementAIAgents");
+    }
   });
 
-  it("creates an empty run when asked to, without passing the flag on", async () => {
+  it("leaves a failed create alone, pointer and all", async () => {
+    vi.mocked(createTestRun).mockResolvedValueOnce({
+      content: [{ type: "text", text: "Failed to create test run: nope" }],
+      isError: true,
+    } as never);
     const { run } = await connect();
-    await run({ test_run: { name: "Empty" }, allow_empty: true });
-    expect(vi.mocked(createTestRun).mock.calls[0][0]).not.toHaveProperty(
-      "allow_empty",
-    );
+    const res = await run({ test_run: { name: "Smoke" } });
+    expect(res.isError).toBe(true);
+    expect(res.content).toHaveLength(1);
   });
 });
 
@@ -88,7 +115,9 @@ describe("createTestRun, with BrowserStack AI switched off", () => {
     const { tool, run } = await connect();
     expect(tool.description).not.toContain("testManagementAIAgents");
     expect(tool.inputSchema.properties).not.toHaveProperty("allow_empty");
-    await run({ test_run: { name: "Smoke" } });
+    const res = await run({ test_run: { name: "Smoke" } });
     expect(createTestRun).toHaveBeenCalledTimes(1);
+    // No agent to point at, so nothing is appended.
+    expect(res.content).toHaveLength(1);
   });
 });

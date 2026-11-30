@@ -78,7 +78,7 @@ async function connect(
 }
 
 describe("testManagementAIAgents", () => {
-  it("lists every agent on `agent`, one line each, and keeps its own text short", async () => {
+  it("puts every agent in `agent`'s enum, annotating only those that need it", async () => {
     const { client } = await connect();
     const tool = (await client.listTools()).tools.find(
       (t) => t.name === "testManagementAIAgents",
@@ -89,8 +89,9 @@ describe("testManagementAIAgents", () => {
     expect(agent.description).toContain(
       "- find_duplicate_test_cases: find duplicate or overlapping test cases in a folder or a project",
     );
-    // No handle or tagline authored: the handle comes from the name, and no line is added.
-    expect(agent.description).toMatch(/\n- selection$/);
+    // No tagline authored, and the handle is already in `enum` — so no line repeats it
+    // in prose. The field carries only what the schema beside it does not.
+    expect(agent.description).not.toMatch(/- selection/);
     expect(tool.inputSchema.required).toEqual(["agent"]);
     expect(tool.inputSchema.properties).not.toHaveProperty("product");
   });
@@ -189,7 +190,7 @@ describe("testManagementAIAgents", () => {
       (t) => t.name === "testManagementAIAgents",
     )!;
     expect(tool.description).toMatch(
-      /^Use this tool to run a BrowserStack AI agent for Test Management, not askBrowserStackAI/,
+      /^Run a BrowserStack AI agent for Test Management, not askBrowserStackAI or single tools\./,
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
   });

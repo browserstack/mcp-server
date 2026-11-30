@@ -766,15 +766,10 @@ export default function addTestManagementTools(
   const selection = selectionCall();
   tools.createTestRun = server.tool(
     "createTestRun",
-    // The description stays as it was: the pointer is in the refusal below, which a
-    // client reads only when it asks for a run with nothing chosen.
+    // The description stays as it was: the pointer is appended to the result below, and
+    // only on the run that leaves the client somewhere to go.
     "Create a test run in BrowserStack Test Management." + NEEDS_PROJECT_ID,
-    selection
-      ? CreateTestRunSchema.extend({
-          // Undescribed: the refusal that needs it says when to send it.
-          allow_empty: z.boolean().optional(),
-        }).shape
-      : CreateTestRunSchema.shape,
+    CreateTestRunSchema.shape,
     {
       title: "Create Test Run",
       readOnlyHint: false,
@@ -782,31 +777,34 @@ export default function addTestManagementTools(
       destructiveHint: false,
       idempotentHint: false,
     },
-    (args) => {
-      const { allow_empty, ...run } = args as typeof args & {
-        allow_empty?: boolean;
-      };
-      // A run with nothing in it is rarely what was asked for: usually the request was a
-      // run for a requirement or a goal, and the cases were never chosen.
+    async (args) => {
+      const result = await createTestRunTool(args, config, server);
+      // A run with nothing in it is OFTEN, not always, a request that meant "build me a
+      // run for this requirement" with the cases never chosen.
+      //
+      // IT IS A GUESS, SO IT MUST NOT COST ANYTHING WHEN IT IS WRONG. Refusing the call on
+      // it broke the ordinary createTestRun-then-updateTestRun flow for every caller, and
+      // an account without Ask AI was refused and then pointed at an agent it cannot run.
+      // The run is created and the pointer rides along instead: right, and the agent is
+      // named; wrong, and the caller has the run it asked for and one line to ignore.
       const named =
-        (run.test_run?.test_cases?.length || 0) +
-        (run.test_run?.folder_ids?.length || 0);
-      if (selection && !allow_empty && named === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                "No test run was created: no test cases or folders were named. To build a " +
-                "run for a requirement, a release or a goal such as smoke or regression, " +
-                `BrowserStack's test selection agent chooses the cases: ${selection}. ` +
-                "To create an empty run on purpose, call createTestRun again with " +
-                "allow_empty: true.",
-            },
-          ],
-        };
-      }
-      return createTestRunTool(run, config, server);
+        (args.test_run?.test_cases?.length || 0) +
+        (args.test_run?.folder_ids?.length || 0);
+      if (!selection || named > 0 || result.isError) return result;
+      return {
+        ...result,
+        content: [
+          ...(result.content ?? []),
+          {
+            type: "text" as const,
+            text:
+              "This run has no test cases in it yet. To fill a run for a requirement, a " +
+              "release or a goal such as smoke or regression, BrowserStack's test " +
+              `selection agent chooses the cases: ${selection}. To choose them yourself, ` +
+              "call updateTestRun.",
+          },
+        ],
+      };
     },
   );
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "f1a4f17e_2026-11-23T06:37:09Z",
+  "build_id": "c9b912c2_2026-11-30T06:41:25Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -361,9 +361,37 @@
           {
             "name": "test_plan_ids",
             "type": "array",
-            "required": true,
             "minItems": 1,
             "description": "Plan INTEGER ids. Three body shapes are accepted and tried in this order: test_plan.ids, then ids, then test_plan_ids — the first one present wins, so do not send two. Every entry is run through to_i and anything that yields 0 is silently dropped, so a TP-NNN identifier is discarded without an error."
+          },
+          {
+            "name": "ids",
+            "type": "array",
+            "minItems": 1,
+            "json_path": "/test_plan/ids",
+            "example": [
+              12,
+              13
+            ],
+            "description": "Plan INTEGER ids, sent as test_plan.ids. Use this INSTEAD of test_plan_ids whenever you also send stp_ids or de_selected_ids: those exist only inside the test_plan object, and once test_plan is present the flat test_plan_ids is not read. Same to_i coercion: TP-NNN becomes 0 and is dropped."
+          },
+          {
+            "name": "stp_ids",
+            "type": "array",
+            "json_path": "/test_plan/stp_ids",
+            "example": [
+              34
+            ],
+            "description": "Sub-plan INTEGER ids selected alongside their parents. Sending this declares sub-plan intent, and archive then checks every selected parent: it is archived only if all of its sub-plans are selected too. Otherwise the parent is skipped and listed in skipped_parent_ids."
+          },
+          {
+            "name": "de_selected_ids",
+            "type": "array",
+            "json_path": "/test_plan/de_selected_ids",
+            "example": [
+              13
+            ],
+            "description": "Plan ids to take back out of the selection (both ids and stp_ids) before anything else is evaluated."
           }
         ],
         "intent": "Archive test plans in bulk — the reversible way to get plans out of the active listing; use this instead of delete whenever the user might want them back",
@@ -372,11 +400,15 @@
           "async",
           "unique_id",
           "plans",
-          "count"
+          "count",
+          "failed",
+          "skipped_parent_ids",
+          "skipped_stp_ids",
+          "history_skipped_ids"
         ],
         "responses": {
           "200": {
-            "description": "Sync (<= 30 ids): `{success, plans, count}`. Async (above the threshold): `{success, async: true, unique_id}` — the plans are not archived yet.\n",
+            "description": "Sync (<= 30 ids): `{success, count, failed, skipped_parent_ids, skipped_stp_ids, history_skipped_ids, plans}`. Async (above the threshold): `{success, async: true, unique_id}` — the plans are not archived yet. When every selected parent is skipped the body is `{success: true, count: 0, failed: [], skipped_parent_ids, skipped_stp_ids}` with no plans.\n",
             "schema": {
               "$schema": "V1TestPlanBulkResponse__BulkArchiveTestPlans"
             }
@@ -423,7 +455,8 @@
           }
         },
         "guidance": [
-          "Archiving is gated on a group feature flag. When the flag is off the call returns 404 with {success: false, errors: 'Feature not available'} — a 404 here means the feature is unavailable, NOT that the plans are missing. The same gate covers bulk-retrieve and both archived reads.",
+          "Archive is strict about sub-plans. A parent whose sub-plans are not all selected (stp_ids) is skipped and reported in skipped_parent_ids, and a sub-plan sent without its parent selected is skipped and reported in skipped_stp_ids. A flat list of plan ids declares no sub-plan intent, but a sub-plan id in it is still skipped when its parent is not in the list.",
+          "Skipped is not failed: the call is still 200 with success true, and when every selected parent is skipped the count is 0 and there is no plans key. Read skipped_parent_ids and skipped_stp_ids before treating the archive as done. Above the async threshold only success, async and unique_id come back, so the skipped lists are not in that reply.",
           "Permission is the test-plan DELETE right, not write. A user who can create and edit plans can still be 403'd here, and on restore and on the archived listing/count.",
           "Ids are coerced with to_i: 'TP-12' and any non-numeric entry become 0 and are dropped silently. If every id drops the call is 400 {success: false, errors: 'Please provide test plan ids'} — the same error you get for an empty list.",
           "More than 30 ids is handed to a background job and returns {success: true, async: true, unique_id} — NOTHING is archived yet at that moment. Re-read the plans (or the archived listing) to confirm; there is no job-status endpoint for this in the profile.",
@@ -2057,9 +2090,37 @@
           {
             "name": "test_plan_ids",
             "type": "array",
-            "required": true,
             "minItems": 1,
             "description": "Plan INTEGER ids. Three body shapes are accepted and tried in this order: test_plan.ids, then ids, then test_plan_ids — the first one present wins. Entries are coerced with to_i and anything yielding 0 is silently dropped, so a TP-NNN identifier is discarded without an error."
+          },
+          {
+            "name": "ids",
+            "type": "array",
+            "minItems": 1,
+            "json_path": "/test_plan/ids",
+            "example": [
+              12,
+              13
+            ],
+            "description": "Plan INTEGER ids, sent as test_plan.ids. Use this INSTEAD of test_plan_ids whenever you also send stp_ids or de_selected_ids: those exist only inside the test_plan object, and once test_plan is present the flat test_plan_ids is not read. Same to_i coercion: TP-NNN becomes 0 and is dropped."
+          },
+          {
+            "name": "stp_ids",
+            "type": "array",
+            "json_path": "/test_plan/stp_ids",
+            "example": [
+              34
+            ],
+            "description": "Sub-plan INTEGER ids to restore alongside their parents. Restore is flexible about hierarchy: a parent does not need all of its sub-plans selected and nothing is skipped for that."
+          },
+          {
+            "name": "de_selected_ids",
+            "type": "array",
+            "json_path": "/test_plan/de_selected_ids",
+            "example": [
+              13
+            ],
+            "description": "Plan ids to take back out of the selection (both ids and stp_ids) before anything else is evaluated."
           }
         ],
         "intent": "Restore archived test plans in bulk — puts them back into the normal plan listing; this is the undo for a bulk archive",
@@ -2068,11 +2129,17 @@
           "async",
           "unique_id",
           "plans",
-          "count"
+          "count",
+          "failed",
+          "skipped_parent_ids",
+          "skipped_stp_ids",
+          "history_skipped_ids",
+          "runs_not_restored",
+          "skipped_parent_in_bin"
         ],
         "responses": {
           "200": {
-            "description": "Sync (<= 30 ids): `{success, plans, count}`. Async (above the threshold): `{success, async: true, unique_id}` — the plans are not restored yet.\n",
+            "description": "Sync (<= 30 ids): `{success, count, failed, skipped_parent_ids, skipped_stp_ids, history_skipped_ids, runs_not_restored, skipped_parent_in_bin, plans}`. Async (above the threshold): `{success, async: true, unique_id}` — the plans are not restored yet.\n",
             "schema": {
               "$schema": "V1TestPlanBulkResponse__BulkRestoreArchivedTestPlans"
             }
@@ -2120,7 +2187,7 @@
         },
         "guidance": [
           "Find the ids to restore with the archived-plans listing — archived plans do not appear in the normal plan list at all.",
-          "Same group feature flag as archive: when it is off this returns 404 with {success: false, errors: 'Feature not available'}, which is a feature gap, not a missing plan.",
+          "Restore is flexible about hierarchy: a parent can come back without all of its sub-plans, and sub-plans can be restored on their own, so skipped_parent_ids and skipped_stp_ids come back empty. The one exception is a sub-plan whose parent is still archived — it is held back, not restored, and its parent is reported in skipped_parent_in_bin. Restore the parent in the same call to bring the sub-plan back.",
           "Permission is the test-plan DELETE right, not write.",
           "More than 30 ids goes async and returns {success: true, async: true, unique_id} — nothing is restored yet. Re-read the archived listing to confirm.",
           "Ids are coerced with to_i and zeroes dropped; if every id drops you get 400 {success: false, errors: 'Please provide test plan ids'}.",
@@ -6381,6 +6448,24 @@
             "type": "array",
             "description": "Test runs to link, as run INTEGER ids (a run's `uuid`, not its TR-NNN `id`). Linking MOVES a run: it leaves whatever plan held it, with nothing in the 200 to say so.",
             "json_path": "/test_plan/test_runs"
+          },
+          {
+            "name": "is_dynamic",
+            "type": "boolean",
+            "json_path": "/test_plan/is_dynamic",
+            "description": "Turns on the dynamic-link setting, under which dynamic_filter selects the test runs to match. Cast to a boolean, so 'true' and true both work."
+          },
+          {
+            "name": "dynamic_filter",
+            "type": "object",
+            "json_path": "/test_plan/dynamic_filter",
+            "description": "Filter used for dynamic linking: an object whose `q` is a test-run filter in the same format as the test-run list q. Only read when it is an object; it is translated into the run-match filter when saved.",
+            "fields": [
+              {
+                "name": "q",
+                "type": "object"
+              }
+            ]
           }
         ],
         "intent": "Create a test plan to group test runs for a release or milestone — or create a SUB-plan under an existing plan by setting parent_plan_id",
@@ -6443,7 +6528,8 @@
           "An upstream rejection of the payload is reported as HTTP 404 with {success: false, error: 'Invalid Params'} — a 404 from this endpoint usually means a bad body, not a missing project.",
           "Linked issues are processed on a background job, so they are usually absent from the plan you get back in this response even though the call succeeded. Re-read the plan to see them.",
           "Carry `test_plan.id` (the integer) forward for every other v1 plan route; `test_plan.identifier` is the TP-NNN (STP-NNN for a sub-plan) used for display and by the newer API surface.",
-          "The reply is the re-read plan under a top-level `test_plan` key — there is no `data` wrapper."
+          "The reply is the re-read plan under a top-level `test_plan` key — there is no `data` wrapper.",
+          "is_dynamic and dynamic_filter go inside the `test_plan` object like every other field. dynamic_filter is only read when it is an object, and its q is translated into the test-run match filter on save, so send q in the test-run filter format."
         ],
         "returns": [
           "success",
@@ -17062,7 +17148,7 @@
           {
             "name": "q",
             "type": "object",
-            "description": "Filter object (must be a nested object, not a string, or the call is 400). Recognised keys include query (free text), tags, ids, parent_plan_id, owner, team, created_at / created_between, days_left, overdue_days, tp_custom_fields, issue_type + issue_ids (both needed together), and match. Keys outside that set are ignored silently.",
+            "description": "Filter object (a nested object, not a string, or 400). Keys: query (free text), tags, ids, parent_plan_id, owner, team, created_at / created_between, days_left, overdue_days, tp_custom_fields, issue_type + issue_ids (together), match, and the picker filters parent_plan_id_null, parent_plan_id_notnull, parent_plan_id_notequal, id_notequal, has_sub_plans (see guidance). Others are ignored silently.",
             "fields": [
               {
                 "name": "query",
@@ -17119,6 +17205,26 @@
               {
                 "name": "match",
                 "type": "object"
+              },
+              {
+                "name": "parent_plan_id_null",
+                "type": "string"
+              },
+              {
+                "name": "parent_plan_id_notnull",
+                "type": "string"
+              },
+              {
+                "name": "parent_plan_id_notequal",
+                "type": "string"
+              },
+              {
+                "name": "id_notequal",
+                "type": "string"
+              },
+              {
+                "name": "has_sub_plans",
+                "type": "string"
               }
             ]
           },
@@ -17135,7 +17241,7 @@
           {
             "name": "filter_mapping",
             "type": "boolean",
-            "description": "Id-picker mode: raises the page size to 5000 but returns ONLY {id, identifier} per plan — no name, no status, no dates. Do not use it to read plan detail."
+            "description": "Id-picker mode: raises the page size to 5000 but returns ONLY {id, identifier, parent_plan_id, sub_plans_count} per plan — no name, no status, no dates. Do not use it to read plan detail."
           }
         ],
         "intent": "Page through a project's test plans — filter by status, search and sort, and optionally include sub-plans; this is how you resolve a plan name a user mentioned to the integer id every other v1 plan route needs",
@@ -17167,11 +17273,12 @@
         "guidance": [
           "Sub-plans are hidden by default. Without include_sub_plans=true you see only top-level plans, so a sub-plan the user named will look missing.",
           "An invalid `status` is a 200 trap: the response is HTTP 200 with {success: false, error: 'Check query params for test plan status'} and no plans. Branch on `success`, not on the status code.",
-          "Page size is fixed at 30 and there is no per_page parameter. Page with `p` and stop using the `info` envelope. filter_mapping=true is the only way to get more rows and it strips every row down to {id, identifier}.",
+          "Page size is fixed at 30 and there is no per_page parameter. Page with `p` and stop using the `info` envelope. filter_mapping=true is the only way to get more rows and it strips every row down to {id, identifier, parent_plan_id, sub_plans_count}.",
           "`count` is {active, completed} for the whole project (active = every plan not completed), not for the current page — do not use it as a page total.",
           "Each row carries both ids: `id` is the integer every v1 plan route takes, `identifier` is the TP-NNN / STP-NNN for display. Carry the integer forward.",
           "Rows are full plan objects, same serializer as the single-plan read, unless a minify/skip-analytics path trims them — a group-level flag can turn that on without you asking, so check for the fields you need rather than assuming.",
           "`q` must be sent as a nested object; a scalar q is 400 'Invalid Params: q should be a ActionController::Parameters'. Custom-field filters inside q.tp_custom_fields are validated and a bad field id fails the whole request.",
+          "Picker filters inside q take strings. parent_plan_id_null='true' keeps top-level plans only; parent_plan_id_notnull='true' keeps sub-plans only; has_sub_plans='false' keeps plans that have no sub-plans; id_notequal and parent_plan_id_notequal take one integer id (digits only, anything else is ignored) and drop that plan, or keep only sub-plans whose parent is a different plan. When parent_plan_id_notequal is a valid id, parent_plan_id_notnull is not applied.",
           "Archived plans are NOT in this listing under any filter — they have their own archived listing.",
           "Needs the test-plan VIEW permission."
         ],
@@ -21533,7 +21640,7 @@
             "name": "name",
             "type": "string",
             "json_path": "/test_plan/name",
-            "description": "Plan name. EFFECTIVELY REQUIRED on any content edit: the server's edit branch is gated on name being present, so omitting it rejects the whole call with 400 'Invalid Update Params' however valid the rest is. Read the plan first and echo the current name back unchanged."
+            "description": "Plan name. EFFECTIVELY REQUIRED on any content edit: the server's edit branch is gated on name being present, so omitting it rejects the whole call with 400 'Invalid Update Params' however valid the rest is. Exempt: a body that sets only reviewers, is_dynamic or dynamic_filter (no plan_status). Read the plan first and echo the current name back unchanged."
           },
           {
             "name": "description",
@@ -21587,7 +21694,7 @@
           {
             "name": "reviewers",
             "type": "array",
-            "description": "Reviewer user ids; the list REPLACES the current reviewers. Omit the key to leave reviewers untouched, send [] to clear them. A reviewers-only body is the one edit that does not need `name`.",
+            "description": "Reviewer user ids; the list REPLACES the current reviewers. Omit the key to leave reviewers untouched, send [] to clear them. A reviewers-only body does not need `name`.",
             "json_path": "/test_plan/reviewers"
           },
           {
@@ -21627,6 +21734,24 @@
             "type": "array",
             "description": "The plan's linked test runs, as run INTEGER `uuid`s. This REPLACES the whole link set rather than appending; [] unlinks everything; omitting the key leaves the linkage alone. Applied even alongside a status transition.",
             "json_path": "/test_plan/test_runs"
+          },
+          {
+            "name": "is_dynamic",
+            "type": "boolean",
+            "json_path": "/test_plan/is_dynamic",
+            "description": "Turns the dynamic-link setting on or off, under which dynamic_filter selects the test runs to match. Cast to a boolean. Ignored on a completed plan."
+          },
+          {
+            "name": "dynamic_filter",
+            "type": "object",
+            "json_path": "/test_plan/dynamic_filter",
+            "description": "Filter used for dynamic linking: an object whose `q` is a test-run filter in the same format as the test-run list q. Only read when it is an object; it is translated into the run-match filter when saved. Ignored on a completed plan.",
+            "fields": [
+              {
+                "name": "q",
+                "type": "object"
+              }
+            ]
           }
         ],
         "intent": "Edit a test plan or sub-plan — rename it, change its dates, owner, tags, custom fields or reviewers, move its status forward, or replace the set of test runs it groups",
@@ -21683,13 +21808,14 @@
         },
         "guidance": [
           "Everything goes inside a `test_plan` object. A flat body is rejected before any field is read.",
-          "name IS REQUIRED on every content edit, including one that only touches test_runs or tags. Omit it and the call is 400 {success: false, error: 'Invalid Update Params'} however valid the rest of the body is. Read the plan first and echo its current name back unchanged. Only a pure plan_status transition and a reviewers-only edit are exempt.",
+          "name IS REQUIRED on every content edit, including one that only touches test_runs or tags. Omit it and the call is 400 {success: false, error: 'Invalid Update Params'} however valid the rest of the body is. Read the plan first and echo its current name back unchanged. Only a pure plan_status transition and an edit that sets only reviewers, is_dynamic or dynamic_filter are exempt.",
           "A status transition and a content edit are mutually exclusive branches, not one merged write. When plan_status differs from the plan's current status, ONLY the dates and the new status are applied — name, description, tags, issues, owner and parent_plan_id in the same body are silently discarded, with a 200 and no warning. Rename first, then transition.",
           "Moving to 'started' requires a valid start_date in the SAME request (400 'Invalid start_date'); moving to 'completed' requires end_date (400 'Invalid end_date'). The plan's stored dates are not used as a fallback.",
           "Status only moves forward one step: new -> started -> completed. new -> completed is 400 'Cannot directly complete test plan' and started -> new is 400 'Cannot revert started test plan'.",
           "A completed plan is FROZEN — even a rename is refused with 400 'Cannot update completed test plan'. Complete it last.",
           "Run ids in test_runs are the INTEGER `uuid` from a run read, NOT the TR-NNN string that every run endpoint puts in `id`. And linking MOVES a run: a run belongs to at most one plan, so linking silently unlinks it from whichever plan held it, with nothing in the 200 to say so. Read the runs' current membership first.",
           "test_runs REPLACES the link set — send the full list you want, not just the additions. An empty array unlinks every run.",
+          "is_dynamic and dynamic_filter are applied by the same edit and are ignored on a completed plan. dynamic_filter is only read when it is an object, and its q is translated into the test-run match filter on save.",
           "parent_plan_id cannot promote or demote: a top-level plan can never become a sub-plan and a sub-plan can never become top-level. Moving a sub-plan between parents only takes effect while the plan is still `new`.",
           "Plans keep no version history. An overwritten name, description, date or tag list is gone for good — there is no prior revision to restore.",
           "Upstream rejections (for example the review gate that blocks completing an unapproved plan) come back as 422 {success: false, error_code, error}, while the local rule violations above are 400 {success: false, error}.",
@@ -43970,6 +44096,36 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "failed": {
+            "type": "array",
+            "description": "Per-item failures; empty when nothing failed."
+          },
+          "skipped_parent_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Always empty on restore; restore does not skip parents."
+          },
+          "skipped_stp_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Always empty on restore; restore does not skip sub-plans for hierarchy."
+          },
+          "history_skipped_ids": {
+            "type": "array",
+            "description": "Plan ids skipped for history reasons; usually empty."
+          },
+          "runs_not_restored": {
+            "type": "integer",
+            "description": "Number of linked runs that could not be re-linked to the restored plans."
+          },
+          "skipped_parent_in_bin": {
+            "type": "array",
+            "description": "Parents that are still archived, whose sub-plans were therefore held back instead of restored."
           }
         }
       },
@@ -44014,6 +44170,28 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "failed": {
+            "type": "array",
+            "description": "Per-item failures; empty when nothing failed."
+          },
+          "skipped_parent_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Selected parent plans left out because some of their sub-plans were not selected."
+          },
+          "skipped_stp_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Selected sub-plans that were left out because their parent was excluded or was not selected."
+          },
+          "history_skipped_ids": {
+            "type": "array",
+            "description": "Plan ids skipped for history reasons; usually empty."
           }
         }
       },
@@ -49103,7 +49281,7 @@
         }
       },
       "V1TestPlanListResponse": {
-        "description": "A page of v1 test plans. Rows use the same serializer as the single-plan read. `count` is a project-wide {active, completed} rollup, NOT a page total — page with `info`. `filter_details` appears only when filter_details=true was sent together with an owner or custom-field filter. In id-picker mode (filter_mapping=true) each row is reduced to {id, identifier} only.\n",
+        "description": "A page of v1 test plans. Rows use the same serializer as the single-plan read. `count` is a project-wide {active, completed} rollup, NOT a page total — page with `info`. `filter_details` appears only when filter_details=true was sent together with an owner or custom-field filter. In id-picker mode (filter_mapping=true) each row is reduced to {id, identifier, parent_plan_id, sub_plans_count} only.\n",
         "schema": {
           "type": "object",
           "properties": {
@@ -51513,6 +51691,6 @@
         ]
       }
     },
-    "version": "1.44"
+    "version": "1.45"
   }
 }

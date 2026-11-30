@@ -77,6 +77,12 @@ export class Config {
      * "deferred" | "elicit". Anything else is ignored.
      */
     public readonly ASK_BROWSERSTACK_RELAY_TRANSPORT: string | undefined,
+    /**
+     * Overrides how long a check-back waits on a run that is still working, in
+     * milliseconds; 0 disables the wait. Undefined leaves the transport-aware default.
+     * A tuning knob, not a kill switch, so it is fixed at boot with the rest.
+     */
+    public readonly BROWSERSTACK_RUN_SETTLE_MS: number | undefined,
   ) {}
 }
 
@@ -110,6 +116,9 @@ const config = new Config(
     : undefined,
   (process.env.ASK_BROWSERSTACK_RELAY_TRANSPORT || "").trim().toLowerCase() ||
     undefined,
+  /^\d+$/.test((process.env.BROWSERSTACK_RUN_SETTLE_MS || "").trim())
+    ? Number((process.env.BROWSERSTACK_RUN_SETTLE_MS as string).trim())
+    : undefined,
 );
 
 export default config;

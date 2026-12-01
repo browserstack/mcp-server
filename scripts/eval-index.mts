@@ -1,7 +1,7 @@
 /**
  * What does this index change cost the ranker? (L2 diagnosis tool)
  *
- * The Vitest gate (tests/tools/indexEval.test.ts) tells you THAT a case went past its
+ * The Vitest gate (tests/l2/indexEval.test.ts) tells you THAT a case went past its
  * maxRank. This tells you BY HOW MUCH and WHICH new capabilities did it, which is the
  * difference between a number to argue about and a list to act on.
  *

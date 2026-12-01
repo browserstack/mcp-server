@@ -1,6 +1,6 @@
 {
   "product": "tm",
-  "note": "Query -> the endpoint that should answer it. `maxRank` is the worst position the expected endpoint may occupy in the top 8, pinned at what the scorer does today; tighten it when the ranker improves, never loosen one without saying why. `miss` records a query the scorer does not serve at all, with the reason, and `defect` names the mechanism responsible so the misses can be counted by cause rather than one at a time. `group` is the entity or query style the case exercises, for per-area reporting. Authored against the tm index; queries are what a caller would actually type, including paraphrases that avoid the product's own words. v2 supersedes v1 for the operations both expose: where a v2 endpoint performs the same operation, the case expects the v2 path. Two folder cases were loosened (1->2, 1->3) because the dedicated v1 mkdir endpoint was replaced as the expected answer by the general v2 create-folder endpoint, which serves root and sub folders through one parent_id argument and so ranks slightly lower on a query that stresses the word subfolder. Since L2 the cases run against the SHIPPED capability/tm.capability-index.json in the local and remote profiles (tests/l2/indexEval.test.ts). Cases whose capability is disabled in the shipped index are kept, and are checked again when it is enabled.",
+  "note": "Query -> the endpoint that should answer it. `maxRank` is the worst position the expected endpoint may occupy in the top 8, pinned at what the scorer does today; tighten it when the ranker improves, never loosen one without saying why. `miss` records a query the scorer does not serve at all, with the reason, and `defect` names the mechanism responsible so the misses can be counted by cause rather than one at a time. `group` is the entity or query style the case exercises, for per-area reporting. Authored against the tm index; queries are what a caller would actually type, including paraphrases that avoid the product's own words. v2 supersedes v1 for the operations both expose: where a v2 endpoint performs the same operation, the case expects the v2 path. Two folder cases were loosened (1->2, 1->3) because the dedicated v1 mkdir endpoint was replaced as the expected answer by the general v2 create-folder endpoint, which serves root and sub folders through one parent_id argument and so ranks slightly lower on a query that stresses the word subfolder. Since the contract tests, the cases run against the SHIPPED capability/tm.capability-index.json in the local and remote profiles (tests/contract/indexEval.test.ts). Cases whose capability is disabled in the shipped index are kept, and are checked again when it is enabled.",
   "baseline": {
     "measured_on": "shipped capability/tm.capability-index.json v1.46, local profile. Cases whose capability is disabled in the index are not counted.",
     "cases": 147,
@@ -27,7 +27,7 @@
       "method": "POST",
       "path": "/api/v2/projects/{project_id}/folders",
       "maxRank": 3,
-      "why": "regressed 2 -> 3 when the phrase bonus landed: 'new folder' is not a phrase in any haystack, while the competing mkdir endpoint gains from 'create'. Accepted — the phrase bonus is a net gain across the set. 2 -> 3: re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "regressed 2 -> 3 when the phrase bonus landed: 'new folder' is not a phrase in any haystack, while the competing mkdir endpoint gains from 'create'. Accepted — the phrase bonus is a net gain across the set. 2 -> 3: re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "folder",
@@ -94,7 +94,7 @@
       "method": "GET",
       "path": "/api/v1/projects/{project_id}/repository/mapping",
       "maxRank": 3,
-      "why": "2 -> 3: re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "2 -> 3: re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "folder",
@@ -161,7 +161,7 @@
       "method": "POST",
       "path": "/api/v2/projects/{project_id}/folders/{folder_id}/test-cases",
       "maxRank": 8,
-      "why": "3 -> 8: re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy. OPEN DEFECT: 7 folder capabilities outrank create_test_case for this request. Ticket draft: 'tm index: create a test case ranks 8th' in the L2 PR description. Tighten to 3 when fixed."
+      "why": "3 -> 8: re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy. OPEN DEFECT: 7 folder capabilities outrank create_test_case for this request. Ticket draft: 'tm index: create a test case ranks 8th' in the description of mcp-server PR #618. Tighten to 3 when fixed."
     },
     {
       "group": "test_case",
@@ -480,7 +480,7 @@
       "q": "record a pass or fail for a test case in a run",
       "method": "POST",
       "path": "/api/v1/projects/{project_id}/test-runs/{test_run_id}/test-cases/{test_case_id}/test-results",
-      "why": "was a known miss; now found at 5. re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy.",
+      "why": "was a known miss; now found at 5. re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy.",
       "maxRank": 5
     },
     {
@@ -638,7 +638,7 @@
       "method": "GET",
       "path": "/api/v1/projects/{project_id}/dashboard-analytics/active-test-runs-info",
       "maxRank": 3,
-      "why": "2 -> 3: re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "2 -> 3: re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "project",
@@ -1189,7 +1189,7 @@
       "method": "GET",
       "path": "/api/v1/projects/{project_id}/test-cases/{test_case_id}/histories",
       "maxRank": 5,
-      "why": "4 -> 5: re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "4 -> 5: re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "version",
@@ -1281,7 +1281,7 @@
       "method": "POST",
       "path": "/api/v1/projects/{project_id}/test-runs/{test_run_id}/close",
       "maxRank": 8,
-      "why": "was a known miss; now found at 8. re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "was a known miss; now found at 8. re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "paraphrase",
@@ -1326,7 +1326,7 @@
       "method": "POST",
       "path": "/api/v1/projects/{project_id}/reports",
       "maxRank": 6,
-      "why": "was a known miss; now found at 6. re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "was a known miss; now found at 6. re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "paraphrase",
@@ -1362,7 +1362,7 @@
       "method": "POST",
       "path": "/api/v2/projects/{project_id}/folders",
       "maxRank": 7,
-      "why": "was a known miss; now found at 7. re-pinned in L2 on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
+      "why": "was a known miss; now found at 7. re-pinned on the shipped tm index v1.46; the ranking test used to read a frozen v1.31 copy."
     },
     {
       "group": "paraphrase",

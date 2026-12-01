@@ -13,7 +13,7 @@ import {
 } from "../../scripts/lib/index-eval.js";
 
 /**
- * L2 check 2 (Findable): for a typical user question, is the right capability near the top?
+ * Contract-test check 2 (Findable): for a typical user question, is the right capability near the top?
  *
  * Reads the SHIPPED capability/*.capability-index.json, in both profiles:
  *   local   what the npm package serves

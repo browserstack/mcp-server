@@ -1,4 +1,4 @@
-# L2 regression files: QA reviews a change to what the checks accept.
+# Contract-test files: QA reviews a change to what the checks accept.
 # (Raising a maxRank, removing a case, or changing a baseline makes a check easier to pass.)
 #
 # TODO: replace <qa-team> with the QA team handle, then remove the leading "# ".

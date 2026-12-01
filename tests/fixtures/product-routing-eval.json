@@ -1,5 +1,5 @@
 {
-  "note": "L2 check 3 (Right product). A user question, and the product the code step (ambiguousProducts, as listProducts runs it) must route it to. 'settled': exactly one product. 'clash': these products share the words, so the AI must ask the user. 'unknown': no word belongs to any product. 'known': the routing is wrong today; the case does not block, and it fails when the routing becomes right, so the field gets removed. Runs on the shipped indexes in the local and remote profiles (tests/l2/productRoutingEval.test.ts).",
+  "note": "Contract-test check 3 (Right product). A user question, and the product the code step (ambiguousProducts, as listProducts runs it) must route it to. 'settled': exactly one product. 'clash': these products share the words, so the AI must ask the user. 'unknown': no word belongs to any product. 'known': the routing is wrong today; the case does not block, and it fails when the routing becomes right, so the field gets removed. Runs on the shipped indexes in the local and remote profiles (tests/contract/productRoutingEval.test.ts).",
   "cases": [
     {
       "q": "which tests are flaky in my checkout project",
@@ -294,7 +294,7 @@
           "tm"
         ]
       },
-      "why": "'team' and 'app' are words of both applive and tm (a test run records the app version), so the AI must ask. Before L2 it settled on tm without asking."
+      "why": "'team' and 'app' are words of both applive and tm (a test run records the app version), so the AI must ask. Before this check it settled on tm without asking."
     },
     {
       "q": "show the apps I uploaded to app live",

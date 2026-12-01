@@ -12,7 +12,7 @@ import {
 } from "../../scripts/lib/index-eval.js";
 
 /**
- * L2 check 3 (Right product): does a user question go to the right product?
+ * Contract-test check 3 (Right product): does a user question go to the right product?
  *
  * Runs `ambiguousProducts` (the code step behind `listProducts(query)`) on the SHIPPED
  * indexes, in the local and remote profiles. Cases: tests/fixtures/product-routing-eval.json.

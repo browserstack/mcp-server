@@ -8,7 +8,7 @@ import { searchCapabilities } from "../../src/tools/capability-registry/search.j
  * Search behaviour on a FIXED index copy (tests/fixtures/capability/tm.capability-index.json).
  *
  * The ranking gate itself (search-eval cases, maxRank, baselines) moved to
- * tests/l2/indexEval.test.ts, which reads the SHIPPED indexes in both profiles. The tests
+ * tests/contract/indexEval.test.ts, which reads the SHIPPED indexes in both profiles. The tests
  * here pin how the scorer treats words, so they use a copy that does not change under them.
  */
 const FIXTURE = fileURLToPath(

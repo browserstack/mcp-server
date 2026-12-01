@@ -1,6 +1,6 @@
 {
   "product": "bug_capture",
-  "note": "Search-eval cases for bug_capture: a typical user question, and the capability that should answer it. Write the question in the words a user would type, not the capability name. See tests/l2/indexEval.test.ts for the fields.",
+  "note": "Search-eval cases for bug_capture: a typical user question, and the capability that should answer it. Write the question in the words a user would type, not the capability name. See tests/contract/indexEval.test.ts for the fields.",
   "cases": [
     {
       "group": "recording",

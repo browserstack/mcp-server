@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# L2 check 1 (Truth): does each capability return what its index says?
+# Contract-test check 1 (Truth): does each capability return what its index says?
 #
 # Runs scripts/check-contract.py on EVERY capability/*.capability-index.json, against
 # scripts/contract-baseline/<product>.json. Only findings that are not in the baseline fail.

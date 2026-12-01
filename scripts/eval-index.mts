@@ -1,7 +1,7 @@
 /**
- * What does this index change cost the ranker? (L2 diagnosis tool)
+ * What does this index change cost the ranker? (contract-test diagnosis tool)
  *
- * The Vitest gate (tests/l2/indexEval.test.ts) tells you THAT a case went past its
+ * The Vitest gate (tests/contract/indexEval.test.ts) tells you THAT a case went past its
  * maxRank. This tells you BY HOW MUCH and WHICH new capabilities did it, which is the
  * difference between a number to argue about and a list to act on.
  *
@@ -14,7 +14,7 @@
  *   npx tsx scripts/eval-index.mts --product tm --against main      # a git ref, or a file
  *   npx tsx scripts/eval-index.mts --product tra --fixture /tmp/draft.json
  *   npx tsx scripts/eval-index.mts --coverage                       # capabilities with no case
- *   npx tsx scripts/eval-index.mts --guard --against origin/main    # CI: L2 fixture rules
+ *   npx tsx scripts/eval-index.mts --guard --against origin/main    # CI: fixture rules
  *
  * With `--against`, the reference is scored too, with three rows: the reference, the
  * CONTROL (current minus everything new since the reference), and the current index. If the

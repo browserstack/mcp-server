@@ -11,7 +11,7 @@ import {
 } from "../../scripts/lib/index-eval.js";
 
 /**
- * L2 check 4 (Complete): does every capability have at least one search-eval case?
+ * Contract-test check 4 (Complete): does every capability have at least one search-eval case?
  *
  * "Every capability" = every capability a caller can find in the local profile, in every
  * shipped index. Disabled ones are not counted. A capability with no case must be on

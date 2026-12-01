@@ -1,5 +1,5 @@
 /**
- * L2 index eval: shared code for the Vitest gates and scripts/eval-index.mts.
+ * Index eval (contract tests): shared code for the Vitest gates and scripts/eval-index.mts.
  *
  * Everything here reads the SHIPPED index files (capability/*.capability-index.json), never
  * a copy. A frozen copy is how the tm ranking test once passed against v1.31 while users

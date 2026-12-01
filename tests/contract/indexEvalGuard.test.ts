@@ -5,7 +5,7 @@ import {
   type EvalFixture,
 } from "../../scripts/lib/index-eval.js";
 
-// The L2 fixture rules that CI checks against the target branch (eval-index.mts --guard).
+// The fixture rules that CI checks against the target branch (eval-index.mts --guard).
 const fixture = (
   cases: EvalFixture["cases"],
   retired?: EvalFixture["retired"],

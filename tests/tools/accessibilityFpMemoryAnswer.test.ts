@@ -107,31 +107,30 @@ const REPORT = {
 };
 
 const MEMORY = {
-  nextCursor: null,
-  rules: [
+  groups: [
     {
+      learningId: "mem_41",
       ruleCode: "role-required",
-      docsUrl:
-        "https://www.browserstack.com/docs/accessibility/rules/a11y-engine/role-required/",
+      verdict: "false_positive",
       entryCount: 1,
-      entries: [
-        {
-          id: "fp_41",
-          site: "www.shop.example",
-          global: false,
-          verdict: "false_positive",
-          scope: "component_family",
-          rootCause:
-            "Role is set inside each acme- custom element's shadow root; the host has none.",
-          pattern: {
-            tagPrefix: "acme-",
-            predicate: "acme- custom elements rendering a native control",
-          },
-          userStatement: "Those Acme buttons work fine with a screen reader",
-        },
-      ],
+      entryIds: ["fp_41"],
+      scopes: ["component_family"],
+      sites: ["www.shop.example"],
+      savedByYou: true,
+      pendingReview: 0,
+      examples: [{ tag: "acme-header-button" }],
     },
   ],
+  learnings: new Map([
+    [
+      "mem_41",
+      {
+        id: "mem_41",
+        title: "role-required · acme- controls",
+        text: "acme- custom elements: the role is set in each shadow root; the host has none. Not FP: none",
+      },
+    ],
+  ]),
 };
 
 const RUN = { scanId: "7310042", scanRunId: "5520318" };
@@ -157,7 +156,7 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
     );
   });
 
-  it("asks only for the rules of the issues it answers with", async () => {
+  it("asks only for the rules and the sites of the issues it answers with", async () => {
     m.memoryForReport.mockResolvedValue(MEMORY);
 
     await fetchIssues()(RUN);
@@ -166,6 +165,7 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
       "role-required",
       "image-alt",
     ]);
+    expect(m.memoryForReport.mock.calls[0][2]).toEqual(["www.shop.example"]);
   });
 
   it("marks the issues the entries may cover, and only those", async () => {
@@ -176,11 +176,14 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
     )!;
     const issues = JSON.parse(block.split("\n")[2]).issues;
 
-    expect(issues.map((i: any) => i.saved_fp_entries)).toEqual([
-      ["fp_41"],
-      ["fp_41"],
+    expect(issues.map((i: any) => i.saved_fp)).toEqual([
+      ["mem_41"],
+      ["mem_41"],
       undefined,
     ]);
+    expect(issues[0].match_check).toContain("'Not FP:'");
+    // A different kind of element than the one saved gets the check that says so.
+    expect(issues[1].match_check).toContain("this is <acme-menu-trigger>");
   });
 
   it("gives the memory before the issues and how to report what is left after them", async () => {
@@ -188,11 +191,11 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
 
     const lines = texts(await fetchIssues()(RUN));
     const memoryAt = lines.findIndex((l) =>
-      l.startsWith("False-positive memory:"),
+      l.startsWith("False-positive learnings for this report:"),
     );
     const issuesAt = lines.findIndex((l) => l.startsWith("Issues:"));
     const closingAt = lines.findIndex((l) =>
-      l.includes("list only the issues left"),
+      l.includes("show only the issues left"),
     );
 
     expect(memoryAt).toBeGreaterThan(-1);
@@ -202,21 +205,14 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
 
   it("answers as it always did when no saved entry covers these issues", async () => {
     m.memoryForReport.mockResolvedValue({
-      nextCursor: null,
-      rules: [
-        {
-          ...MEMORY.rules[0],
-          entries: [
-            { ...MEMORY.rules[0].entries[0], site: "elsewhere.example" },
-          ],
-        },
-      ],
+      ...MEMORY,
+      groups: [{ ...MEMORY.groups[0], sites: ["elsewhere.example"] }],
     });
 
     const lines = texts(await fetchIssues()(RUN));
 
     expect(lines[0]).not.toMatch(/Saved false positives/);
-    expect(lines.join("\n")).not.toContain("saved_fp_entries");
+    expect(lines.join("\n")).not.toContain('"saved_fp"');
     expect(lines.join("\n")).toContain("Total: 3)");
   });
 

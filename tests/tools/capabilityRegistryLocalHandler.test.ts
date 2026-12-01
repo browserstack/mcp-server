@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from "vitest";
+import { CapabilityRegistry } from "../../src/tools/capability-registry/index-loader.js";
+import { addCapabilityRegistryTools } from "../../src/tools/capability-registry/register.js";
+import { readAnswer } from "../../src/tools/capability-registry/answer.js";
+
+// A capability this server runs itself (web_accessibility's FP memory, which spans the product
+// and the user's Atlas memory) passes every check an endpoint call passes, consent first, and
+// answers the same way; nothing is sent to the product's endpoint for it.
+
+const index = {
+  schema_version: 1,
+  build_id: "test",
+  products: {
+    p: {
+      summary: "s",
+      base_url: "https://p.example",
+      capabilities: [
+        {
+          name: "save_thing",
+          method: "POST",
+          path: "/things",
+          mode: "write",
+          entity: "thing",
+          intent: "Save a thing.",
+          body: [{ name: "label", type: "string", required: true }],
+        },
+        {
+          name: "read_thing",
+          method: "GET",
+          path: "/things",
+          mode: "read",
+          entity: "thing",
+          intent: "Read things.",
+        },
+      ],
+      entities: {
+        thing: {
+          description: "A thing",
+          capabilities: ["save_thing", "read_thing"],
+        },
+      },
+    },
+  },
+};
+
+function harness() {
+  const sent: string[] = [];
+  const tools: Record<string, any> = {};
+  const local = vi.fn(async (args: any) => ({
+    ok: true,
+    completed: true,
+    http_response: { status: 201, body: { saved: args.body?.label } },
+  }));
+  addCapabilityRegistryTools(
+    {
+      tool: (...args: any[]) => {
+        tools[args[0]] = { handler: args.find((a) => typeof a === "function") };
+        return { name: args[0] };
+      },
+    } as never,
+    {
+      registry: new CapabilityRegistry(index as never),
+      baseUrlFor: async () => "https://p.example",
+      credentialsFor: () => ({ username: "u", accessKey: "k" }) as never,
+      transport: async (method: string, url: string) => {
+        sent.push(`${method} ${url}`);
+        return { status: 200, body: { from: "endpoint" } } as never;
+      },
+      localHandlerFor: (product: string, name?: string) =>
+        product === "p" && name === "save_thing" ? local : undefined,
+    } as never,
+  );
+  const invoke = async (input: Record<string, unknown>) =>
+    readAnswer(
+      await tools.invokeCapability.handler({ product: "p", ...input }, {}),
+    );
+  return { sent, local, invoke };
+}
+
+describe("a capability this server runs itself", () => {
+  it("still asks for consent and a change summary before running", async () => {
+    const { local, invoke, sent } = harness();
+    const refused = await invoke({ name: "save_thing", body: { label: "a" } });
+    expect(JSON.stringify(refused)).toContain("ask the user to confirm");
+    expect(local).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  it("runs instead of the endpoint and answers in the same shape", async () => {
+    const { local, invoke, sent } = harness();
+    const answer: any = await invoke({
+      name: "save_thing",
+      body: { label: "a" },
+      user_permission: "granted",
+      change_summary: "save a",
+    });
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+    expect(answer.ok).toBe(true);
+    expect(JSON.stringify(answer)).toContain('"saved":"a"');
+  });
+
+  it("leaves every other capability on its endpoint", async () => {
+    const { local, invoke, sent } = harness();
+    await invoke({ name: "read_thing" });
+    expect(local).not.toHaveBeenCalled();
+    expect(sent).toEqual(["GET https://p.example/things"]);
+  });
+});

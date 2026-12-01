@@ -40,7 +40,8 @@ import {
 import { sharedRegistry } from "./shared-registry.js";
 import { assertSelectable, narrowResponse } from "./narrow.js";
 import { invokeWithFallbacks } from "./fallback.js";
-import { invoke } from "./resolve.js";
+import { invoke, type InvokeResult } from "./resolve.js";
+import { FP_LOCAL_HANDLERS } from "../accessiblity-utils/fp-memory-actions.js";
 import { agentHandoff, agentSummary, agentsOf, matchAgents } from "./agents.js";
 import { isEnabled as askIsEnabled } from "../ask-browserstack/config.js";
 import { PRODUCTS as ASK_PRODUCTS } from "../ask-browserstack/types.js";
@@ -85,6 +86,17 @@ export interface RegistryDeps {
    * than no hint at all, because the CRUD route it displaced still worked.
    */
   agentsEnabled?: (product: string) => boolean;
+  /**
+   * A capability this server runs itself instead of calling its endpoint, because one call
+   * spans two stores (web_accessibility's false-positive memory: the entry in the product,
+   * the learning in the user's Atlas memory). It runs after every check an endpoint call
+   * passes (resolution, binding, consent, change summary) and answers in invoke()'s shape,
+   * so the answer, telemetry and refusals are the same either way. Absent means none.
+   */
+  localHandlerFor?: (
+    product: string,
+    name: string | undefined,
+  ) => ((args: GroupedArguments) => Promise<InvokeResult>) | undefined;
 }
 
 /** What loaded, and how much of it this surface withholds. */
@@ -189,6 +201,20 @@ export function addCapabilityRegistryToolsFromConfig(
       // agents too without a restart.
       agentsEnabled: (product) =>
         askIsEnabled() && (ASK_PRODUCTS as readonly string[]).includes(product),
+      // Credentials read per call, as above.
+      localHandlerFor: (product, name) => {
+        const handler =
+          product === "web_accessibility" && name
+            ? FP_LOCAL_HANDLERS[name]
+            : undefined;
+        return handler
+          ? (args) =>
+              handler(args, {
+                username: config["browserstack-username"],
+                password: config["browserstack-access-key"],
+              })
+          : undefined;
+      },
     },
     config,
   );
@@ -1358,26 +1384,29 @@ export function addCapabilityRegistryTools(
           }
         }
 
+        const local = deps.localHandlerFor?.(product, capability.name);
         // The base URL is resolved per target rather than once: a fallback step may sit
         // on a different named host from the capability that declared it.
-        const { result, attempts } = await invokeWithFallbacks(
-          capability,
-          args,
-          async (target, targetArgs) =>
-            invoke(
-              target,
-              targetArgs,
-              await deps.baseUrlFor(product, target.host),
-              deps.credentialsFor(),
-              transport,
-              registry.index.products[product]?.auth,
-              product,
-              // Optional chaining, not `!`: attribution must never decide whether the
-              // call is made, the same rule `track` follows.
-              server.server?.getClientVersion()?.name,
-            ),
-          (name) => registry.byNameLookup(name, product).capability,
-        );
+        const { result, attempts } = local
+          ? { result: await local(args), attempts: undefined }
+          : await invokeWithFallbacks(
+              capability,
+              args,
+              async (target, targetArgs) =>
+                invoke(
+                  target,
+                  targetArgs,
+                  await deps.baseUrlFor(product, target.host),
+                  deps.credentialsFor(),
+                  transport,
+                  registry.index.products[product]?.auth,
+                  product,
+                  // Optional chaining, not `!`: attribution must never decide whether the
+                  // call is made, the same rule `track` follows.
+                  server.server?.getClientVersion()?.name,
+                ),
+              (name) => registry.byNameLookup(name, product).capability,
+            );
         // NARROWING IS APPLIED TO A SUCCESS ONLY. A 4xx body is the diagnosis the caller
         // needs whole, and a selection that happened to match none of its keys would
         // quietly empty it. `narrowResponse` refuses an unsupported `select` by throwing,

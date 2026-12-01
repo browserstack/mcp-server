@@ -23,7 +23,7 @@ export default defineConfig({
         test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['tests/e2e/**', 'tests/l2/**'] },
       },
       // L2 (index eval): ranking, routing, coverage and the fixture guard rules, on the shipped
-      // capability indexes. A separate CI job (RUN_MCP_L2) runs them, so an index change does not fail L1.
+      // capability indexes. A separate CI job (RUN_CONTRACT_TESTS) runs them, so an index change does not fail L1.
       { extends: true, test: { name: 'l2', include: ['tests/l2/**/*.test.ts'] } },
       { extends: true, test: { name: 'e2e', include: ['tests/e2e/**/*.e2e.test.ts'] } },
     ],

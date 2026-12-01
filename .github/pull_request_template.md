@@ -10,4 +10,4 @@
 
 <!-- Mutation score and any survived mutants left as they are, with the reason. -->
 
-Comment `RUN_MCP_CHECKS` to run the "MCP Server PR Checks" status. A new push needs a new comment.
+Comment `RUN_UNIT_TESTS` to run the "MCP Server Unit Tests" status. A new push needs a new comment.

@@ -12,4 +12,4 @@
 
 <!-- Mutation score and any survived mutants left as they are, with the reason. -->
 
-Comment `RUN_UNIT_TESTS` to run the "MCP Server Unit Tests" status (L1), `RUN_CONTRACT_TESTS` to run the "MCP Server Contract Tests" status, or `RUN_MCP_CHECKS` to run both. A new push needs a new comment.
+Comment `RUN_UNIT_TESTS` to run the "MCP Server Unit Tests" status, `RUN_CONTRACT_TESTS` to run the "MCP Server Contract Tests" status, or `RUN_MCP_CHECKS` to run both. A new push needs a new comment.

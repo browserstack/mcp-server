@@ -121,7 +121,9 @@ Optional environment variables for the local server:
 
 | Variable | Purpose |
 | --- | --- |
-| `MCP_UPLOAD_BASE_DIR` | Directory that file-upload tools (`uploadProductRequirementFile`, `takeAppScreenshot`, `runAppTestsOnBrowserStack`, `runAppLiveSession`) may read from. Uploads are restricted to this directory. |
+| `MCP_UPLOAD_BASE_DIR` | Directory that file-upload tools (`testManagementAIAgents` with `files`, `takeAppScreenshot`, `runAppTestsOnBrowserStack`, `runAppLiveSession`) may read from. Uploads are restricted to this directory. |
+| `BROWSERSTACK_RUN_SETTLE_MS` | How long a check-back on a running BrowserStack AI agent waits before handing control back, in milliseconds. Defaults to 90000 on a local server and 20000 when hosted; `0` returns immediately. |
+| `ASK_BROWSERSTACK_DISABLED` | Set to `true` to switch off `askBrowserStackAI` and the per-product agent tools. Read on every call, so it takes effect without a restart. |
 | `BROWSERSTACK_LOCAL_OPTION_<KEY>` | Passes an option to the BrowserStack Local tunnel, e.g. `BROWSERSTACK_LOCAL_OPTION_PROXYHOST`. Only needed when testing sites behind a firewall or on localhost. |
 
 ## Verify the install

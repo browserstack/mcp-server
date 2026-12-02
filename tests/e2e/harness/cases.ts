@@ -150,7 +150,11 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
             http: [],
             expect: {
               isError: true,
-              textMatches: [/invalid|validation|required|expected/i],
+              // The SDK text for a schema failure (McpServer validateToolInput). A broader
+              // pattern would also pass on a tool that fails for another reason.
+              textMatches: [
+                /^MCP error -32602: Input validation error: Invalid arguments for tool /,
+              ],
               noHttp: true,
             },
           },

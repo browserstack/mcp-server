@@ -104,7 +104,11 @@ export async function runRow(
   const e = row.expect;
   const short = out.text.length > 600 ? `${out.text.slice(0, 600)}…` : out.text;
 
-  if (out.isError !== e.isError) {
+  // A row checks a tool result. A thrown call (a protocol error, a timeout or a closed
+  // transport) is never a pass, also not in a row that expects isError.
+  if (out.threw) {
+    problems.push(`the call threw instead of returning a result: ${short}`);
+  } else if (out.isError !== e.isError) {
     problems.push(
       `isError is ${out.isError}, expected ${e.isError}. Text: ${short}`,
     );

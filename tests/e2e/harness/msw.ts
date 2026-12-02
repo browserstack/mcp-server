@@ -1,7 +1,9 @@
 /**
  * E2E network layer. MSW intercepts axios (node http/https) and fetch in this process.
  *
- * - A request that no handler matches FAILS the test ("unknown URL = FAIL").
+ * - A request that no handler matches FAILS the test ("unknown URL = FAIL"), and it never
+ *   leaves the process: the "error" strategy rejects it. A custom onUnhandledRequest
+ *   callback would only record it, and MSW would then send it to the real host.
  * - Every request is recorded, so a case can check the host, the method and that no
  *   call was made (bad input).
  * - Telemetry rows go to the instrumentation endpoint. They are answered and not
@@ -31,13 +33,14 @@ mswServer.events.on("request:start", ({ request }) => {
   calls.push({ method: request.method, url: new URL(request.url) });
 });
 
-/** Starts MSW for one test file. Unknown URLs are kept and thrown by `assertNoUnhandled`. */
+// Fires before the "error" strategy rejects the request, so each row can name the URL.
+mswServer.events.on("request:unhandled", ({ request }) => {
+  unhandled.push(`${request.method} ${request.url}`);
+});
+
+/** Starts MSW for one test file. A URL with no mock is rejected and recorded for the row. */
 export function startMsw(): void {
-  mswServer.listen({
-    onUnhandledRequest(request) {
-      unhandled.push(`${request.method} ${request.url}`);
-    },
-  });
+  mswServer.listen({ onUnhandledRequest: "error" });
 }
 
 export function stopMsw(): void {

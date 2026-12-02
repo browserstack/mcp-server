@@ -1,8 +1,9 @@
 /**
  * Schema portability: each tool in tools/list (both profiles) has a schema that the
- * common AI clients accept. The spec calls this "inspector --strict". The MCP Inspector
- * has no strict mode, so the rules are here. They are the limits that make a client drop
- * or reject a tool:
+ * common AI clients accept. The spec calls this "inspector --strict". Inspector v2
+ * (--cli --method tools/list --strict) has that lint, but it does not check the root
+ * type or the client limits below, and v1 has no --strict. So the rules are here. They
+ * are the limits that make a client drop or reject a tool:
  *
  *   - name matches ^[a-zA-Z0-9_-]{1,64}$ (OpenAI, Anthropic, Gemini)
  *   - the tool has a description

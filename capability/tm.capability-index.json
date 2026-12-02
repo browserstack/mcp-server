@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "c9b912c2_2026-11-30T06:41:25Z",
+  "build_id": "8d1fa7ce_2026-12-02T06:46:55Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -18115,6 +18115,16 @@
             ],
             "json_path": "/test_run/configuration_map",
             "description": "Per-case configuration assignment overlay: each entry is {test_case_id: \"TC-1\" or [\"TC-1\",\"TC-2\"], configuration_ids: [101,102]}. Unresolvable case or configuration IDs return 422. It is an overlay, not the case list — cases you list elsewhere are still included, with a null-configuration row."
+          },
+          {
+            "name": "custom_fields",
+            "type": "object",
+            "example": {
+              "Build Number": "1042",
+              "Environment": "Staging"
+            },
+            "json_path": "/test_run/custom_fields",
+            "description": "Test Run field values keyed by the field's name, matched case-insensitively; the keys are data, not fixed properties. Dropdown values are option labels, user fields an email, dates YYYY-MM-DD. An entry that matches no field or fails validation is skipped and listed in custom_fields_skipped, never a 400. Send null, an empty string or [] as a field's value to clear it; a field whose key you omit is left untouched, unlike the run's own metadata."
           }
         ],
         "intent": "Rewrite a test run from a complete payload — every metadata field you leave out is reset, so the run ends up as whatever this one body says. Use the partial update instead when you only mean to change some fields.",
@@ -18136,7 +18146,8 @@
           "`issues` and `issue_tracker` are both conditional: `issues` only when the run carries linked defects, `issue_tracker` only when at least one of them names a tracker. An absent key here does not mean an empty list.",
           "The run's case list is not on this reply — `test_cases` appears only on the run read. Fetch the run's test cases separately if you need the rows.",
           "Treat this reply as an acknowledgement, not a read. `updated_at` and `overall_progress` are echoed from the write itself rather than re-read, and both have been observed disagreeing with what was actually stored; `assignee` can echo the value that was in place before the write. Re-read the run when the exact stored values matter.",
-          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown."
+          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown.",
+          "`custom_fields` is the one part of this call that is not reset by omission: only the field names you send are written or cleared. Entries that do not resolve are skipped, not rejected; read `custom_fields_skipped` on the reply."
         ],
         "returns": [
           "identifier",
@@ -18156,7 +18167,8 @@
           "created_at",
           "updated_at",
           "links",
-          "urls"
+          "urls",
+          "custom_fields_skipped"
         ],
         "responses": {
           "200": {
@@ -22027,6 +22039,16 @@
             "type": "boolean",
             "json_path": "/test_run/is_automation",
             "description": "Only honoured on this partial-update call (and only for the literal values true/false); the full-replace call on the same run ignores it. It turns an existing manual run into an automation run — this is the only way to get one, since both run creates ignore the flag. The reply carries no is_automation, so confirm with the v1 run read."
+          },
+          {
+            "name": "custom_fields",
+            "type": "object",
+            "example": {
+              "Build Number": "1042",
+              "Environment": "Staging"
+            },
+            "json_path": "/test_run/custom_fields",
+            "description": "Test Run field values keyed by the field's name, matched case-insensitively; the keys are data, not fixed properties. Dropdown values are option labels, user fields an email, dates YYYY-MM-DD. An entry that matches no field or fails validation is skipped and listed in custom_fields_skipped, never a 400. Send null, an empty string or [] as a field's value to clear it; a key you omit is left untouched."
           }
         ],
         "intent": "Change just the fields you name on a test run — rename it, move its state on, link or unlink a test plan, attach configurations — leaving everything you omit untouched",
@@ -22047,7 +22069,8 @@
           "`issues` and `issue_tracker` are both conditional: `issues` only when the run carries linked defects, `issue_tracker` only when at least one of them names a tracker. An absent key here does not mean an empty list.",
           "The run's case list is not on this reply — `test_cases` appears only on the run read. Fetch the run's test cases separately if you need the rows.",
           "Treat this reply as an acknowledgement, not a read. `updated_at` and `overall_progress` are echoed from the write itself rather than re-read, and both have been observed disagreeing with what was actually stored; `assignee` can echo the value that was in place before the write, and `tags` can come back [] while the stored tags are unchanged. Re-read the run when the exact stored values matter.",
-          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown."
+          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown.",
+          "Test Run field values go in `custom_fields`, keyed by field name. Entries that do not resolve are skipped, not rejected; read `custom_fields_skipped` on the reply. If the backend answers 400 to a write that carried fields, the write is retried once without them and the list carries one entry named `all`."
         ],
         "returns": [
           "identifier",
@@ -22067,7 +22090,8 @@
           "created_at",
           "updated_at",
           "links",
-          "urls"
+          "urls",
+          "custom_fields_skipped"
         ],
         "responses": {
           "200": {
@@ -23399,6 +23423,16 @@
             "default": false,
             "json_path": "/test_run/is_automation",
             "description": "Accepted and then DROPPED — it does not make the run an automation run. It is still read to decide which write permission is demanded, so sending true can 403 a caller who could have created a manual run. To get an automation run, create it without this flag and then call update_test_run with is_automation: true on the returned identifier; confirm with the v1 run read."
+          },
+          {
+            "name": "custom_fields",
+            "type": "object",
+            "example": {
+              "Build Number": "1042",
+              "Environment": "Staging"
+            },
+            "json_path": "/test_run/custom_fields",
+            "description": "Test Run field values keyed by the field's name, matched case-insensitively; the keys are data, not fixed properties. Dropdown values are option labels, user fields an email, dates YYYY-MM-DD. An entry that matches no field or fails validation is skipped and listed in custom_fields_skipped, never a 400. The run is still created."
           }
         ],
         "intent": "Create a test run in a project and load it with the test cases to be executed — the starting point for recording results, and what you make before assigning testers or linking the run to a plan",
@@ -23415,7 +23449,8 @@
           "The new run comes back at the top level as `test_run`, not under `data` — unlike the v1 create, which wraps its payload in `data`.",
           "This payload is narrower than the v1 run reads. `owner`, `is_automation`, `is_dynamic`, `test_cases_count`, `overall_progress_by_status_id`, `environment`, `closed_at` and `closed_by` are v1-only — if you need any of them, read the run through v1 instead of assuming a missing key means an unset value.",
           "`urls.self` is a link to the run in the web UI, merged in by a shared helper rather than built by the run serializer — it is a browser link for a human, not an API path, so do not call it.",
-          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown."
+          "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown.",
+          "Test Run field values go in `custom_fields`, keyed by field name. Entries that do not resolve are dropped without failing the create; read `custom_fields_skipped` on the reply to see what was not saved. If the backend refuses the whole field set the run is still created and the list carries one entry named `all`."
         ],
         "returns": [
           "identifier",
@@ -23435,11 +23470,12 @@
           "created_at",
           "updated_at",
           "links",
-          "urls"
+          "urls",
+          "custom_fields_skipped"
         ],
         "responses": {
           "200": {
-            "$response": "TestRunV2Response"
+            "$schema": "TestRunV2Response__CreateTestRun"
           },
           "202": {
             "description": "The run was created but is not yet readable back — its build is still being provisioned and case population is in progress. Poll for the run rather than retrying the create.",
@@ -23460,6 +23496,25 @@
                 },
                 "test_run": {
                   "$schema": "TestRun"
+                },
+                "custom_fields_skipped": {
+                  "type": "array",
+                  "description": "Entries of `custom_fields` that were not saved, one per skipped field. Present only when at least one entry was skipped. A single entry named `all` means the backend refused the whole field set and the write went ahead without any of it.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "example": "Environment",
+                        "description": "The field name as sent."
+                      },
+                      "reason": {
+                        "type": "string",
+                        "example": "Unknown Test Run field",
+                        "description": "Why the entry was not saved."
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -26006,10 +26061,10 @@
         "query": [
           {
             "name": "configuration_id",
-            "type": "integer",
-            "minimum": 1,
-            "example": 101,
-            "description": "Narrow to ONE configuration of the run. Changes the response shape: with it you get a single `overall_progress_by_status_id` breakdown (an empty object when there is no data); without it you get a paginated `configurations` array, each row carrying its own breakdown. Configuration ids come from the run detail's `configurations` list."
+            "type": "string",
+            "pattern": "^(none|[1-9][0-9]*)$",
+            "example": "101",
+            "description": "Narrow to ONE configuration of the run: its id, or `none` for cases with no configuration. Changes the response shape: with it you get a single `overall_progress_by_status_id` breakdown (an empty object when there is no data); without it you get a paginated `configurations` array, each row carrying its own breakdown. Configuration ids come from the run detail's `configurations` list."
           },
           {
             "name": "p",
@@ -26027,13 +26082,15 @@
           "Paging: pass `p`; the page is always 30 configurations and there is no way to ask for more per page. When `p` is omitted no paging hints are sent upstream and the default page size is decided by the backing service, so send p=1 explicitly when you intend to walk pages. `info` is the backing service's paging block, passed through unchanged.",
           "For a run-wide total (not per configuration) use the single-run detail instead — its overall_progress already aggregates across configurations.",
           "Any upstream failure inside the calculation is reported as a 500 {success:false, message:'Failed to calculate configuration progress: ...'}, not as a 404 or 400. An unknown run identifier is still a 404 because the run is resolved before the calculation.",
-          "No run-specific permission is checked in this service (the action is absent from the permissions map); it is also one of the endpoints reachable with a public share-link token for a run."
+          "No run-specific permission is checked in this service (the action is absent from the permissions map); it is also one of the endpoints reachable with a public share-link token for a run.",
+          "configuration_id takes `none` to read the cases that carry no configuration; that answers in the single-configuration form. Without configuration_id, `no_configuration` appears beside `configurations` only when the run has cases with no configuration, and is {} when that group has no breakdown."
         ],
         "returns": [
           "success",
           "configurations",
           "info",
-          "overall_progress_by_status_id"
+          "overall_progress_by_status_id",
+          "no_configuration"
         ],
         "paginated": true,
         "max_page_size": 30,
@@ -42931,6 +42988,36 @@
           }
         }
       },
+      "TestRunV2Response__CreateTestRun": {
+        "type": "object",
+        "description": "TestRunV2Response as returned by `create_test_run`. Composes TestRunV2Response and adds only `custom_fields_skipped`, so the shared schema stays correct for its other consumers.",
+        "allOf": [
+          {
+            "$schema": "TestRunV2Response"
+          }
+        ],
+        "properties": {
+          "custom_fields_skipped": {
+            "type": "array",
+            "description": "Entries of `custom_fields` that were not saved, one per skipped field. Present only when at least one entry was skipped. A single entry named `all` means the backend refused the whole field set and the write went ahead without any of it.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "example": "Environment",
+                  "description": "The field name as sent."
+                },
+                "reason": {
+                  "type": "string",
+                  "example": "Unknown Test Run field",
+                  "description": "Why the entry was not saved."
+                }
+              }
+            }
+          }
+        }
+      },
       "Project__ListProjects": {
         "type": "object",
         "description": "Project as returned by `list_projects`. Composes Project and adds only the fields this response actually returns, so the shared schema stays correct for its other consumers.\n",
@@ -47395,7 +47482,7 @@
         }
       },
       "TestRunConfigurationProgressResponse": {
-        "description": "Execution progress of a test run by result status. TWO shapes: when configuration_id was sent the body is {success, overall_progress_by_status_id} and `configurations`/`info` are absent; when it was not, the body is {success, configurations:[...], info} and the top-level `overall_progress_by_status_id` is absent. `info` is the backing service's paging block passed through unchanged (its exact fields are not fixed by this service).",
+        "description": "Execution progress of a test run by result status. TWO shapes: when configuration_id was sent the body is {success, overall_progress_by_status_id} and `configurations`/`info` are absent; when it was not, the body is {success, configurations:[...], info} and the top-level `overall_progress_by_status_id` is absent; in that form a `no_configuration` object is also present when the run has cases with no configuration. `info` is the backing service's paging block passed through unchanged (its exact fields are not fixed by this service).",
         "schema": {
           "type": "object",
           "required": [
@@ -47428,6 +47515,16 @@
                     "type": "object",
                     "description": "KEYED BY STATUS — a count per status. The v1 LIST rows use display names (`Passed`, `Untested`); the v1 DETAIL row uses lowercase internal names (`passed`, `untested`, `in_progress`, `retest`, `blocked`, `skipped`, `failed`). The product owns these keys, so neither set is enumerated."
                   }
+                }
+              }
+            },
+            "no_configuration": {
+              "type": "object",
+              "description": "Only in the all-configurations form, and only when the run has cases with no configuration. Empty when that group has no progress breakdown.",
+              "properties": {
+                "overall_progress_by_status_id": {
+                  "type": "object",
+                  "description": "KEYED BY STATUS — a count per status. The v1 LIST rows use display names (`Passed`, `Untested`); the v1 DETAIL row uses lowercase internal names (`passed`, `untested`, `in_progress`, `retest`, `blocked`, `skipped`, `failed`). The product owns these keys, so neither set is enumerated."
                 }
               }
             },
@@ -47911,6 +48008,25 @@
                     "self": {
                       "type": "string"
                     }
+                  }
+                }
+              }
+            },
+            "custom_fields_skipped": {
+              "type": "array",
+              "description": "Entries of `custom_fields` that were not saved, one per skipped field. Present only when at least one entry was skipped. A single entry named `all` means the backend refused the whole field set and the write went ahead without any of it.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "example": "Environment",
+                    "description": "The field name as sent."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "Unknown Test Run field",
+                    "description": "Why the entry was not saved."
                   }
                 }
               }
@@ -51723,6 +51839,6 @@
         ]
       }
     },
-    "version": "1.45"
+    "version": "1.46"
   }
 }

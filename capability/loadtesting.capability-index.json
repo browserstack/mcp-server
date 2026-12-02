@@ -628,7 +628,9 @@
           "elapsedSec",
           "remainingSec",
           "pollAfterSeconds",
-          "slaBreachFlags"
+          "slaBreachFlags",
+          "result",
+          "resultReason"
         ],
         "responses": {
           "200": {
@@ -2133,6 +2135,26 @@
                   "type": "string",
                   "nullable": true
                 },
+                "executionStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+                },
+                "result": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+                },
+                "displayStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+                },
+                "resultReason": {
+                  "type": "object",
+                  "nullable": true,
+                  "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
+                },
                 "vuHours": {
                   "type": "number",
                   "nullable": true,
@@ -2240,6 +2262,26 @@
           },
           "slaBreachFlags": {
             "type": "array"
+          },
+          "executionStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+          },
+          "result": {
+            "type": "string",
+            "nullable": true,
+            "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+          },
+          "displayStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+          },
+          "resultReason": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
           }
         }
       },
@@ -2298,6 +2340,26 @@
             "type": "object",
             "description": "Run metadata (state, load, thresholds and more). Only the fields that need explaining are listed; the response carries others.",
             "properties": {
+              "executionStatus": {
+                "type": "string",
+                "nullable": true,
+                "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+              },
+              "result": {
+                "type": "string",
+                "nullable": true,
+                "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+              },
+              "displayStatus": {
+                "type": "string",
+                "nullable": true,
+                "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+              },
+              "resultReason": {
+                "type": "object",
+                "nullable": true,
+                "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
+              },
               "assertions": {
                 "type": "object",
                 "nullable": true,
@@ -2630,6 +2692,26 @@
                 "verdict": {
                   "type": "string",
                   "nullable": true
+                },
+                "executionStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+                },
+                "result": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+                },
+                "displayStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+                },
+                "resultReason": {
+                  "type": "object",
+                  "nullable": true,
+                  "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
                 },
                 "vuHours": {
                   "type": "number",

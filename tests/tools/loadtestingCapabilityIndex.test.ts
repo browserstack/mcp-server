@@ -290,4 +290,40 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(g).toMatch(/neutral[^\n]*degradation/);
     });
   });
+
+  describe("run verdict fields", () => {
+    const VERDICT = ["executionStatus", "result", "displayStatus", "resultReason"];
+    const runRow = (schema: string) => props(schema).runs.items.properties;
+
+    it.each([
+      ["GetLoadTestRunStatusData", () => props("GetLoadTestRunStatusData")],
+      ["ListLoadTestRunsData runs[]", () => runRow("ListLoadTestRunsData")],
+      ["ListProjectLoadTestRunsData runs[]", () => runRow("ListProjectLoadTestRunsData")],
+      [
+        "GetLoadTestRunReportData runSummary",
+        () => props("GetLoadTestRunReportData").runSummary.properties,
+      ],
+    ])("%s documents the four nullable, account-gated verdict fields", (_, bagOf) => {
+      const bag = bagOf();
+      for (const field of VERDICT) {
+        expect(bag[field]?.nullable, field).toBe(true);
+        expect(desc(bag[field]), field).toMatch(
+          /present when run verdicts are enabled for the account/i,
+        );
+      }
+      // result is null on every run that did not complete, not only before the end
+      expect(desc(bag.result)).toContain("did not complete");
+    });
+
+    it("run status returns result and resultReason", () => {
+      expect(cap("getLoadTestRunStatus").returns).toEqual(
+        expect.arrayContaining(["result", "resultReason"]),
+      );
+    });
+
+    it("leaves the legacy run-list verdict as it was", () => {
+      for (const schema of ["ListLoadTestRunsData", "ListProjectLoadTestRunsData"])
+        expect(runRow(schema).verdict).toEqual({ type: "string", nullable: true });
+    });
+  });
 });

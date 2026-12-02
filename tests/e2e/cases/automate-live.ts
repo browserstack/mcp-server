@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolSpec } from "../harness/cases.js";
 import { EU_HOST } from "../harness/cases.js";
-import { L3_UPLOAD_DIR } from "../harness/server.js";
+import { E2E_UPLOAD_DIR } from "../harness/server.js";
 
 /** Any host of a kind (US, EU, IN), so one stub serves the region case too. */
 const host = (re: string) => (path: string) =>
@@ -26,7 +26,7 @@ const o11y = host(
 
 /**
  * The public device lists (src/lib/device-cache.ts). One host for every region, no auth.
- * The cache lives in L3_HOME and keeps a product's list for the rest of the run, so only
+ * The cache lives in E2E_HOME and keeps a product's list for the rest of the run, so only
  * the first row that needs a product fetches it. No row asserts this call.
  */
 const deviceList = (product: string) => ({
@@ -93,10 +93,10 @@ const APP_AUTOMATE_DEVICES = {
   },
 };
 
-/** Files the upload tools send. MCP_UPLOAD_BASE_DIR is L3_UPLOAD_DIR in every profile. */
+/** Files the upload tools send. MCP_UPLOAD_BASE_DIR is E2E_UPLOAD_DIR in every profile. */
 const upload = (name: string) => {
-  const path = join(L3_UPLOAD_DIR, name);
-  writeFileSync(path, "l3 fake binary");
+  const path = join(E2E_UPLOAD_DIR, name);
+  writeFileSync(path, "e2e fake binary");
   return path;
 };
 const APP_APK = upload("app.apk");

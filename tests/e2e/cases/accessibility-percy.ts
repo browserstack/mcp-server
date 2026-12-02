@@ -132,7 +132,7 @@ const PERCY_CHANGES_HTTP: HttpStub[] = [
   },
 ];
 
-/** L3 specs: Accessibility, Percy and SDK setup tools. */
+/** E2E specs: Accessibility, Percy and SDK setup tools. */
 export const accessibilityPercySpecs: ToolSpec[] = [
   {
     tool: "startAccessibilityScan",

@@ -1,5 +1,5 @@
 /**
- * L3 meta test: every tool in tools/list needs a row (a case or "n/a: <reason>") for each
+ * E2E meta test: every tool in tools/list needs a row (a case or "n/a: <reason>") for each
  * kind, in each profile. tools/list is built at run time from the server, never a copy.
  *
  * It blocks: a new tool with no row for a kind fails the PR. Add a ToolSpec in cases/.
@@ -18,9 +18,9 @@ import { expandSpec, KINDS, type Kind } from "./harness/cases.js";
 import { PROFILES, startServer } from "./harness/server.js";
 
 const META_BLOCKS = true;
-const REPORT = "reports/l3-coverage.json";
+const REPORT = "reports/e2e-coverage.json";
 
-describe("L3 meta: a row for each tool and kind", () => {
+describe("E2E meta: a row for each tool and kind", () => {
   it("has no spec for a tool that is not served, and no duplicate spec", async () => {
     const served = new Set<string>();
     for (const profile of PROFILES) {
@@ -73,7 +73,7 @@ describe("L3 meta: a row for each tool and kind", () => {
       ),
     );
     const summary =
-      `L3 rows: ${covered} of ${total} (${Math.round((100 * covered) / total)}%). ` +
+      `E2E rows: ${covered} of ${total} (${Math.round((100 * covered) / total)}%). ` +
       `${missing.length} tool/profile pairs have gaps. Details: ${REPORT}`;
     console.log(summary);
 

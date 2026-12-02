@@ -1,5 +1,5 @@
 /**
- * L3 schema portability: each tool in tools/list (both profiles) has a schema that the
+ * Schema portability: each tool in tools/list (both profiles) has a schema that the
  * common AI clients accept. The spec calls this "inspector --strict". The MCP Inspector
  * has no strict mode, so the rules are here. They are the limits that make a client drop
  * or reject a tool:
@@ -89,7 +89,7 @@ export function checkTool(tool: Tool): { errors: string[]; notes: string[] } {
   return { errors, notes };
 }
 
-describe("L3 schema portability", () => {
+describe("schema portability", () => {
   for (const profile of PROFILES) {
     it(`every tool schema is portable (${profile})`, async () => {
       const server = await startServer({ profile });

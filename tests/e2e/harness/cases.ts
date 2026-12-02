@@ -1,5 +1,5 @@
 /**
- * L3 case table. Each tool has one ToolSpec. A spec expands to one row for each kind:
+ * E2E case table. Each tool has one ToolSpec. A spec expands to one row for each kind:
  *
  *   happy         mock 200        result OK; remote text inside the untrusted markers
  *   bad-input     no mock         validation error; no HTTP call

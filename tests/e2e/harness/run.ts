@@ -1,5 +1,5 @@
 /**
- * Runs one L3 row: set the MSW answers, call the tool through the MCP client, and check
+ * Runs one E2E row: set the MSW answers, call the tool through the MCP client, and check
  * the result. Returns a list of problems (empty = pass), so a failure shows all of them.
  */
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";

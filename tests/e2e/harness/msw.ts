@@ -1,5 +1,5 @@
 /**
- * L3 network layer. MSW intercepts axios (node http/https) and fetch in this process.
+ * E2E network layer. MSW intercepts axios (node http/https) and fetch in this process.
  *
  * - A request that no handler matches FAILS the test ("unknown URL = FAIL").
  * - Every request is recorded, so a case can check the host, the method and that no

@@ -1,5 +1,5 @@
 /**
- * L3 protocol E2E: each tool through a real MCP client, with MSW for every HTTP call.
+ * Protocol E2E: each tool through a real MCP client, with MSW for every HTTP call.
  * Spec: Confluence AIA "MCP Server Regression – Layer Implementation Spec", section 4.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ vi.mock("../../src/lib/local.js", async (importOriginal) => ({
 vi.mock("child_process", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   execSync: vi.fn(() => {
-    throw new Error("L3: child_process.execSync is not allowed");
+    throw new Error("E2E: child_process.execSync is not allowed");
   }),
 }));
 
@@ -34,7 +34,7 @@ vi.mock("child_process", async (importOriginal) => ({
 vi.mock("webdriverio", () => ({
   remote: vi.fn(async () => {
     throw new Error(
-      "L3: webdriverio.remote is not allowed (no real WebDriver session)",
+      "E2E: webdriverio.remote is not allowed (no real WebDriver session)",
     );
   }),
 }));

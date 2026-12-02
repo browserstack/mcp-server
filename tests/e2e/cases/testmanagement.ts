@@ -1,8 +1,5 @@
 import type { ToolSpec } from "../harness/cases.js";
 import { EU_HOST } from "../harness/cases.js";
-import { L3_UPLOAD_DIR } from "../harness/server.js";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 
 /** Any Test Management host (US, EU, IN), so a stub serves the region case too. */
 const TM = String.raw`https://test-management(-eu|-in)?\.browserstack\.com`;
@@ -50,10 +47,6 @@ const PROJECT_LOOKUP = {
   url: tm("/api/v1/projects/"),
   body: { success: true, projects: [{ identifier: "PR-1", id: 42 }] },
 } as const;
-
-/** A small requirements file inside MCP_UPLOAD_BASE_DIR for uploadProductRequirementFile. */
-const PRD_FILE = join(L3_UPLOAD_DIR, "prd.txt");
-writeFileSync(PRD_FILE, "As a user I can log in with email and password.\n");
 
 testManagementSpecs.push(
   {
@@ -331,84 +324,6 @@ testManagementSpecs.push(
       ],
     },
     region: { hosts: [EU_HOST] },
-  },
-  {
-    tool: "uploadProductRequirementFile",
-    args: { project_identifier: "PR-1", file_path: PRD_FILE },
-    http: [
-      TM_PROBE,
-      PROJECT_LOOKUP,
-      {
-        method: "POST",
-        url: tm("/api/v1/projects/42/generic/attachments/ai_uploads"),
-        body: {
-          generic_attachment: [
-            {
-              id: 3101,
-              name: "prd.txt",
-              content_type: "text/plain",
-              size: 48,
-              download_url: "https://example.invalid/signed/prd.txt",
-            },
-          ],
-        },
-      },
-    ],
-    // No untrusted assertion: the attachment list (name, content_type from the
-    // response) is printed as plain JSON without wrapUntrusted (upload-file.ts).
-    happy: {
-      isError: false,
-      textMatches: [
-        /Successfully uploaded prd\.txt to BrowserStack Test Management/,
-        /"documentID": "[0-9a-f-]{36}"/,
-        /"projectReferenceId": 42/,
-      ],
-      calls: [
-        {
-          method: "POST",
-          url: tm("/api/v1/projects/42/generic/attachments/ai_uploads"),
-        },
-      ],
-    },
-    region: { hosts: [EU_HOST] },
-  },
-  {
-    tool: "createTestCasesFromFile",
-    args: {
-      documentId: "doc-unknown",
-      folderId: "77",
-      projectReferenceId: "PR-1",
-    },
-    http: [
-      TM_PROBE,
-      PROJECT_LOOKUP,
-      {
-        method: "GET",
-        url: tm("/api/v1/projects/42/form-fields-v2"),
-        body: {
-          default_fields: {
-            priority: { values: [{ name: "High", value: 1 }] },
-            status: { values: [{ internal_name: "active", value: 1 }] },
-            case_type: { values: [{ internal_name: "functional", value: 1 }] },
-          },
-          custom_fields: [],
-        },
-      },
-    ],
-    // The document comes from uploadProductRequirementFile (in-memory signedUrlMap),
-    // which a single row cannot chain, and TCG polls on a fixed 10 s setInterval
-    // (TCG-utils/config.ts TCG_POLL_INTERVAL_MS) that a stub cannot shorten.
-    happy:
-      "n/a: needs a document from an earlier uploadProductRequirementFile call (in-memory signedUrlMap) and TCG polling waits a fixed 10 s per tick (TCG_POLL_INTERVAL_MS); no fake timers in the harness",
-    // Region checks the hosts only. The unknown document stops the flow after the
-    // project lookup and the form-fields call, both of which must go to EU.
-    region: {
-      hosts: [EU_HOST],
-      expect: {
-        isError: true,
-        textMatches: [/Document with ID doc-unknown not found/],
-      },
-    },
   },
   {
     tool: "createLCASteps",

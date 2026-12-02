@@ -1,5 +1,5 @@
 /**
- * Annotations audit (L3, spec section 4): every served tool states readOnlyHint or
+ * Annotations audit (spec section 4): every served tool states readOnlyHint or
  * destructiveHint, so a client can decide to ask before it runs the tool.
  * tests/fixtures/annotations-allowlist.json lists the known exceptions. It only shrinks.
  */

@@ -1,5 +1,5 @@
 /**
- * L3 server under test: the real BrowserStackMcpServer, connected to an MCP Client over
+ * E2E server under test: the real BrowserStackMcpServer, connected to an MCP Client over
  * InMemoryTransport. No network: MSW answers every HTTP call (see msw.ts).
  *
  * src/config.ts reads env when it loads. So each start does vi.resetModules(), sets the
@@ -30,14 +30,14 @@ const PROFILE_ENV: Record<Profile, Record<string, string>> = {
  * HOME for the server under test. The device cache writes to ~/.browserstack, so a run
  * must never touch the developer's real cache.
  */
-export const L3_HOME = mkdtempSync(join(tmpdir(), "l3-home-"));
+export const E2E_HOME = mkdtempSync(join(tmpdir(), "e2e-home-"));
 /** MCP_UPLOAD_BASE_DIR for the server. A spec puts the files it uploads here. */
-export const L3_UPLOAD_DIR = mkdtempSync(join(tmpdir(), "l3-uploads-"));
+export const E2E_UPLOAD_DIR = mkdtempSync(join(tmpdir(), "e2e-uploads-"));
 
 const FIXED_ENV: Record<string, string> = {
-  HOME: L3_HOME,
-  USERPROFILE: L3_HOME,
-  MCP_UPLOAD_BASE_DIR: L3_UPLOAD_DIR,
+  HOME: E2E_HOME,
+  USERPROFILE: E2E_HOME,
+  MCP_UPLOAD_BASE_DIR: E2E_UPLOAD_DIR,
 };
 
 const CLEARED_ENV = [
@@ -95,7 +95,7 @@ export async function startServer({
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   const client = new Client(
-    { name: "l3-e2e", version: "1.0.0" },
+    { name: "mcp-e2e", version: "1.0.0" },
     { capabilities: {} },
   );
   await Promise.all([

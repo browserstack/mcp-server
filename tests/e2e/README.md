@@ -1,6 +1,6 @@
-# L3 protocol E2E
+# Protocol E2E tests
 
-L3 answers one question: is each tool registered, validated and wired the way an AI client calls it?
+These tests answer one question: is each tool registered, validated and wired the way an AI client calls it?
 
 ```text
  MCP Client ◄── InMemoryTransport ──► BrowserStackMcpServer (real code)
@@ -14,13 +14,13 @@ Run it with `npm run test:e2e`. It needs no network and no credentials.
 
 ## Files
 
-| File                             | What it does                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `tools.e2e.test.ts`              | Runs every case row in both profiles, and the region rows on an EU account.                      |
-| `meta.e2e.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/l3-coverage.json`. |
-| `schema-portability.e2e.test.ts` | Checks that each tool schema is portable to common AI clients.                                   |
-| `cases/<group>.ts`               | One `ToolSpec` for each tool.                                                                    |
-| `harness/`                       | Server start, MSW, case expansion and the runner.                                                |
+| File                             | What it does                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `tools.e2e.test.ts`              | Runs every case row in both profiles, and the region rows on an EU account.                       |
+| `meta.e2e.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/e2e-coverage.json`. |
+| `schema-portability.e2e.test.ts` | Checks that each tool schema is portable to common AI clients.                                    |
+| `cases/<group>.ts`               | One `ToolSpec` for each tool.                                                                     |
+| `harness/`                       | Server start, MSW, case expansion and the runner.                                                 |
 
 The annotations audit is a unit test: `tests/tools/annotations-audit.test.ts`.
 

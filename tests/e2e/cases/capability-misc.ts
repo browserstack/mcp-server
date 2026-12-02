@@ -16,7 +16,7 @@ const automateApi = (path: string) =>
 const ASK_TOKEN_URL = "https://auth.browserstack.com/oauth2/v2/token";
 const ASK_AGENT_URL = "https://workflows.browserstack.com/agent";
 
-/** L3 specs: Capability registry tools, askBrowserStackAI and submitFeedback. */
+/** E2E specs: Capability registry tools, askBrowserStackAI, the agent tools and submitFeedback. */
 export const capabilityMiscSpecs: ToolSpec[] = [
   {
     tool: "listProducts",
@@ -139,6 +139,52 @@ export const capabilityMiscSpecs: ToolSpec[] = [
     },
   },
   {
+    // One agent tool for each product with agents (ask-browserstack/register.ts). It is
+    // askBrowserStackAI with the product fixed, so it shares the token and agent URLs.
+    tool: "testManagementAIAgents",
+    args: {
+      agent: "find_duplicate_test_cases",
+      query: "Find duplicate test cases in project PR-1.",
+    },
+    http: [
+      {
+        method: "POST",
+        url: ASK_TOKEN_URL,
+        body: { access_token: "e2e-jwt", expires_in: 3600 },
+      },
+      {
+        method: "POST",
+        url: ASK_AGENT_URL,
+        body: { ok: true, status: "ok", answer: "Remote answer 8a3" },
+      },
+    ],
+    happy: {
+      isError: false,
+      textMatches: [
+        /"status":"ok"/,
+        /«UNTRUSTED BrowserStack AI answer [0-9a-f]{12}»\\nRemote answer 8a3\\n«END UNTRUSTED [0-9a-f]{12}»/,
+      ],
+      calls: [
+        {
+          method: "POST",
+          url: /^https:\/\/workflows\.browserstack\.com\/agent$/,
+        },
+      ],
+    },
+    // US-only, the same as askBrowserStackAI: an EU account is refused before any call.
+    region: {
+      hosts: [EU_HOST],
+      expect: {
+        isError: true,
+        textMatches: [
+          /BrowserStack AI isn't available for your BrowserStack account's region/,
+        ],
+        noHttp: true,
+        hosts: undefined,
+      },
+    },
+  },
+  {
     tool: "submitFeedback",
     args: {
       message: "listTestCases returned no rows for a project with cases.",
@@ -152,9 +198,9 @@ export const capabilityMiscSpecs: ToolSpec[] = [
       textMatches: [/^Recorded\./],
       noHttp: true,
     },
-    auth: "n/a: sends through trackMCP (mocked in L3), no HTTP call of its own",
+    auth: "n/a: sends through trackMCP (mocked in the E2E tests), no HTTP call of its own",
     serverError:
-      "n/a: sends through trackMCP (mocked in L3), no HTTP call of its own",
+      "n/a: sends through trackMCP (mocked in the E2E tests), no HTTP call of its own",
     // Listed at startup (no region scope yet); each EU call is refused (feedback-hint.ts).
     region: {
       hosts: [EU_HOST],

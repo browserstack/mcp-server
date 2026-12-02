@@ -361,7 +361,8 @@
         "guidance": [
           "metrics accepts dotted names or @ aliases; @vitals / @all expand to metric sets.",
           "windowRuns bounds how many recent runs are aggregated.",
-          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window."
+          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window.",
+          "@all excludes WebSocket metrics: add @websocket (or websocket.* names) for WebSocket series. A neutral trend is a change in load size: do not report it as a degradation or an improvement."
         ],
         "returns": [
           "metrics"
@@ -1610,7 +1611,8 @@
         "guidance": [
           "metrics accepts dotted names or @ aliases; @vitals / @all expand to metric sets.",
           "windowRuns bounds how many recent runs are aggregated.",
-          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window."
+          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window.",
+          "@all excludes WebSocket metrics: add @websocket (or websocket.* names) for WebSocket series. A neutral trend is a change in load size: do not report it as a degradation or an improvement."
         ],
         "returns": [
           "metrics"
@@ -1662,7 +1664,7 @@
         ],
         "intent": "Discover which metrics, @ aliases and groupBy options a test supports — call this before requesting a report, trend or comparison so metric names are valid.",
         "guidance": [
-          "Depends only on the test's type; cache the result client-side.",
+          "Depends on the test's type and on whether its script uses WebSocket; cache the result per test, client-side.",
           "Use the returned names/aliases in the metrics parameter of report, trends and compare."
         ],
         "returns": [
@@ -2095,7 +2097,7 @@
         "type": "object",
         "properties": {
           "metrics": {
-            "description": "Trend series payload; shape per getLoadTestMetricsManifest."
+            "description": "Trend series payload; shape per getLoadTestMetricsManifest. WebSocket series appear only when websocket.* names or @websocket are requested, in manifest units: websocket.connection.errors.percentage is a percent, 0-100; connect time and session duration are milliseconds; message rates are messages per second; sessions are a count. Points exist only for runs with WebSocket data, and a missing point is not zero: a run that used WebSocket can also lack one when its WebSocket results are not stored yet (they land shortly after the run finishes) or could not be read. sampleSize counts only runs with a point. trend treats websocket.connection.errors.* and websocket.connect.time.* as lower-is-better; websocket.sessions.total, the two message-rate series and websocket.session.duration.p95 track load size, so their trend is stable or neutral (a newer trend value), never improving or degrading."
           }
         }
       },
@@ -2656,7 +2658,7 @@
         "type": "object",
         "properties": {
           "metrics": {
-            "description": "Trend series payload; shape per getLoadTestMetricsManifest."
+            "description": "Trend series payload; shape per getLoadTestMetricsManifest. WebSocket series appear only when websocket.* names or @websocket are requested, in manifest units: websocket.connection.errors.percentage is a percent, 0-100; connect time and session duration are milliseconds; message rates are messages per second; sessions are a count. Points exist only for runs with WebSocket data, and a missing point is not zero: a run that used WebSocket can also lack one when its WebSocket results are not stored yet (they land shortly after the run finishes) or could not be read. sampleSize counts only runs with a point. trend treats websocket.connection.errors.* and websocket.connect.time.* as lower-is-better; websocket.sessions.total, the two message-rate series and websocket.session.duration.p95 track load size, so their trend is stable or neutral (a newer trend value), never improving or degrading."
           }
         }
       },
@@ -2667,10 +2669,12 @@
             "type": "string"
           },
           "metrics": {
-            "type": "array"
+            "type": "array",
+            "description": "Metrics this test supports, each {name, group, unit, aggregations, groupByOptions}. A test whose script uses WebSocket also lists, in group websocket: websocket.sessions.total (count), websocket.connection.errors.percentage (a percent, 0-100), websocket.connect.time.avg, websocket.connect.time.p90, websocket.connect.time.p95, websocket.connect.time.p99, websocket.connect.time.max, websocket.connect.time.min and websocket.session.duration.p95 (ms, milliseconds), and websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg (msgPerSec, messages per second). groupBy does not accept websocket.* metrics."
           },
           "aliases": {
-            "type": "object"
+            "type": "object",
+            "description": "The @ aliases and the metrics each expands to. A test whose script uses WebSocket also lists @websocket, which expands to its websocket.* metrics. @all does not include them."
           }
         }
       },

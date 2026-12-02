@@ -231,4 +231,63 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       );
     });
   });
+
+  describe("getLoadTestMetricsManifest", () => {
+    const manifest = props("GetLoadTestMetricsManifestData");
+    const WEBSOCKET_METRICS = [
+      "websocket.sessions.total",
+      "websocket.connection.errors.percentage",
+      "websocket.connect.time.avg",
+      "websocket.connect.time.p90",
+      "websocket.connect.time.p95",
+      "websocket.connect.time.p99",
+      "websocket.connect.time.max",
+      "websocket.connect.time.min",
+      "websocket.session.duration.p95",
+      "websocket.messages.sent.rate.avg",
+      "websocket.messages.received.rate.avg",
+    ];
+
+    it("metrics lists the WebSocket metrics, their units and the groupBy limit", () => {
+      const text = desc(manifest.metrics);
+      for (const metric of WEBSOCKET_METRICS) expect(text).toContain(metric);
+      expect(text).toContain("percent, 0-100");
+      expect(text).toContain("msgPerSec");
+      expect(text).toContain("groupBy");
+    });
+
+    it("aliases names @websocket and says @all leaves it out", () => {
+      const text = desc(manifest.aliases);
+      expect(text).toContain("@websocket");
+      expect(text).toContain("@all does not include them");
+    });
+
+    it("guidance no longer says the manifest depends only on the test's type", () => {
+      const g = guidance("getLoadTestMetricsManifest");
+      expect(g).not.toContain("Depends only on the test's type");
+      expect(g).toContain("WebSocket");
+    });
+  });
+
+  describe.each([
+    ["getLoadTestHistoricalTrends", "GetLoadTestHistoricalTrendsData"],
+    ["getLoadTestProjectTrends", "GetLoadTestProjectTrendsData"],
+  ])("%s", (name, schema) => {
+    it("metrics says when WebSocket series appear and what a missing point means", () => {
+      const text = desc(props(schema).metrics);
+      expect(text).toContain("@websocket");
+      expect(text).toContain("not zero");
+      expect(text).toContain("not stored yet");
+      expect(text).toContain("could not be read");
+      expect(text).toContain("sampleSize");
+      expect(text).toContain("percent, 0-100");
+      expect(text).toContain("neutral");
+    });
+
+    it("guidance says @all excludes WebSocket and neutral is not a degradation", () => {
+      const g = guidance(name);
+      expect(g).toMatch(/@all[^\n]*@websocket/);
+      expect(g).toMatch(/neutral[^\n]*degradation/);
+    });
+  });
 });

@@ -128,3 +128,51 @@ describe("loadtesting capability index — resolution contract", () => {
     ]);
   });
 });
+
+// The response body passes through unchanged, so the index text is the only place an
+// agent learns what the WebSocket metrics and run-verdict fields mean. The same WebSocket
+// connection error rate is a percent (0-100) in kpis, compare and trends but a 0-1 ratio
+// elsewhere, so every description of a WebSocket number states its unit.
+describe("loadtesting capability index — WebSocket metrics and run verdict", () => {
+  const cap = (n: string) => lt.capabilities.find((c: any) => c.name === n);
+  const props = (schema: string) => lt.schemas[schema].properties;
+  const desc = (p: any) => String(p?.description ?? "");
+  const guidance = (n: string) => cap(n).guidance.join("\n");
+
+  describe("getLoadTestRunReport", () => {
+    const report = props("GetLoadTestRunReportData");
+
+    it("kpis says websocket.* keys come only on request, with their units", () => {
+      const text = desc(report.kpis);
+      expect(text).toContain("@websocket");
+      expect(text).toMatch(/websocket\.connection\.errors\.percentage[^.]*percent, 0-100/);
+      expect(text).toMatch(/errors\.rate[^.]*0-1 ratio/);
+      expect(text).toContain("milliseconds");
+      expect(text).toContain("messages per second");
+    });
+
+    it("meta tells the agent to relay notApplicable reasons as written", () => {
+      expect(desc(report.meta)).toContain("notApplicable");
+      expect(desc(report.meta)).toContain("as written");
+    });
+
+    it("runSummary is a backed return that documents assertions.byProtocol", () => {
+      expect(cap("getLoadTestRunReport").returns).toContain("runSummary");
+      const byProtocol =
+        report.runSummary?.properties?.assertions?.properties?.byProtocol;
+      expect(byProtocol).toBeDefined();
+      const text = desc(byProtocol);
+      for (const bucket of ["http", "websocket", "all"]) expect(text).toContain(bucket);
+      expect(text).toMatch(/present only/i);
+      expect(text).toContain("not SLA thresholds");
+      expect(text).toMatch(/passRate[^.]*percent, 0-100/);
+      expect(text).toContain("assertionsByEndpoint");
+    });
+
+    it("guidance covers k6 checks under all and the high-error verdicts", () => {
+      const g = guidance("getLoadTestRunReport");
+      expect(g).toMatch(/k6[^\n]*checks[^\n]*\ball\b/);
+      expect(g).toMatch(/high_error[^\n]*passed_high_error[^\n]*resultReason/);
+    });
+  });
+});

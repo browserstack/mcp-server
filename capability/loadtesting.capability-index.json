@@ -629,7 +629,9 @@
           "remainingSec",
           "pollAfterSeconds",
           "slaBreachFlags",
+          "executionStatus",
           "result",
+          "displayStatus",
           "resultReason"
         ],
         "responses": {

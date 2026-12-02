@@ -315,9 +315,11 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(desc(bag.result)).toContain("did not complete");
     });
 
-    it("run status returns result and resultReason", () => {
+    // returns lists every top-level data field (as on every other capability), so all
+    // four verdict fields belong there, not only result and resultReason.
+    it("run status returns all four verdict fields", () => {
       expect(cap("getLoadTestRunStatus").returns).toEqual(
-        expect.arrayContaining(["result", "resultReason"]),
+        expect.arrayContaining(VERDICT),
       );
     });
 

@@ -43,7 +43,7 @@ export class NoSessionsError extends Error {
     super(
       `TRA build "${buildId}" has no BrowserStack sessions: its results were uploaded ` +
         "(e.g. a JUnit report), so it has no Automate sessions, logs or video. " +
-        "Use listTestIds and fetchRCA for this build instead.",
+        "Use listTestIds for this build instead, and testReportingAIAgents for root cause analysis.",
     );
     this.name = "NoSessionsError";
   }

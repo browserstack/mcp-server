@@ -56,13 +56,13 @@ describe("withToolCall", () => {
 
   it("folds the handler's catch-block trackMCP into the same row as a failure", async () => {
     await withToolCall(
-      "fetchRCA",
+      "listTestIds",
       () => clientInfo,
       config,
       async () => {
-        trackMCP("fetchRCA", clientInfo, undefined, config);
+        trackMCP("listTestIds", clientInfo, undefined, config);
         trackMCP(
-          "fetchRCA",
+          "listTestIds",
           clientInfo,
           new Error("Request failed with status code 401"),
           config,

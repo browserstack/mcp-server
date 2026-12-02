@@ -347,7 +347,9 @@ describe("resolveHashedBuildId", () => {
     );
 
     await expect(resolveHashedBuildId(OBS_UUID, config)).rejects.toThrow(
-      /has no BrowserStack sessions: its results were uploaded/,
+      "has no BrowserStack sessions: its results were uploaded " +
+        "(e.g. a JUnit report), so it has no Automate sessions, logs or video. " +
+        "Use listTestIds for this build instead, and testReportingAIAgents for root cause analysis.",
     );
   });
 

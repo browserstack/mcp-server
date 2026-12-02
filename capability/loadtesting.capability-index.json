@@ -2842,7 +2842,9 @@
           "metrics report",
           "run report",
           "summary",
-          "kpis"
+          "kpis",
+          "websocket",
+          "websocket metrics"
         ],
         "id_convention": "A report is not independently identified — it is addressed by the run's runId (jobId). Fetch it only after a run reaches a terminal state.",
         "parents": [
@@ -2961,7 +2963,8 @@
           "manifest",
           "available metrics",
           "metric names",
-          "aliases"
+          "aliases",
+          "websocket metrics"
         ],
         "id_convention": "Not an instance — a per-testType catalogue of the metric names, @ aliases and groupBy options a test supports. Scoped by testId; fetch once and cache client-side.",
         "parents": [

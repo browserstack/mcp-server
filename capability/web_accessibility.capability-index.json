@@ -7951,7 +7951,7 @@
           {
             "name": "learningId",
             "type": "string",
-            "description": "Instead of learning: an existing learning (mem_…) that already describes this pattern on this site."
+            "description": "Instead of learning: an existing learning (mem_…) that already describes this pattern on this site. Refused when none of its entries share a site with this one."
           },
           {
             "name": "noLearning",
@@ -8443,7 +8443,8 @@
         "intent": "List the user's false-positive learnings with the sites and rules they are used on, to reuse or update one instead of adding a near-duplicate.",
         "guidance": [
           "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
-          "Reuse, apply or edit a learning only on its usedOnSites; for another site write a new one.",
+          "Reuse, apply or edit a learning only on its usedOnSites; for another site write a new one (saving refuses it).",
+          "On a new site, a learning that fits may be offered: ask whether the pattern holds here too; on yes, save with siteScope listed_sites naming one of its usedOnSites.",
           "Learnings are the user's own; no one else reads them."
         ],
         "returns": [

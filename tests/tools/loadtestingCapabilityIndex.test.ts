@@ -175,4 +175,60 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(g).toMatch(/high_error[^\n]*passed_high_error[^\n]*resultReason/);
     });
   });
+
+  describe("compareLoadTestRuns", () => {
+    const compare = props("CompareLoadTestRunsData");
+    // These follow the size of the load profile, not its quality.
+    const VOLUME = [
+      "websocket.sessions.total",
+      "websocket.session.duration.p95",
+      "websocket.messages.sent.rate.avg",
+      "websocket.messages.received.rate.avg",
+    ];
+
+    it("kpiDeltas direction widens with neutral, after the original values", () => {
+      const direction = compare.kpiDeltas.items.properties.direction;
+      expect(direction.enum).toEqual([
+        "improved",
+        "regressed",
+        "unchanged",
+        "unknown",
+        "neutral",
+      ]);
+      const text = desc(direction);
+      for (const metric of VOLUME) expect(text).toContain(metric);
+      expect(text).toContain("size of the load profile");
+      expect(text).toContain("never improved or regressed");
+    });
+
+    it("kpiDeltas says where websocket.* rows go, their units and what unknown means", () => {
+      const text = desc(compare.kpiDeltas);
+      expect(text).toContain("appended after");
+      expect(text).toMatch(/websocket\.connection\.errors\.percentage[^.]*percent, 0-100/);
+      expect(text).toContain("milliseconds");
+      expect(text).toContain("messages per second");
+      expect(text).toContain("unknown");
+    });
+
+    it("webSocketPresence is a backed return that says when it is present", () => {
+      expect(cap("compareLoadTestRuns").returns).toContain("webSocketPresence");
+      const presence = compare.webSocketPresence;
+      expect(presence?.type).toBe("object");
+      expect(desc(presence)).toMatch(/present only/i);
+      expect(presence.properties.presentOn.enum).toEqual([
+        "both",
+        "baseline",
+        "candidate",
+      ]);
+      expect(presence.properties.baselineHasWebSocket.type).toBe("boolean");
+      expect(presence.properties.candidateHasWebSocket.type).toBe("boolean");
+    });
+
+    it("warnings and guidance cover WebSocket rows", () => {
+      expect(desc(compare.warnings)).toContain("WebSocket");
+      expect(guidance("compareLoadTestRuns")).toMatch(
+        /@websocket[^\n]*webSocketPresence[^\n]*neutral/,
+      );
+    });
+  });
 });

@@ -321,6 +321,16 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       );
     });
 
+    it("keeps the text public and leaves later WebSocket fields undocumented", () => {
+      const text = JSON.stringify(lt);
+      expect(text).not.toMatch(/\b(LTS|LTAI|LTAR)-\d+/);
+      expect(text).not.toMatch(/run_result|websocket_reporting/);
+      // The report's websocket block and its by_reason / unavailable form ship later;
+      // documenting them before the backend serves them would promise absent fields.
+      expect(text).not.toMatch(/by_reason|WS_DATA_UNAVAILABLE/);
+      expect(props("GetLoadTestRunReportData").websocket).toBeUndefined();
+    });
+
     it("leaves the legacy run-list verdict as it was", () => {
       for (const schema of ["ListLoadTestRunsData", "ListProjectLoadTestRunsData"])
         expect(runRow(schema).verdict).toEqual({ type: "string", nullable: true });

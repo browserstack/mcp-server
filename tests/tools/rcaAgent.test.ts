@@ -3,15 +3,12 @@ import { HttpError } from "../../src/lib/error";
 import { describe, it, expect, vi, beforeEach, Mock } from "vitest";
 import {
   getBuildIdTool,
-  fetchRCADataTool,
   listTestIdsTool,
   listBuildIdTool,
 } from "../../src/tools/rca-agent";
 import { resolveBuild } from "../../src/tools/rca-agent-utils/resolve-build";
 import { mapHashedToTra } from "../../src/tools/automate-utils/resolve-tra-build-id";
 import { getTestIds } from "../../src/tools/rca-agent-utils/get-failed-test-id";
-import { getRCAData } from "../../src/tools/rca-agent-utils/rca-data";
-import { formatRCAData } from "../../src/tools/rca-agent-utils/format-rca";
 import { getBrowserStackAuth } from "../../src/lib/get-auth";
 import { TestStatus } from "../../src/tools/rca-agent-utils/types";
 
@@ -31,12 +28,6 @@ vi.mock(
 );
 vi.mock("../../src/tools/rca-agent-utils/get-failed-test-id", () => ({
   getTestIds: vi.fn(),
-}));
-vi.mock("../../src/tools/rca-agent-utils/rca-data", () => ({
-  getRCAData: vi.fn(),
-}));
-vi.mock("../../src/tools/rca-agent-utils/format-rca", () => ({
-  formatRCAData: vi.fn(),
 }));
 vi.mock("../../src/lib/get-auth", () => ({
   getBrowserStackAuth: vi.fn().mockReturnValue("fake-user:fake-key"),
@@ -223,27 +214,6 @@ describe("RCA Agent Tools", () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Error fetching build ID");
-    });
-  });
-
-  describe("fetchRCADataTool", () => {
-    it("SUCCESS: returns formatted RCA data", async () => {
-      (getRCAData as Mock).mockResolvedValue({ analysis: "root cause" });
-      (formatRCAData as Mock).mockReturnValue("Formatted RCA: root cause");
-
-      const result = await fetchRCADataTool({ testId: [101] }, mockConfig);
-
-      expect(result.isError).toBeFalsy();
-      expect(result.content[0].text).toBe("Formatted RCA: root cause");
-    });
-
-    it("FAIL: returns isError on API failure", async () => {
-      (getRCAData as Mock).mockRejectedValue(new Error("RCA failed"));
-
-      const result = await fetchRCADataTool({ testId: [999] }, mockConfig);
-
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain("Error fetching RCA data");
     });
   });
 });

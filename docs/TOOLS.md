@@ -463,7 +463,6 @@ Example prompts:
 | `getFailureLogs` | Retrieve error logs for Automate/App Automate sessions. App Automate log endpoints are build-scoped, so a hashed build ID is required there — pass one if you have it, otherwise it is resolved from the session automatically. |
 | `getBuildId` | Get the BrowserStack build ID for a given project and build name, scoped to your builds. |
 | `fetchBuildInsights` | Fetch insights about a BrowserStack build by combining build details and quality-gate results. Includes `hashed_id` (the hashed build id `listSessions` takes) and `session_type`, resolved through the build's sessions when the build ran on Automate / App Automate. |
-| `fetchRCA` | Fetch AI Root Cause Analysis for your failed Automate/App-Automate tests (by numeric test ID). Suggests fixes only; never auto-applies. |
 | `listTestIds` | List the tests in a BrowserStack build (Automate or App Automate) with each test's `status` and `session_id`, optionally filtered by status (passed/failed/pending/skipped). The `session_id` feeds `getFailureLogs` and `fetchAutomationScreenshots` directly. |
 | `listBuildId` | Get the latest build ID for a project and build name, across all users (no user filter). |
 | `assign_issue_types_to_test_runs` | Bulk-assign a failure category / issue type to a list of test runs (the 'mark failure reason' action on the failure-analysis screens) and get back how many rows were updated. |

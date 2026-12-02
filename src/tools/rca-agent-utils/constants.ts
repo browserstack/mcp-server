@@ -6,13 +6,6 @@ export function getAutomationBaseUrl(): string {
   return getRegionalHost("automationApi");
 }
 
-export const FETCH_RCA_PARAMS = {
-  testId: z
-    .array(z.number().int())
-    .max(3)
-    .describe("Up to 3 numeric test ids from listTestIds (not session ids)."),
-};
-
 export const GET_BUILD_ID_PARAMS = {
   browserStackProjectName: z
     .string()

@@ -7862,7 +7862,7 @@
           {
             "name": "htmlSnippet",
             "type": "string",
-            "description": "The issue's HTML_snippet as given. Required for element and component scope."
+            "description": "The issue's HTML_snippet as given. Required for element and component scope, and always worth sending: a decision kept without a learning needs it."
           },
           {
             "name": "verdict",

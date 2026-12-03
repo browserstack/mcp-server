@@ -260,6 +260,30 @@ describe("submit", () => {
     expect(result.http_response.status).toBe(201);
   });
 
+  it("sends the memory agent the entry's sites as the accessibility API stores them, without port", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([]);
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    api.post.mockResolvedValue(saved());
+
+    await submit(
+      {
+        body: {
+          ...BODY,
+          pageUrl: "http://WWW.Shop.example:8090/de",
+          siteScope: "listed_sites",
+          sites: ["https://Shop.example:8443/x", "blog.shop.example"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(atlas.placeLearning.mock.calls[0][1].entry).toMatchObject({
+      site: "www.shop.example",
+      sites: ["shop.example", "blog.shop.example"],
+    });
+  });
+
   it("asks for the snippet before saving without a learning", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([]);

@@ -152,19 +152,27 @@ async function learningUsage(
 }
 
 /** The entry as the memory agent sees it: what the learning is being saved for. */
-function entryFor(body: Record<string, unknown>): Record<string, unknown> {
-  let site = "";
+/** A host as the accessibility API stores it: lowercased, without port; a bare host is kept. */
+function siteOf(value: string): string {
   try {
-    site = new URL(text(body.pageUrl)).host;
+    return new URL(
+      value.includes("://") ? value : `https://${value}`,
+    ).hostname.toLowerCase();
   } catch {
-    site = "";
+    return "";
   }
+}
+
+function entryFor(body: Record<string, unknown>): Record<string, unknown> {
   return {
     ruleCode: text(body.ruleCode),
     verdict: text(body.verdict),
     scope: text(body.scope),
-    site,
-    sites: Array.isArray(body.sites) ? body.sites.map(String) : [],
+    // Compared with the hosts the accessibility API reports a learning used on, so in its form.
+    site: siteOf(text(body.pageUrl)),
+    sites: Array.isArray(body.sites)
+      ? body.sites.map((h) => siteOf(String(h))).filter(Boolean)
+      : [],
     allMySites: text(body.siteScope) === "all_my_sites",
     userStatement: text(body.userStatement),
     component: text(body.component),

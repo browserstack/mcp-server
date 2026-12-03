@@ -230,6 +230,33 @@ describe("applyMemory", () => {
     expect(there.records[0]).toMatchObject({ saved_fp_exact: "mem_header" });
   });
 
+  it("matches a page-level element exactly only on the page it was saved from", () => {
+    const html = '<html lang="de">';
+    const saved = group({
+      learningId: undefined,
+      ruleCode: "bypass",
+      scopes: ["element"],
+      snippetHashes: [snippetHash(html)!],
+      examples: [{ path: "/de/angebote" }],
+    });
+    const page = (url: string) =>
+      applyMemory(
+        memory([saved]),
+        [
+          issue({
+            issue_type: "bypass",
+            HTML_snippet: html,
+            affected_page: url,
+          }),
+        ],
+        url,
+      ).records[0];
+    expect(page(PAGE)).toMatchObject({ saved_fp_exact: "fp_1" });
+    expect(page(`https://${SITE}/de/kasse`)).not.toHaveProperty(
+      "saved_fp_exact",
+    );
+  });
+
   it("does not mark another element for an element-scope entry", () => {
     const view = applyMemory(
       memory([

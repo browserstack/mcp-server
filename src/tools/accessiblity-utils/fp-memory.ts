@@ -243,6 +243,25 @@ function exactOn(
   );
 }
 
+/**
+ * A page-level element (<html>, <body>) reads the same on every page: an exact match holds only
+ * on a page the group was saved from. Unknown pages never match, so the issue is shown.
+ */
+function samePageLevel(
+  group: FpGroup,
+  issue: IssueLike,
+  page: string | undefined,
+): boolean {
+  const tag = tagOf(issue.HTML_snippet);
+  if (!tag || !PAGE_LEVEL_TAGS.has(tag)) return true;
+  const here = pathOf(issue.affected_page ?? page);
+  const saved = [
+    ...(group.examples ?? []).flatMap((e) => ("path" in e ? [e.path] : [])),
+    ...(group.element?.pageUrl ? [pathOf(group.element.pageUrl)] : []),
+  ];
+  return !!here && saved.includes(here);
+}
+
 function appliesOn(group: FpGroup, host: string | undefined): boolean {
   return (
     group.sites.includes(ALL_SITES) || (!!host && group.sites.includes(host))
@@ -323,7 +342,8 @@ function marksFor(
   for (const group of memory.groups) {
     if (group.ruleCode !== issue.issue_type || !appliesOn(group, host))
       continue;
-    const exact = !!hash && exactOn(group, hash, host);
+    const exact =
+      !!hash && exactOn(group, hash, host) && samePageLevel(group, issue, page);
     const learning = group.learningId
       ? memory.learnings?.get(group.learningId)
       : undefined;

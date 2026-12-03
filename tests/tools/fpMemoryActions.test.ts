@@ -171,7 +171,9 @@ describe("submit", () => {
   });
 
   it("stores the learning as written when the memory agent picks a learning that is not the user's", async () => {
-    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", title: "other", text: "other. Not FP: none" },
+    ]);
     atlas.placeLearning.mockResolvedValue({
       kind: "placed",
       action: "reuse",
@@ -314,6 +316,66 @@ describe("submit", () => {
     expect((result.http_response.body as any).data.warnings[0]).toContain(
       "no 'Not FP:' clause",
     );
+  });
+
+  it("saves nothing when the user's saved decisions cannot be read", async () => {
+    api.get.mockResolvedValue(reply(503, { success: false }));
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(503);
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("links the learning the memory agent already stored when its reply was lost", async () => {
+    atlas.placeLearning.mockResolvedValue({ kind: "unavailable", status: 0 });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_9", ...LEARNING }]);
+    api.post.mockResolvedValue(saved());
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post.mock.calls[0][0].body.learningId).toBe("mem_9");
+
+    // That learning was there before this save: a refused entry never deletes it.
+    api.post.mockResolvedValue(
+      reply(422, { success: false, error: ["refused"] }),
+    );
+    await submit({ body: BODY }, AUTH);
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
+  it("keeps the entry within the sites limit, the caller's sites first", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            {
+              learningId: "mem_a",
+              ruleCode: "role-required",
+              verdict: "false_positive",
+              sites: ["extra.example"],
+              entryCount: 1,
+            },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", ...LEARNING },
+      extendSites: ["extra.example"],
+    });
+    api.post.mockResolvedValue(saved());
+    const sites = Array.from({ length: 20 }, (_, i) => `s${i}.example`);
+
+    await submit({ body: { ...BODY, siteScope: "listed_sites", sites } }, AUTH);
+
+    expect(api.post.mock.calls[0][0].body.sites).toEqual(sites);
   });
 
   it("keeps an agent_only learning with the entry, never in Atlas", async () => {
@@ -580,5 +642,53 @@ describe("the learnings", () => {
       AUTH,
     );
     expect(vague.http_response.status).toBe(503);
+  });
+
+  it("says nothing changed when the memory agent returns no change and no question", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [] });
+
+    const result = await revise(
+      { body: { brief: "The user wants the header one forgotten." } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(502);
+    expect((result.http_response.body as any).error[0]).toContain(
+      "learnings are unchanged",
+    );
+  });
+
+  it("reports a detach that failed after the learning was deleted, as unfinished", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "done",
+      changes: [{ op: "delete", id: "mem_b" }],
+    });
+    api.post.mockResolvedValue(reply(503, { error: ["unavailable"] }));
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    const body = result.http_response.body as any;
+    expect(body.success).toBe(false);
+    expect(body.data.changes[0]).toMatchObject({
+      op: "delete",
+      id: "mem_b",
+      detachError: ["unavailable"],
+    });
+    expect(body.data.unfinished).toContain("detaching the entries of mem_b");
+  });
+
+  it("lists learnings without usage when the saved decisions cannot be read", async () => {
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_1", ...LEARNING }]);
+    api.get.mockResolvedValue(reply(503, {}));
+
+    const data = ((await list({}, AUTH)).http_response.body as any).data;
+
+    expect(data.items[0]).not.toHaveProperty("usedOnSites");
+    expect(data.usageUnknown).toBeTruthy();
   });
 });

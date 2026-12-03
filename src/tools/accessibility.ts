@@ -1199,7 +1199,16 @@ async function fetchAccessibilityIssues(
 
   return withinResultLimit((laterBudget) =>
     webIssuesAnswer(
-      applyMemory(memory, records, pageUrl, later_pages, laterBudget, !cursor),
+      // Only an unfiltered first page covers the whole report: a page-filtered read cannot
+      // say a saved entry matched nothing in it.
+      applyMemory(
+        memory,
+        records,
+        pageUrl,
+        later_pages,
+        laterBudget,
+        !cursor && !pageUrl,
+      ),
     ),
   );
 

@@ -7976,7 +7976,7 @@
           "Send learning (and learningNotes) for every decision except confirmed_real. The memory agent decides whether it is new, already stored (reuse) or merged into one of the user's learnings; data.learning says which. Tell the user.",
           "A 422 starting 'Memory agent:' is a question for the user: ask it, then resubmit with their answer in learningNotes.",
           "With no person present (CI, a bot) use source agent_only: the entry waits for a person to confirm it.",
-          "data.alreadySaved: the user already saved this decision; nothing changed.",
+          "data.alreadySaved: the user already saved this decision, so no new entry was made; data.learning still says whether the memory agent reused or merged a learning for it.",
           "Read warnings in the reply (no 'Not FP:' clause, saved without a learning) and tell the user."
         ],
         "returns": [
@@ -7995,7 +7995,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Already saved: data.alreadySaved is true and nothing changed.",
+            "description": "Already saved: data.alreadySaved is true and no new entry was made; data.learning says what the memory agent did with the learning.",
             "schema": {
               "type": "object",
               "properties": {

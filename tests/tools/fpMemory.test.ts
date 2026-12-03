@@ -138,6 +138,23 @@ describe("memoryForReport", () => {
     expect(result?.learnings?.get("mem_header")?.text).toContain("Not FP:");
   });
 
+  it("reads at most the rule and site limits, and counts what it left out", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { success: true, data: { groups: [], truncated: false } },
+    });
+    const rules = Array.from({ length: 203 }, (_, i) => `rule-${i}`);
+    const hosts = Array.from({ length: 52 }, (_, i) => `h${i}.example`);
+
+    const result = await memoryForReport(AUTH, rules, hosts);
+
+    const query = new URL(get.mock.calls[0][0].url).searchParams;
+    expect(query.get("ruleCodes")!.split(",")).toHaveLength(200);
+    expect(query.get("hosts")!.split(",")).toHaveLength(50);
+    expect(result).toMatchObject({ unreadRules: 3, unreadHosts: 2 });
+  });
+
   it("does not read Atlas when no entry has a learning", async () => {
     get.mockResolvedValue({
       ok: true,
@@ -357,6 +374,57 @@ describe("applyMemory", () => {
     expect(page.notes.join(" ")).not.toContain("matched no issue");
   });
 
+  it("lets what the user said is real win over an exact saved false positive", () => {
+    const hash = snippetHash(HEADER)!;
+    const view = applyMemory(
+      memory([
+        group({ scopes: ["element"], snippetHashes: [hash] }),
+        group({
+          verdict: "confirmed_real",
+          learningId: undefined,
+          entryIds: ["fp_9"],
+          scopes: ["element"],
+          snippetHashes: [hash],
+        }),
+      ]),
+      [issue()],
+      PAGE,
+    );
+    expect(view.records[0]).toMatchObject({ user_said_real: "fp_9" });
+    expect(view.records[0]).not.toHaveProperty("saved_fp_exact");
+    expect(view.marked).toBe(0);
+  });
+
+  it("lists an all-sites entry that matched nothing among this report's entries", () => {
+    const view = applyMemory(
+      memory([
+        group({
+          learningId: undefined,
+          entryIds: ["fp_7"],
+          ruleCode: "image-alt",
+          sites: ["all my sites"],
+        }),
+      ]),
+      [issue()],
+      PAGE,
+      [],
+      undefined,
+      true,
+    );
+    expect(view.notes.join(" ")).toContain('"sites":["all my sites"]');
+  });
+
+  it("says which rules and sites were past the read's limits", () => {
+    const view = applyMemory(
+      memory([], { unreadRules: 3, unreadHosts: 2 }),
+      [issue()],
+      PAGE,
+    );
+    expect(view.notes.join(" ")).toContain(
+      "3 of its rules and 2 of its sites were past the read's limits",
+    );
+  });
+
   it("lists later pages' marked issues with their cursor", () => {
     const view = applyMemory(memory([group()]), [], PAGE, [
       { cursor: 2, records: [issue()] },
@@ -384,6 +452,18 @@ describe("memoryPayload", () => {
     const tight = memoryPayload(groups.slice(0, 10), memory([]), 600);
     expect(tight.json.length).toBeLessThanOrEqual(600);
     expect(tight.omitted["role-required"]).toBeGreaterThan(0);
+  });
+
+  it("leaves out a lone group that does not fit, and keeps one that does", () => {
+    const big = group({
+      learningId: undefined,
+      element: { htmlSnippet: "x".repeat(1000) },
+    });
+    const left = memoryPayload([big], memory([]), 600);
+    expect(left.json).toBe("[]");
+    expect(left.omitted).toEqual({ "role-required": 1 });
+    const kept = memoryPayload([group()], memory([]), 600);
+    expect(JSON.parse(kept.json)).toHaveLength(1);
   });
 });
 

@@ -97,6 +97,9 @@ export interface FpMemory {
   truncated?: boolean;
   /** Teammates' active entries for these rules and sites: theirs, not applied here. */
   teammates?: { count: number; authors: string[] };
+  /** Rules and sites of the report past the read's limits: their entries were not read. */
+  unreadRules?: number;
+  unreadHosts?: number;
 }
 
 export function accessibilityAuthHeader(auth: Auth): string {
@@ -139,14 +142,14 @@ function pathOf(page: string | undefined): string | undefined {
   }
 }
 
-/** Every site of a report: its pages', at most MAX_HOSTS. */
+/** Every site of a report: its pages'. memoryForReport reads at most MAX_HOSTS of them. */
 export function reportHosts(pages: (string | undefined)[]): string[] {
   const hosts = new Set<string>();
   for (const page of pages) {
     const host = hostOf(page);
     if (host) hosts.add(host);
   }
-  return [...hosts].slice(0, MAX_HOSTS);
+  return [...hosts];
 }
 
 /**
@@ -196,6 +199,8 @@ export async function memoryForReport(
       moreByRule: data.moreByRule ?? undefined,
       truncated: data.truncated === true,
       teammates: data.teammates ?? undefined,
+      unreadRules: Math.max(0, ruleCodes.length - MAX_RULES) || undefined,
+      unreadHosts: Math.max(0, hosts.length - MAX_HOSTS) || undefined,
     };
   } catch (error) {
     logger.warn(
@@ -326,6 +331,8 @@ function marksFor(
     }
     used.push(group);
   }
+  // The user said an issue like this is real: that wins over an exact saved false positive.
+  if (marks.user_said_real) delete marks.saved_fp_exact;
   if (!marks.saved_fp_exact && !marks.user_said_real && candidates.length) {
     marks.saved_fp = candidates.map(refOf);
     marks.match_check = matchCheck(candidates[0], issue, page);
@@ -399,7 +406,7 @@ export function memoryPayload(
     (omitted[g.ruleCode] = (omitted[g.ruleCode] ?? 0) + 1);
   groups.slice(MAX_SHOWN).forEach(count);
   let json = JSON.stringify(shown);
-  while (json.length > budget && shown.length > 1) {
+  while (json.length > budget && shown.length > 0) {
     shown.pop();
     count(groups[shown.length]);
     json = JSON.stringify(shown);
@@ -496,7 +503,7 @@ function staleSection(
       g.savedByYou &&
       !used.has(g) &&
       g.pendingReview < g.entryCount &&
-      g.sites.some((s) => hosts.has(s)),
+      g.sites.some((s) => s === ALL_SITES || hosts.has(s)),
   );
   if (stale.length === 0) return [];
   const rows = stale.slice(0, STALE_SHOWN).map((g) => ({
@@ -505,7 +512,7 @@ function staleSection(
     title: g.learningId
       ? memory.learnings?.get(g.learningId)?.title
       : undefined,
-    sites: g.sites.filter((s) => hosts.has(s)),
+    sites: g.sites.filter((s) => s === ALL_SITES || hosts.has(s)),
     saved_from:
       g.element?.pageUrl ??
       g.examples?.flatMap((e) => ("path" in e ? [e.path] : []))[0],
@@ -568,8 +575,12 @@ export function applyMemory<T extends IssueLike>(
         `Teammates saved ${memory.teammates.count} entries for these rules and sites (${memory.teammates.authors.join(", ")}). They are theirs and are not applied to your reports; read them with ${READ_CAPABILITY} (include=team) only when the user asks what their team decided.`,
       ]
     : [];
+  const skipped = [
+    ...(memory.unreadRules ? [`${memory.unreadRules} of its rules`] : []),
+    ...(memory.unreadHosts ? [`${memory.unreadHosts} of its sites`] : []),
+  ];
   const unread =
-    memory.moreByRule || memory.truncated
+    memory.moreByRule || memory.truncated || skipped.length
       ? [
           `Not every saved false positive for this report was read${
             memory.moreByRule
@@ -577,7 +588,7 @@ export function applyMemory<T extends IssueLike>(
                   .map(([rule, n]) => `${n} more for ${rule}`)
                   .join(", ")})`
               : ""
-          }. Before you tell the user an issue is real when they say it is a known false positive, read its rule with ${READ_CAPABILITY} (ruleCodes set to its rule).`,
+          }${skipped.length ? `; ${skipped.join(" and ")} were past the read's limits and not checked` : ""}. Before you tell the user an issue is real when they say it is a known false positive, read its rule with ${READ_CAPABILITY} (ruleCodes set to its rule).`,
         ]
       : [];
   if (marked === 0 && laterIssues.length === 0 && realOrPending === 0) {

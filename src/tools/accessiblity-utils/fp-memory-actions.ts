@@ -36,6 +36,8 @@ export type LocalHandler = (
 ) => Promise<InvokeResult>;
 
 const A11Y_TIMEOUT_MS = 15_000;
+/** The other hosts one entry may list (the accessibility API's MAX_SITES). */
+const SITES_MAX = 20;
 const NOT_FP = /not\s*fp\s*:/i;
 const FULL =
   "The user's false-positive learnings are full and none fits this one: the decision was saved for this element only, without a learning. Tell the user; they can free room with revise_fp_learnings.";
@@ -99,11 +101,12 @@ function checkedLearning(
 }
 
 /** How the user's entries use each of their learnings, for the memory agent to compare with. */
-async function learningUsage(auth: Auth): Promise<LearningUsage[]> {
+/** How the user's entries use each of their learnings; undefined when it cannot be read. */
+async function learningUsage(auth: Auth): Promise<LearningUsage[] | undefined> {
   const resp = await a11y("get", "/memory?limit=100", auth);
-  const groups: FpGroup[] = Array.isArray(resp.body?.data?.groups)
-    ? resp.body.data.groups
-    : [];
+  if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
+    return undefined;
+  const groups: FpGroup[] = resp.body.data.groups;
   const byId = new Map<string, LearningUsage>();
   for (const group of groups) {
     if (!group.learningId) continue;
@@ -150,7 +153,18 @@ function entryFor(body: Record<string, unknown>): Record<string, unknown> {
 async function storeAsWritten(
   auth: Auth,
   learning: { title: string; text: string },
-): Promise<{ item?: FpLearning; warning?: string; refusal?: InvokeResult }> {
+): Promise<{
+  item?: FpLearning;
+  reused?: boolean;
+  warning?: string;
+  refusal?: InvokeResult;
+}> {
+  // The memory agent may have stored it before its reply was lost: link that one, never a twin.
+  // It is not this save's to delete if the entry is then refused.
+  const same = (await listLearnings(auth))?.find(
+    (l) => l.title === learning.title && l.text === learning.text,
+  );
+  if (same) return { item: same, reused: true };
   const write = await createLearning(auth, { ...learning, source: "stated" });
   if (write.ok && write.item) return { item: write.item };
   if (write.status === 409 && /full/i.test(write.message ?? ""))
@@ -212,6 +226,11 @@ export const submit: LocalHandler = async (args, auth) => {
         "The learning has no 'Not FP:' clause naming similar elements that ARE real issues (write 'Not FP: none' if there are none); fix it with revise_fp_learnings if the user named any.",
       );
     const usage = await learningUsage(auth);
+    if (!usage)
+      return refused(
+        503,
+        "The user's saved decisions could not be read, so nothing was saved. Retry the save.",
+      );
     let placement = await placeLearning(auth, {
       learning,
       notes,
@@ -262,17 +281,15 @@ export const submit: LocalHandler = async (args, auth) => {
           usage.find((u) => u.learningId === placedId)?.usedOnSites ?? []
         ).filter((h) => h !== "all my sites"),
       );
+      const own = Array.isArray(body.sites) ? body.sites.map(String) : [];
+      // The accessibility API takes at most SITES_MAX other hosts: the caller's first, then
+      // the extensions that still fit.
       const more = placement.extendSites
-        .filter((h) => covered.has(h))
-        .slice(0, MAX_HOSTS);
+        .filter((h) => covered.has(h) && !own.includes(h))
+        .slice(0, Math.max(0, SITES_MAX - own.length));
       if (more.length && text(body.siteScope) !== "all_my_sites") {
         body.siteScope = "listed_sites";
-        body.sites = [
-          ...new Set([
-            ...(Array.isArray(body.sites) ? body.sites.map(String) : []),
-            ...more,
-          ]),
-        ];
+        body.sites = [...own, ...more];
       }
     } else if (placement.kind === "none") {
       warnings.push(FULL);
@@ -282,10 +299,14 @@ export const submit: LocalHandler = async (args, auth) => {
       if (stored.refusal) return stored.refusal;
       if (stored.warning) warnings.push(stored.warning);
       if (stored.item) {
-        created = stored.item;
-        learningId = created.id;
-        learningTitle = created.title;
-        placed = { action: "add", id: created.id, title: created.title };
+        if (!stored.reused) created = stored.item;
+        learningId = stored.item.id;
+        learningTitle = stored.item.title;
+        placed = {
+          action: stored.reused ? "reuse" : "add",
+          id: stored.item.id,
+          title: stored.item.title,
+        };
       }
     }
     if (!learningId) body.noLearning = true;
@@ -432,10 +453,10 @@ export const list: LocalHandler = async (_args, auth) => {
       503,
       "The user's learnings could not be read from their BrowserStack AI memory; memory may be off for them.",
     );
-  const usage = new Map(
-    (await learningUsage(auth)).map((u) => [u.learningId, u]),
-  );
+  const read = await learningUsage(auth);
+  const usage = new Map((read ?? []).map((u) => [u.learningId, u]));
   const items = learnings.map((learning) => {
+    if (!read) return { ...learning };
     const used = usage.get(learning.id);
     return {
       ...learning,
@@ -445,7 +466,19 @@ export const list: LocalHandler = async (_args, auth) => {
       entries: used?.entries ?? 0,
     };
   });
-  return answer(200, { success: true, data: { items }, error: null });
+  return answer(200, {
+    success: true,
+    data: {
+      items,
+      ...(read
+        ? {}
+        : {
+            usageUnknown:
+              "Where each learning is used could not be read from the user's saved decisions; do not edit a learning for a site until you know it is used there.",
+          }),
+    },
+    error: null,
+  });
 };
 
 /** Apply a change of sites to the entries that use a learning (the accessibility API owns them). */
@@ -486,11 +519,17 @@ export const revise: LocalHandler = async (args, auth) => {
     learning = checked;
   }
   const learningId = text(body.learningId) || undefined;
+  const usage = await learningUsage(auth);
+  if (!usage)
+    return refused(
+      503,
+      "The user's saved decisions could not be read, so nothing was changed. Retry.",
+    );
   const revision = await reviseLearnings(auth, {
     brief,
     ...(learning ? { learning } : {}),
     ...(learningId ? { learningId } : {}),
-    usage: await learningUsage(auth),
+    usage,
   });
   if (revision.kind === "refused")
     return refused(
@@ -521,31 +560,49 @@ export const revise: LocalHandler = async (args, auth) => {
       error: null,
     });
   }
+  if (!revision.changes.length && !revision.question)
+    return refused(
+      502,
+      "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words.",
+    );
   const changes: Record<string, unknown>[] = [];
+  const unfinished: string[] = [];
   for (const change of revision.changes) {
-    if (change.op === "addSites" || change.op === "removeSites")
-      changes.push({
-        ...change,
-        entries: await changeSites(auth, change.id, {
-          [change.op === "addSites" ? "add" : "remove"]: change.sites ?? [],
-        }),
+    if (change.op === "addSites" || change.op === "removeSites") {
+      const entries = await changeSites(auth, change.id, {
+        [change.op === "addSites" ? "add" : "remove"]: change.sites ?? [],
       });
-    else if (change.op === "delete") {
+      if (entries.error) unfinished.push(`${change.op} on ${change.id}`);
+      changes.push({ ...change, entries });
+    } else if (change.op === "delete") {
+      // The learning is already gone from Atlas; its entries still need detaching.
       const detached = await a11y(
         "post",
         `/learnings/${encodeURIComponent(change.id)}/detach`,
         auth,
       );
-      changes.push({
-        ...change,
-        detachedEntries: detached.body?.data?.detachedEntries ?? 0,
-      });
+      if (detached.status !== 200) {
+        unfinished.push(`detaching the entries of ${change.id}`);
+        changes.push({
+          ...change,
+          detachError: detached.body?.error ?? `HTTP ${detached.status}`,
+        });
+      } else
+        changes.push({
+          ...change,
+          detachedEntries: detached.body?.data?.detachedEntries ?? 0,
+        });
     } else changes.push({ ...change });
   }
   return answer(200, {
-    success: true,
+    success: unfinished.length === 0,
     data: {
       changes,
+      ...(unfinished.length
+        ? {
+            unfinished: `Not finished in the user's saved decisions: ${unfinished.join("; ")}. Tell the user, and retry these.`,
+          }
+        : {}),
       ...(revision.summary ? { summary: revision.summary } : {}),
       ...(revision.question ? { question: revision.question } : {}),
       ...(changes.some((c) => c.op === "delete")

@@ -623,6 +623,7 @@ describe("confirm", () => {
     expect(api.post.mock.calls[0][0].body).toEqual({
       userStatement: "Yes, fine",
       learningId: "mem_p",
+      learningTitle: LEARNING.title,
     });
   });
 

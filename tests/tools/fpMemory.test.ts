@@ -55,13 +55,27 @@ function group(extra: Partial<FpGroup> = {}): FpGroup {
     savedByYou: true,
     pendingReview: 0,
     examples: [{ tag: "acme-header-button" }],
+    patternSites: [],
     ...extra,
   };
-  // As the API returns it: each exact-match hash with the sites its entry covers.
+  // As the API returns it: each exact-match hash with the sites its entry covers, a page-level
+  // hash with its entry's pages, and the pattern on the sites of a broader-scope entry.
   if (built.snippetHashes && !("snippetHashSites" in extra))
     built.snippetHashSites = Object.fromEntries(
       built.snippetHashes.map((h) => [h, built.sites]),
     );
+  const pages = [
+    ...(built.examples ?? []).flatMap((e) => ("path" in e ? [e.path] : [])),
+    ...(built.element?.pageUrl ? [new URL(built.element.pageUrl).pathname] : []),
+  ];
+  if (built.snippetHashes && pages.length && !("snippetHashPages" in extra))
+    built.snippetHashPages = Object.fromEntries(
+      built.snippetHashes.map((h) => [h, pages]),
+    );
+  if (!("patternSites" in extra))
+    built.patternSites = built.scopes.some((s) => s !== "element")
+      ? built.sites
+      : [];
   return built;
 }
 
@@ -234,6 +248,49 @@ describe("applyMemory", () => {
       "https://other.example/x",
     );
     expect(there.records[0]).toMatchObject({ saved_fp_exact: "mem_header" });
+  });
+
+  it("binds a page-level element to its own entry's pages, not another entry's in the group", () => {
+    const de = '<html lang="de">';
+    const en = '<html lang="en">';
+    const saved = group({
+      ruleCode: "bypass",
+      scopes: ["element"],
+      snippetHashes: [snippetHash(de)!, snippetHash(en)!],
+      snippetHashPages: {
+        [snippetHash(de)!]: ["/de"],
+        [snippetHash(en)!]: ["/en"],
+      },
+    });
+    const at = (html: string, url: string) =>
+      applyMemory(
+        memory([saved], { learnings: new Map() }),
+        [issue({ issue_type: "bypass", HTML_snippet: html, affected_page: url })],
+        url,
+      ).records[0];
+    expect(at(de, `https://${SITE}/de`)).toMatchObject({
+      saved_fp_exact: "mem_header",
+    });
+    expect(at(de, `https://${SITE}/en`)).not.toHaveProperty("saved_fp_exact");
+  });
+
+  it("applies a learned pattern only on the sites of the entries saved with it", () => {
+    const saved = group({
+      scopes: ["component_family", "element"],
+      sites: [SITE, "other.example"],
+      patternSites: [SITE],
+    });
+    const on = (url: string) =>
+      applyMemory(memory([saved]), [issue({ affected_page: url })], url)
+        .records[0];
+    expect(on(PAGE)).toMatchObject({ saved_fp: ["mem_header"] });
+    expect(on("https://other.example/x")).not.toHaveProperty("saved_fp");
+  });
+
+  it("never matches a teammate's group with the user's learning of the same id", () => {
+    const theirs = group({ savedByYou: false, savedBy: ["Dev B"] });
+    const view = applyMemory(memory([theirs]), [issue()], PAGE);
+    expect(view.records[0]).not.toHaveProperty("saved_fp");
   });
 
   it("matches a page-level element exactly only on the page it was saved from", () => {

@@ -80,6 +80,10 @@ export interface FpGroup {
   snippetHashes?: string[];
   /** Each exact-match hash with the sites its entry covers: an exact match holds only there. */
   snippetHashSites?: Record<string, string[]>;
+  /** Each page-level hash (<html>, <body>) with the paths its own entries were saved on. */
+  snippetHashPages?: Record<string, string[]>;
+  /** The sites of the entries saved with a broader scope than their element: the pattern's. */
+  patternSites: string[];
   element?: {
     pageUrl?: string;
     component?: string;
@@ -218,6 +222,7 @@ function normalizeGroup(group: FpGroup): FpGroup {
     entryIds: Array.isArray(group.entryIds) ? group.entryIds : [],
     scopes: Array.isArray(group.scopes) ? group.scopes : [],
     sites: Array.isArray(group.sites) ? group.sites : [],
+    patternSites: Array.isArray(group.patternSites) ? group.patternSites : [],
     entryCount: Number(group.entryCount) || 0,
     pendingReview: Number(group.pendingReview) || 0,
     savedByYou: group.savedByYou === true,
@@ -245,27 +250,32 @@ function exactOn(
 
 /**
  * A page-level element (<html>, <body>) reads the same on every page: an exact match holds only
- * on a page the group was saved from. Unknown pages never match, so the issue is shown.
+ * on a page an entry with that element was saved from. Unknown pages never match, so the issue
+ * is shown.
  */
 function samePageLevel(
   group: FpGroup,
   issue: IssueLike,
   page: string | undefined,
+  hash: string,
 ): boolean {
   const tag = tagOf(issue.HTML_snippet);
   if (!tag || !PAGE_LEVEL_TAGS.has(tag)) return true;
   const here = pathOf(issue.affected_page ?? page);
-  const saved = [
-    ...(group.examples ?? []).flatMap((e) => ("path" in e ? [e.path] : [])),
-    ...(group.element?.pageUrl ? [pathOf(group.element.pageUrl)] : []),
-  ];
-  return !!here && saved.includes(here);
+  return !!here && (group.snippetHashPages?.[hash] ?? []).includes(here);
+}
+
+function onSites(
+  sites: string[] | undefined,
+  host: string | undefined,
+): boolean {
+  return (
+    !!sites && (sites.includes(ALL_SITES) || (!!host && sites.includes(host)))
+  );
 }
 
 function appliesOn(group: FpGroup, host: string | undefined): boolean {
-  return (
-    group.sites.includes(ALL_SITES) || (!!host && group.sites.includes(host))
-  );
+  return onSites(group.sites, host);
 }
 
 /** An issue as an answer lists it: its rule, page and HTML. */
@@ -343,14 +353,21 @@ function marksFor(
     if (group.ruleCode !== issue.issue_type || !appliesOn(group, host))
       continue;
     const exact =
-      !!hash && exactOn(group, hash, host) && samePageLevel(group, issue, page);
-    const learning = group.learningId
-      ? memory.learnings?.get(group.learningId)
-      : undefined;
+      !!hash &&
+      exactOn(group, hash, host) &&
+      samePageLevel(group, issue, page, hash);
+    // The user's Atlas memory holds their own learnings only: a teammate's group never takes
+    // the user's text, even under the same id.
+    const learning =
+      group.learningId && group.savedByYou
+        ? memory.learnings?.get(group.learningId)
+        : undefined;
     // Without its learning (Atlas unread, or the learning deleted) a group has only its
-    // elements to go on; an entry saved without one, only its own element and note.
+    // elements to go on; an entry saved without one, only its own element and note. The
+    // pattern applies only on the sites of the entries saved with it, not where an entry was
+    // saved for its element alone.
     const pattern =
-      group.scopes.some((s) => s !== "element") &&
+      onSites(group.patternSites, host) &&
       (learning !== undefined ||
         !!group.pendingLearning ||
         (!group.learningId && !!group.element?.note));

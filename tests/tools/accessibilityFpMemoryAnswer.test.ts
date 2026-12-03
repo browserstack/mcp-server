@@ -116,6 +116,7 @@ const MEMORY = {
       entryIds: ["fp_41"],
       scopes: ["component_family"],
       sites: ["www.shop.example"],
+      patternSites: ["www.shop.example"],
       savedByYou: true,
       pendingReview: 0,
       examples: [{ tag: "acme-header-button" }],
@@ -206,7 +207,13 @@ describe("fetchAccessibilityIssues with saved false positives", () => {
   it("answers as it always did when no saved entry covers these issues", async () => {
     m.memoryForReport.mockResolvedValue({
       ...MEMORY,
-      groups: [{ ...MEMORY.groups[0], sites: ["elsewhere.example"] }],
+      groups: [
+        {
+          ...MEMORY.groups[0],
+          sites: ["elsewhere.example"],
+          patternSites: ["elsewhere.example"],
+        },
+      ],
     });
 
     const lines = texts(await fetchIssues()(RUN));

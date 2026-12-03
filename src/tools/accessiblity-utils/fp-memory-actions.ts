@@ -454,6 +454,8 @@ export const confirm: LocalHandler = async (args, auth) => {
   const body = (args.body ?? {}) as Record<string, unknown>;
   let created: FpLearning | undefined;
   let learningId = text(body.learningId) || undefined;
+  // Sent with the id: the accessibility API checks that a learning backing another rule names it.
+  let learningTitle: string | undefined;
   if (body.learning !== undefined && learningId)
     return refused(
       422,
@@ -461,7 +463,8 @@ export const confirm: LocalHandler = async (args, auth) => {
     );
   if (learningId) {
     const learnings = await listLearnings(auth);
-    if (learnings && !learnings.some((l) => l.id === learningId))
+    learningTitle = learnings?.find((l) => l.id === learningId)?.title;
+    if (learnings && !learningTitle)
       return refused(
         422,
         `learningId ${learningId} is not one of the person's false-positive learnings; list them with get_fp_learnings.`,
@@ -480,6 +483,7 @@ export const confirm: LocalHandler = async (args, auth) => {
       );
     created = write.item;
     learningId = created.id;
+    learningTitle = created.title;
   }
   const resp = await a11y(
     "post",
@@ -490,6 +494,7 @@ export const confirm: LocalHandler = async (args, auth) => {
         ? { userStatement: text(body.userStatement) }
         : {}),
       ...(learningId ? { learningId } : {}),
+      ...(learningId && learningTitle ? { learningTitle } : {}),
     },
   );
   if ((resp.status < 200 || resp.status >= 300) && created)

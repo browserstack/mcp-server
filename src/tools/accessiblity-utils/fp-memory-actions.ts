@@ -172,6 +172,9 @@ function entryFor(body: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+const MERGED_WITHOUT_NOT_FP =
+  "The merged learning has no 'Not FP:' clause: the real look-alikes it named may be lost. Check it with the user and fix it with revise_fp_learnings.";
+
 /** Write the learning as the agent wrote it: the path before the memory agent, and its fallback. */
 async function storeAsWritten(
   auth: Auth,
@@ -295,9 +298,7 @@ export const submit: LocalHandler = async (args, auth) => {
         text: placement.item.text,
       };
       if (placement.action === "merge" && !NOT_FP.test(placement.item.text))
-        warnings.push(
-          "The merged learning has no 'Not FP:' clause: the real look-alikes it named may be lost. Check it with the user and fix it with revise_fp_learnings.",
-        );
+        warnings.push(MERGED_WITHOUT_NOT_FP);
       const placedId = placement.item.id;
       const covered = new Set(
         (
@@ -360,15 +361,30 @@ export const submit: LocalHandler = async (args, auth) => {
     const own = checkedLearning(args.body?.learning);
     const stored =
       typeof own === "string" ? undefined : await storeAsWritten(auth, own);
-    if (stored?.item && stored.item.id !== learningId) {
-      if (!stored.reused) created = stored.item;
-      learningId = stored.item.id;
-      learningTitle = stored.item.title;
-      placed = {
-        action: stored.reused ? "reuse" : "add",
-        id: stored.item.id,
-        title: stored.item.title,
-      };
+    const retry = stored?.item
+      ? stored.item.id !== learningId
+      : Boolean(stored?.warning);
+    if (retry) {
+      // The refused learning is no longer linked: its merge warning no longer applies.
+      const at = warnings.indexOf(MERGED_WITHOUT_NOT_FP);
+      if (at >= 0) warnings.splice(at, 1);
+      if (stored?.item) {
+        if (!stored.reused) created = stored.item;
+        learningId = stored.item.id;
+        learningTitle = stored.item.title;
+        placed = {
+          action: stored.reused ? "reuse" : "add",
+          id: stored.item.id,
+          title: stored.item.title,
+        };
+      } else {
+        // Memory is full or unavailable: save the decision without a learning.
+        if (stored?.warning) warnings.push(stored.warning);
+        learningId = undefined;
+        learningTitle = undefined;
+        placed = undefined;
+        body.noLearning = true;
+      }
       saved = await post();
     }
   }
@@ -396,7 +412,12 @@ function withLearnings(
 ): Record<string, unknown>[] {
   const byId = new Map((learnings ?? []).map((l) => [l.id, l]));
   return groups.map((group) => {
-    const learning = group.learningId ? byId.get(group.learningId) : undefined;
+    // The caller's Atlas memory holds only their own learnings: never label a teammate's
+    // group with the caller's text, even when the ids match.
+    const learning =
+      group.learningId && group.savedByYou
+        ? byId.get(group.learningId)
+        : undefined;
     return {
       ...group,
       ...(learning ? { title: learning.title, learning: learning.text } : {}),
@@ -611,11 +632,15 @@ export const revise: LocalHandler = async (args, auth) => {
   }
   const learningId = text(body.learningId) || undefined;
   const usage = await learningUsage(auth);
-  if (!usage)
+  // Read before the memory agent runs: a learning it forgets is gone from Atlas afterwards,
+  // and its entries still need detaching.
+  const listed = await listLearnings(auth);
+  if (!usage || !listed)
     return refused(
       503,
       "The user's saved decisions could not be read, so nothing was changed. Retry.",
     );
+  const mine = new Set(listed.map((l) => l.id));
   const revision = await reviseLearnings(auth, {
     brief,
     ...(learning ? { learning } : {}),
@@ -658,7 +683,6 @@ export const revise: LocalHandler = async (args, auth) => {
     );
   // As on save, the memory agent's answer is a model's: act only on the user's own FP
   // learnings, and add only hosts of the same company as the sites a learning is used on.
-  const mine = new Set(((await listLearnings(auth)) ?? []).map((l) => l.id));
   const ignored: string[] = [];
   const changes: Record<string, unknown>[] = [];
   const unfinished: string[] = [];
@@ -715,7 +739,9 @@ export const revise: LocalHandler = async (args, auth) => {
     data: {
       changes,
       ...(ignored.length
-        ? { ignored: `Not applied: ${ignored.join("; ")}.` }
+        ? {
+            ignored: `Not applied in the user's saved decisions: ${ignored.join("; ")}.`,
+          }
         : {}),
       ...(unfinished.length
         ? {

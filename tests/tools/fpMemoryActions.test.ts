@@ -74,6 +74,24 @@ const memoryReply = () =>
 const saved = () =>
   reply(201, { success: true, data: { id: "fp_1", warnings: [] } });
 
+/** Atlas as the revise tests see it: a forgotten learning is gone once the revision ran. */
+let atlasLearnings: { id: string; title: string; text: string }[] = [];
+let forgotten: string | undefined;
+function forgetInAtlas(id: string) {
+  forgotten = id;
+  atlasLearnings = [
+    { id: "mem_a", ...LEARNING },
+    { id: "mem_b", title: "b", text: "b. Not FP: none" },
+  ];
+  atlas.listLearnings.mockImplementation(() => Promise.resolve(atlasLearnings));
+}
+function reviseInAtlas(result: Record<string, unknown>) {
+  atlas.reviseLearnings.mockImplementation(() => {
+    atlasLearnings = atlasLearnings.filter((l) => l.id !== forgotten);
+    return Promise.resolve(result);
+  });
+}
+
 describe("submit", () => {
   beforeEach(() => api.get.mockResolvedValue(memoryReply()));
 
@@ -410,6 +428,38 @@ describe("submit", () => {
     });
   });
 
+  it("saves without a learning when the fallback finds memory full, and drops the merge warning", async () => {
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", title: "other", text: "other only" },
+    ]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: "other", text: "other only" },
+      extendSites: [],
+    });
+    atlas.createLearning.mockResolvedValue({
+      ok: false,
+      status: 409,
+      message: "memory full",
+    });
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, { success: false, error: ["backs another rule"] }),
+      )
+      .mockResolvedValueOnce(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    const retried = api.post.mock.calls[1][0].body;
+    expect(retried.learningId).toBeUndefined();
+    expect(retried.noLearning).toBe(true);
+    const data = (result.http_response.body as any).data;
+    expect(data.learning).toBeUndefined();
+    expect(data.warnings.join(" ")).not.toContain("merged learning");
+  });
+
   it("keeps the learning and says the outcome is unknown when the save does not answer", async () => {
     atlas.placeLearning.mockResolvedValue({
       kind: "placed",
@@ -616,7 +666,11 @@ describe("read", () => {
     api.get.mockResolvedValue(
       reply(200, {
         success: true,
-        data: { groups: [{ learningId: "mem_1", ruleCode: "r", sites: [] }] },
+        data: {
+          groups: [
+            { learningId: "mem_1", ruleCode: "r", sites: [], savedByYou: true },
+          ],
+        },
       }),
     );
     atlas.listLearnings.mockResolvedValue([{ id: "mem_1", ...LEARNING }]);
@@ -667,6 +721,28 @@ describe("read with include=team", () => {
       (result.http_response.body as any).data.groups[0].learningMissing,
     ).toContain("a teammate's learning");
   });
+
+  it("never labels a teammate's group with the caller's learning of the same id", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            { learningId: "mem_h", ruleCode: "r", sites: [], savedByYou: true },
+            { learningId: "mem_h", ruleCode: "r", sites: [], savedByYou: false },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_h", ...LEARNING }]);
+
+    const groups = ((await read({ query: { include: "team" } }, AUTH))
+      .http_response.body as any).data.groups;
+
+    expect(groups[0].title).toBe(LEARNING.title);
+    expect(groups[1].title).toBeUndefined();
+    expect(groups[1].learningMissing).toContain("a teammate's learning");
+  });
 });
 
 describe("the learnings", () => {
@@ -709,11 +785,8 @@ describe("the learnings", () => {
 
   it("applies a revision: text changes in Atlas, site changes and detaches in the accessibility API", async () => {
     api.get.mockResolvedValue(memoryReply());
-    atlas.listLearnings.mockResolvedValue([
-      { id: "mem_a", ...LEARNING },
-      { id: "mem_b", title: "b", text: "b. Not FP: none" },
-    ]);
-    atlas.reviseLearnings.mockResolvedValue({
+    forgetInAtlas("mem_b");
+    reviseInAtlas({
       kind: "done",
       changes: [
         { op: "update", id: "mem_a", title: "t", text: "x. Not FP: y" },
@@ -754,6 +827,7 @@ describe("the learnings", () => {
 
   it("rewrites a learning as given until the memory agent is deployed, and refuses a vague change", async () => {
     api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
     atlas.reviseLearnings.mockResolvedValue({
       kind: "unavailable",
       status: 404,
@@ -780,8 +854,22 @@ describe("the learnings", () => {
     expect(vague.http_response.status).toBe(503);
   });
 
+  it("changes nothing when the user's learnings cannot be read first", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue(undefined);
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(503);
+    expect(atlas.reviseLearnings).not.toHaveBeenCalled();
+  });
+
   it("says nothing changed when the memory agent returns no change and no question", async () => {
     api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
     atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [] });
 
     const result = await revise(
@@ -797,11 +885,8 @@ describe("the learnings", () => {
 
   it("reports a detach that failed after the learning was deleted, as unfinished", async () => {
     api.get.mockResolvedValue(memoryReply());
-    atlas.listLearnings.mockResolvedValue([
-      { id: "mem_a", ...LEARNING },
-      { id: "mem_b", title: "b", text: "b. Not FP: none" },
-    ]);
-    atlas.reviseLearnings.mockResolvedValue({
+    forgetInAtlas("mem_b");
+    reviseInAtlas({
       kind: "done",
       changes: [{ op: "delete", id: "mem_b" }],
     });

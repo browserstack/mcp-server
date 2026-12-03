@@ -211,6 +211,25 @@ describe("applyMemory", () => {
     expect(view.marked).toBe(1);
   });
 
+  it("marks an exact element only on the sites its own entry covers", () => {
+    const hash = snippetHash(HEADER)!;
+    const saved = group({
+      scopes: ["element"],
+      sites: [SITE, "other.example"],
+      snippetHashes: [hash],
+      snippetHashSites: { [hash]: ["other.example"] },
+    });
+    const here = applyMemory(memory([saved]), [issue()], PAGE);
+    expect(here.records[0]).not.toHaveProperty("saved_fp_exact");
+
+    const there = applyMemory(
+      memory([saved]),
+      [issue({ affected_page: "https://other.example/x" })],
+      "https://other.example/x",
+    );
+    expect(there.records[0]).toMatchObject({ saved_fp_exact: "mem_header" });
+  });
+
   it("does not mark another element for an element-scope entry", () => {
     const view = applyMemory(
       memory([

@@ -438,6 +438,13 @@ export const revoke: LocalHandler = async (args, auth) => {
   const data = resp.body?.data;
   if (resp.status !== 200 || !data?.learningOrphaned || !data.learningId)
     return answer(resp.status, resp.body);
+  // Another save may have linked it since the revoke: delete it only if still unused.
+  const usage = await learningUsage(auth);
+  if (!usage || usage.some((u) => u.learningId === data.learningId))
+    return answer(200, {
+      ...resp.body,
+      data: { ...data, learningDeleted: false },
+    });
   const deleted = await deleteLearning(auth, data.learningId);
   return answer(200, {
     ...resp.body,

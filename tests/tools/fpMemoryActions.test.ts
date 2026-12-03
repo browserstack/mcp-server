@@ -422,6 +422,7 @@ describe("revoke", () => {
       }),
     );
     atlas.deleteLearning.mockResolvedValue({ ok: true, status: 204 });
+    api.get.mockResolvedValue(memoryReply());
 
     const result = await revoke(
       {
@@ -436,6 +437,24 @@ describe("revoke", () => {
     });
     expect(atlas.deleteLearning).toHaveBeenCalledWith(AUTH, "mem_1");
     expect((result.http_response.body as any).data.learningDeleted).toBe(true);
+  });
+
+  it("keeps a learning that another save linked again after the revoke", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { id: "fp_1", learningId: "mem_a", learningOrphaned: true },
+      }),
+    );
+    api.get.mockResolvedValue(memoryReply());
+
+    const result = await revoke(
+      { path_params: { id: "fp_1" }, body: { reason: "No longer holds" } },
+      AUTH,
+    );
+
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+    expect((result.http_response.body as any).data.learningDeleted).toBe(false);
   });
 
   it("keeps a learning other entries still use, and passes a 403 through", async () => {

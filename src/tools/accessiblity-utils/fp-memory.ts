@@ -78,6 +78,8 @@ export interface FpGroup {
   pendingReview: number;
   examples?: FpExample[];
   snippetHashes?: string[];
+  /** Each exact-match hash with the sites its entry covers: an exact match holds only there. */
+  snippetHashSites?: Record<string, string[]>;
   element?: {
     pageUrl?: string;
     component?: string;
@@ -227,6 +229,20 @@ function refOf(group: FpGroup): string {
   return group.learningId ?? group.entryIds[0] ?? "";
 }
 
+/** The issue is an element saved in this group, on a site that element's entry covers. */
+function exactOn(
+  group: FpGroup,
+  hash: string,
+  host: string | undefined,
+): boolean {
+  const bySite = group.snippetHashSites;
+  if (!bySite) return (group.snippetHashes ?? []).includes(hash);
+  const sites = bySite[hash];
+  return (
+    !!sites && (sites.includes(ALL_SITES) || (!!host && sites.includes(host)))
+  );
+}
+
 function appliesOn(group: FpGroup, host: string | undefined): boolean {
   return (
     group.sites.includes(ALL_SITES) || (!!host && group.sites.includes(host))
@@ -307,7 +323,7 @@ function marksFor(
   for (const group of memory.groups) {
     if (group.ruleCode !== issue.issue_type || !appliesOn(group, host))
       continue;
-    const exact = !!hash && (group.snippetHashes ?? []).includes(hash);
+    const exact = !!hash && exactOn(group, hash, host);
     const learning = group.learningId
       ? memory.learnings?.get(group.learningId)
       : undefined;

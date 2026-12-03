@@ -36,6 +36,20 @@ export type LocalHandler = (
 ) => Promise<InvokeResult>;
 
 const A11Y_TIMEOUT_MS = 15_000;
+/**
+ * The company a host belongs to, approximately its registrable domain: the last two labels, or
+ * three under a two-letter country code's second level (shop.acme.co.uk → acme.co.uk).
+ */
+function company(host: string): string {
+  const labels = host.toLowerCase().replace(/\.$/, "").split(".");
+  const tld = labels[labels.length - 1] ?? "";
+  const second = labels[labels.length - 2] ?? "";
+  const short = ["co", "com", "org", "net", "gov", "ac", "edu"];
+  return labels
+    .slice(tld.length === 2 && short.includes(second) ? -3 : -2)
+    .join(".");
+}
+
 /** The other hosts one entry may list (the accessibility API's MAX_SITES). */
 const SITES_MAX = 20;
 const NOT_FP = /not\s*fp\s*:/i;
@@ -321,11 +335,48 @@ export const submit: LocalHandler = async (args, auth) => {
     if (!learningId) body.noLearning = true;
   }
 
-  const saved = await a11y("post", "/feedback", auth, {
-    ...body,
-    ...(learningId ? { learningId } : {}),
-    ...(learningTitle ? { learningTitle } : {}),
-  });
+  const post = async () => {
+    try {
+      return await a11y("post", "/feedback", auth, {
+        ...body,
+        ...(learningId ? { learningId } : {}),
+        ...(learningTitle ? { learningTitle } : {}),
+      });
+    } catch {
+      // The save may or may not have landed: keep any learning (a retry links it again, and
+      // a repeated decision is answered as already saved).
+      return undefined;
+    }
+  };
+  let saved = await post();
+  // The accessibility API re-checks every link (verdict, rule, site group) and may refuse the
+  // learning the memory agent reused or merged; fall back once to the agent's own text, as
+  // written. A merge already applied in Atlas stays: it only added to that learning.
+  if (
+    saved?.status === 422 &&
+    (placed?.action === "reuse" || placed?.action === "merge") &&
+    typeof body.learning === "undefined"
+  ) {
+    const own = checkedLearning(args.body?.learning);
+    const stored =
+      typeof own === "string" ? undefined : await storeAsWritten(auth, own);
+    if (stored?.item && stored.item.id !== learningId) {
+      if (!stored.reused) created = stored.item;
+      learningId = stored.item.id;
+      learningTitle = stored.item.title;
+      placed = {
+        action: stored.reused ? "reuse" : "add",
+        id: stored.item.id,
+        title: stored.item.title,
+      };
+      saved = await post();
+    }
+  }
+  if (!saved)
+    return refused(
+      503,
+      "The accessibility API did not answer, so whether the decision was saved is unknown. Resubmit: if it was saved, the reply says so (alreadySaved).",
+    );
   const ok = saved.status >= 200 && saved.status < 300;
   if (!ok && created) await deleteLearning(auth, created.id);
   if (!ok || !saved.body?.data) return answer(saved.status, saved.body);
@@ -351,9 +402,11 @@ function withLearnings(
       ...(learning ? { title: learning.title, learning: learning.text } : {}),
       ...(group.learningId && !learning
         ? {
-            learningMissing: learnings
-              ? "deleted: only its exact elements apply"
-              : "could not be read",
+            learningMissing: !group.savedByYou
+              ? "a teammate's learning: it is in their memory, not readable here"
+              : learnings
+                ? "deleted: only its exact elements apply"
+                : "could not be read",
           }
         : {}),
     };
@@ -380,7 +433,20 @@ export const confirm: LocalHandler = async (args, auth) => {
   const body = (args.body ?? {}) as Record<string, unknown>;
   let created: FpLearning | undefined;
   let learningId = text(body.learningId) || undefined;
-  if (body.learning !== undefined && !learningId) {
+  if (body.learning !== undefined && learningId)
+    return refused(
+      422,
+      "Send learning (the one the person approved) or learningId (one of their learnings), not both.",
+    );
+  if (learningId) {
+    const learnings = await listLearnings(auth);
+    if (learnings && !learnings.some((l) => l.id === learningId))
+      return refused(
+        422,
+        `learningId ${learningId} is not one of the person's false-positive learnings; list them with get_fp_learnings.`,
+      );
+  }
+  if (body.learning !== undefined) {
     const learning = checkedLearning(body.learning);
     if (typeof learning === "string") return refused(422, learning);
     const write = await createLearning(auth, { ...learning, source: "stated" });
@@ -449,7 +515,11 @@ export const revoke: LocalHandler = async (args, auth) => {
     return answer(resp.status, resp.body);
   // Another save may have linked it since the revoke: delete it only if still unused.
   const usage = await learningUsage(auth);
-  if (!usage || usage.some((u) => u.learningId === data.learningId))
+  if (
+    !usage ||
+    usage.partial ||
+    usage.some((u) => u.learningId === data.learningId)
+  )
     return answer(200, {
       ...resp.body,
       data: { ...data, learningDeleted: false },
@@ -586,9 +656,34 @@ export const revise: LocalHandler = async (args, auth) => {
       502,
       "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words.",
     );
+  // As on save, the memory agent's answer is a model's: act only on the user's own FP
+  // learnings, and add only hosts of the same company as the sites a learning is used on.
+  const mine = new Set(((await listLearnings(auth)) ?? []).map((l) => l.id));
+  const ignored: string[] = [];
   const changes: Record<string, unknown>[] = [];
   const unfinished: string[] = [];
-  for (const change of revision.changes) {
+  for (const raw of revision.changes) {
+    const change = { ...raw };
+    if (!mine.has(change.id)) {
+      ignored.push(
+        `${change.op} on ${change.id} (not one of the user's learnings)`,
+      );
+      continue;
+    }
+    if (change.op === "addSites") {
+      const used = new Set(
+        (usage.find((u) => u.learningId === change.id)?.usedOnSites ?? [])
+          .filter((h) => h !== "all my sites")
+          .map(company),
+      );
+      const sites = (change.sites ?? []).filter((h) => used.has(company(h)));
+      if (sites.length < (change.sites ?? []).length)
+        ignored.push(
+          `addSites of ${(change.sites ?? []).filter((h) => !sites.includes(h)).join(", ")} on ${change.id} (another company's sites)`,
+        );
+      if (!sites.length) continue;
+      change.sites = sites;
+    }
     if (change.op === "addSites" || change.op === "removeSites") {
       const entries = await changeSites(auth, change.id, {
         [change.op === "addSites" ? "add" : "remove"]: change.sites ?? [],
@@ -619,6 +714,9 @@ export const revise: LocalHandler = async (args, auth) => {
     success: unfinished.length === 0,
     data: {
       changes,
+      ...(ignored.length
+        ? { ignored: `Not applied: ${ignored.join("; ")}.` }
+        : {}),
       ...(unfinished.length
         ? {
             unfinished: `Not finished in the user's saved decisions: ${unfinished.join("; ")}. Tell the user, and retry these.`,

@@ -45,13 +45,25 @@ export interface AtlasWrite {
   maxItems?: number;
 }
 
+/**
+ * One minted token per request: each tool call builds its own `auth` object, so a token
+ * memoised on it lives exactly as long as that call (remote MCP does not cache tokens across
+ * calls, and one save or read makes several Atlas calls). A failed mint is not memoised.
+ */
+const tokens = new WeakMap<Auth, Promise<string>>();
+
 async function headers(auth: Auth): Promise<Record<string, string>> {
-  const token = await mintCentralToken(
-    authTokenUrl(),
-    { username: auth.username, accessKey: auth.password },
-    fetchTokenTransport(),
-  );
-  return { Authorization: `Bearer ${token}` };
+  let token = tokens.get(auth);
+  if (!token) {
+    token = mintCentralToken(
+      authTokenUrl(),
+      { username: auth.username, accessKey: auth.password },
+      fetchTokenTransport(),
+    );
+    tokens.set(auth, token);
+    token.catch(() => tokens.delete(auth));
+  }
+  return { Authorization: `Bearer ${await token}` };
 }
 
 function memoryUrl(path = ""): string {

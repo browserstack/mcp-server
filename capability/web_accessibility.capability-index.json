@@ -8617,6 +8617,7 @@
         ],
         "intent": "Widen, narrow, correct, merge or forget the user's false-positive learnings, or change the sites one holds on.",
         "guidance": [
+          "This can forget (delete) a learning when the user asks for it: say so in change_summary. Changes apply only to the user's own learnings; sites are added only within the same company.",
           "Served by this MCP server with the user's BrowserStack AI memory, not by an Accessibility endpoint.",
           "Send what the user wants changed in their words; write the new title and text yourself when the change rewrites a learning.",
           "The reply lists what changed: entries linked to a rewritten learning follow its new text; a forgotten learning's entries apply to their own element only (revoke them too if they no longer hold); sites removed from a learning revoke the entries saved on them.",

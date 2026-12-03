@@ -378,6 +378,53 @@ describe("submit", () => {
     expect(api.post.mock.calls[0][0].body.sites).toEqual(sites);
   });
 
+  it("falls back to the agent's own text when the accessibility API refuses the reused learning", async () => {
+    atlas.listLearnings.mockResolvedValueOnce([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", title: "other", text: "other. Not FP: none" },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", title: "other", text: "other. Not FP: none" },
+    ]);
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_new", ...LEARNING },
+    });
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, { success: false, error: ["used on another site group"] }),
+      )
+      .mockResolvedValueOnce(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post.mock.calls[1][0].body.learningId).toBe("mem_new");
+    expect((result.http_response.body as any).data.learning).toMatchObject({
+      action: "add",
+      id: "mem_new",
+    });
+  });
+
+  it("keeps the learning and says the outcome is unknown when the save does not answer", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockRejectedValue(new Error("socket hang up"));
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(503);
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
   it("keeps an agent_only learning with the entry, never in Atlas", async () => {
     api.post.mockResolvedValue(
       reply(201, {
@@ -457,6 +504,25 @@ describe("revoke", () => {
     expect((result.http_response.body as any).data.learningDeleted).toBe(false);
   });
 
+  it("keeps the learning when the usage read was cut short", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { id: "fp_1", learningId: "mem_z", learningOrphaned: true },
+      }),
+    );
+    api.get.mockResolvedValue(
+      reply(200, { success: true, data: { groups: [], truncated: true } }),
+    );
+
+    await revoke(
+      { path_params: { id: "fp_1" }, body: { reason: "No longer holds" } },
+      AUTH,
+    );
+
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
   it("keeps a learning other entries still use, and passes a 403 through", async () => {
     api.post.mockResolvedValue(
       reply(200, {
@@ -510,6 +576,26 @@ describe("confirm", () => {
     });
   });
 
+  it("refuses a learningId that is not the person's, or one sent with a learning", async () => {
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_p", ...LEARNING }]);
+
+    const foreign = await confirm(
+      { path_params: { id: "fp_7" }, body: { learningId: "mem_x" } },
+      AUTH,
+    );
+    expect(foreign.http_response.status).toBe(422);
+
+    const both = await confirm(
+      {
+        path_params: { id: "fp_7" },
+        body: { learningId: "mem_p", learning: LEARNING },
+      },
+      AUTH,
+    );
+    expect(both.http_response.status).toBe(422);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it("deletes that learning when the confirm is refused", async () => {
     atlas.createLearning.mockResolvedValue({
       ok: true,
@@ -556,6 +642,33 @@ describe("read", () => {
   });
 });
 
+describe("read with include=team", () => {
+  it("names a teammate's learning as theirs, not as deleted", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            {
+              learningId: "mem_t",
+              ruleCode: "r",
+              sites: [],
+              savedByYou: false,
+            },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([]);
+
+    const result = await read({ query: { include: "team" } }, AUTH);
+
+    expect(
+      (result.http_response.body as any).data.groups[0].learningMissing,
+    ).toContain("a teammate's learning");
+  });
+});
+
 describe("the learnings", () => {
   it("lists each with the sites and rules its entries use it on", async () => {
     atlas.listLearnings.mockResolvedValue([
@@ -596,6 +709,10 @@ describe("the learnings", () => {
 
   it("applies a revision: text changes in Atlas, site changes and detaches in the accessibility API", async () => {
     api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", ...LEARNING },
+      { id: "mem_b", title: "b", text: "b. Not FP: none" },
+    ]);
     atlas.reviseLearnings.mockResolvedValue({
       kind: "done",
       changes: [
@@ -680,6 +797,10 @@ describe("the learnings", () => {
 
   it("reports a detach that failed after the learning was deleted, as unfinished", async () => {
     api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", ...LEARNING },
+      { id: "mem_b", title: "b", text: "b. Not FP: none" },
+    ]);
     atlas.reviseLearnings.mockResolvedValue({
       kind: "done",
       changes: [{ op: "delete", id: "mem_b" }],
@@ -721,5 +842,36 @@ describe("the learnings", () => {
 
     expect(data.items[0]).not.toHaveProperty("usedOnSites");
     expect(data.usageUnknown).toBeTruthy();
+  });
+
+  it("applies a revision only to the user's own learnings, and adds only same-company sites", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "done",
+      changes: [
+        {
+          op: "addSites",
+          id: "mem_a",
+          sites: ["shop.shop.example", "evil.example"],
+        },
+        { op: "delete", id: "mem_someone_else" },
+      ],
+    });
+    api.post.mockResolvedValue(reply(200, { success: true, data: {} }));
+
+    const result = await revise(
+      { body: { brief: "The user says it holds on the shop too." } },
+      AUTH,
+    );
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      add: ["shop.shop.example"],
+      remove: [],
+    });
+    const data = (result.http_response.body as any).data;
+    expect(data.ignored).toContain("evil.example");
+    expect(data.ignored).toContain("mem_someone_else");
   });
 });

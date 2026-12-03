@@ -128,4 +128,24 @@ describe("the Atlas memory agent endpoint", () => {
       (await reviseLearnings(AUTH, { brief: "forget it", usage: [] })).kind,
     ).toBe("unavailable");
   });
+
+  it("mints one token per request, and a new one for the next request", async () => {
+    api.post.mockResolvedValue(reply(200, { action: "none" }));
+    const request = { username: "u", password: "k" };
+    const place = (auth: typeof AUTH) =>
+      placeLearning(auth, {
+        learning: LEARNING,
+        notes: "",
+        source: "stated",
+        entry: {},
+        usage: [],
+      });
+
+    await place(request);
+    await place(request);
+    expect(mint).toHaveBeenCalledTimes(1);
+
+    await place({ username: "u", password: "k" });
+    expect(mint).toHaveBeenCalledTimes(2);
+  });
 });

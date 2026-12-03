@@ -188,6 +188,72 @@ describe("submit", () => {
     expect(atlas.deleteLearning).not.toHaveBeenCalled();
   });
 
+  it("drops the sites a refused placement added before the fallback save", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            {
+              learningId: "mem_a",
+              ruleCode: "role-required",
+              verdict: "false_positive",
+              sites: ["shop.example"],
+              entryCount: 1,
+            },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", title: "other", text: "other. Not FP: none" },
+    ]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", title: "other", text: "other. Not FP: none" },
+      extendSites: ["shop.example"],
+    });
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_new", ...LEARNING },
+    });
+    api.post
+      .mockResolvedValueOnce(reply(422, { success: false, error: ["refused"] }))
+      .mockResolvedValueOnce(saved());
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({
+      siteScope: "listed_sites",
+      sites: ["shop.example"],
+    });
+    const retried = api.post.mock.calls[1][0].body;
+    expect(retried.learningId).toBe("mem_new");
+    expect(retried).not.toHaveProperty("sites");
+    expect(retried).not.toHaveProperty("siteScope");
+  });
+
+  it("asks for the snippet before saving without a learning", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([]);
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    const body: Record<string, unknown> = { ...BODY };
+    delete body.htmlSnippet;
+
+    const result = await submit(
+      { body: { ...body, scope: "site_predicate" } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(422);
+    expect((result.http_response.body as any).error[0]).toContain(
+      "htmlSnippet",
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it("stores the learning as written when the memory agent picks a learning that is not the user's", async () => {
     atlas.listLearnings.mockResolvedValue([
       { id: "mem_a", title: "other", text: "other. Not FP: none" },
@@ -627,6 +693,18 @@ describe("confirm", () => {
     });
   });
 
+  it("does not confirm with a learningId it cannot check", async () => {
+    atlas.listLearnings.mockResolvedValue(undefined);
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learningId: "mem_x" } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(503);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it("refuses a learningId that is not the person's, or one sent with a learning", async () => {
     atlas.listLearnings.mockResolvedValue([{ id: "mem_p", ...LEARNING }]);
 
@@ -866,6 +944,26 @@ describe("the learnings", () => {
 
     expect(result.http_response.status).toBe(503);
     expect(atlas.reviseLearnings).not.toHaveBeenCalled();
+  });
+
+  it("rewrites only the user's own learning until the memory agent is deployed", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "unavailable", status: 404 });
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user widened it to every header button.",
+          learningId: "mem_teammate",
+          learning: LEARNING,
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(422);
+    expect(atlas.updateLearning).not.toHaveBeenCalled();
   });
 
   it("says nothing changed when the memory agent returns no change and no question", async () => {

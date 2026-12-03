@@ -172,6 +172,9 @@ function entryFor(body: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+const NO_LEARNING_NEEDS_SNIPPET =
+  "The decision cannot keep its learning (the user's learnings are full or unavailable), so it is saved for its element only, and that needs htmlSnippet. Resubmit with the issue's HTML_snippet.";
+
 const MERGED_WITHOUT_NOT_FP =
   "The merged learning has no 'Not FP:' clause: the real look-alikes it named may be lost. Check it with the user and fix it with revise_fp_learnings.";
 
@@ -220,6 +223,8 @@ export const submit: LocalHandler = async (args, auth) => {
   let learningId: string | undefined;
   let learningTitle: string | undefined;
   let placed: Record<string, unknown> | undefined;
+  // The caller's own siteScope and sites, before the memory agent's extensions.
+  let callerSites: { siteScope: unknown; sites: unknown } | undefined;
   // Set below from what was decided, never passed through as the agent sent them.
   for (const key of [
     "learningTitle",
@@ -306,6 +311,7 @@ export const submit: LocalHandler = async (args, auth) => {
         ).filter((h) => h !== "all my sites"),
       );
       const own = Array.isArray(body.sites) ? body.sites.map(String) : [];
+      callerSites = { siteScope: body.siteScope, sites: body.sites };
       // The accessibility API takes at most SITES_MAX other hosts: the caller's first, then
       // the extensions that still fit.
       const more = placement.extendSites
@@ -333,7 +339,11 @@ export const submit: LocalHandler = async (args, auth) => {
         };
       }
     }
-    if (!learningId) body.noLearning = true;
+    if (!learningId) {
+      if (!text(body.htmlSnippet))
+        return refused(422, NO_LEARNING_NEEDS_SNIPPET);
+      body.noLearning = true;
+    }
   }
 
   const post = async () => {
@@ -364,10 +374,19 @@ export const submit: LocalHandler = async (args, auth) => {
     const retry = stored?.item
       ? stored.item.id !== learningId
       : Boolean(stored?.warning);
+    if (retry && !stored?.item && !text(body.htmlSnippet))
+      return refused(422, NO_LEARNING_NEEDS_SNIPPET);
     if (retry) {
-      // The refused learning is no longer linked: its merge warning no longer applies.
+      // The refused learning is no longer linked: its merge warning, and the sites it was
+      // extended to, no longer apply.
       const at = warnings.indexOf(MERGED_WITHOUT_NOT_FP);
       if (at >= 0) warnings.splice(at, 1);
+      if (callerSites) {
+        body.siteScope = callerSites.siteScope;
+        body.sites = callerSites.sites;
+        if (body.siteScope === undefined) delete body.siteScope;
+        if (body.sites === undefined) delete body.sites;
+      }
       if (stored?.item) {
         if (!stored.reused) created = stored.item;
         learningId = stored.item.id;
@@ -463,8 +482,13 @@ export const confirm: LocalHandler = async (args, auth) => {
     );
   if (learningId) {
     const learnings = await listLearnings(auth);
-    learningTitle = learnings?.find((l) => l.id === learningId)?.title;
-    if (learnings && !learningTitle)
+    if (!learnings)
+      return refused(
+        503,
+        "The person's learnings could not be read, so learningId cannot be checked. Retry.",
+      );
+    learningTitle = learnings.find((l) => l.id === learningId)?.title;
+    if (!learningTitle)
       return refused(
         422,
         `learningId ${learningId} is not one of the person's false-positive learnings; list them with get_fp_learnings.`,
@@ -663,6 +687,11 @@ export const revise: LocalHandler = async (args, auth) => {
       return refused(
         503,
         "Revising learnings from a description is not available yet. To rewrite one, resend with learningId and the new learning (title and text).",
+      );
+    if (!mine.has(learningId))
+      return refused(
+        422,
+        `${learningId} is not one of the user's false-positive learnings; list them with get_fp_learnings.`,
       );
     const write = await updateLearning(auth, learningId, learning);
     if (!write.ok)

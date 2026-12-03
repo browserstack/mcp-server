@@ -277,7 +277,9 @@ export function withConversation(
   } else {
     out.next_step = {
       instruction:
-        "To follow up on this, pass this conversation_id with your next query.",
+        "On any follow-up in this chat, pass this conversation_id with your next query, " +
+        "even if the follow-up needs a different agent. For more on this result (detail, " +
+        "what it observed, a fix), ask the agent again instead of answering from this reply.",
       call,
       params: follow,
     };

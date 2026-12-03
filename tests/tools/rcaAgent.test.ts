@@ -207,6 +207,14 @@ describe("RCA Agent Tools", () => {
       // The id stays alone in content[0]; how it was found follows.
       expect(result.content[0].text).toBe("build-xyz-789");
       expect(result.content[1].text).toContain("dashboard name");
+      // Joined with no separator, the two blocks must not read as one token.
+      expect(result.content[1].type).toBe("text");
+      expect(result.content[1].text).toBe(
+        '\nFound "junit" #3 by its dashboard name.',
+      );
+      expect(result.content.map((c: any) => c.text).join("")).toBe(
+        'build-xyz-789\nFound "junit" #3 by its dashboard name.',
+      );
       expect((resolveBuild as Mock).mock.calls[0][2]).toBeUndefined();
     });
 

@@ -5,7 +5,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { indexedAgents } from "../../src/tools/ask-browserstack/agent-tools.js";
+import {
+  agentPointer,
+  indexedAgents,
+} from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
 import {
   agentsOf,
@@ -93,6 +96,39 @@ describe("matching a request to a tra agent", () => {
     ["is this build safe to ship", "test-analytics"],
     ["show the flakiness trend for the last 30 days", "test-analytics"],
     ["create a dashboard for checkout stability", "test-analytics"],
+    // Counts and trend questions are Test Analytics too, in the user's words and in the
+    // shorter wording a client sends to searchCapability.
+    [
+      "How many of my executions failed in Sample E-Commerce Application in the last 7 days?",
+      "test-analytics",
+    ],
+    ["count failed test runs in a project over last 7 days", "test-analytics"],
+    [
+      "How many defects have been logged in TM UI Automation?",
+      "test-analytics",
+    ],
+    ["defects logged in project", "test-analytics"],
+    [
+      "Is stability improving or slipping in Sample E-Commerce Application?",
+      "test-analytics",
+    ],
+    [
+      "How flaky are my tests right now in Sample E-Commerce Application?",
+      "test-analytics",
+    ],
+    // Judgments about builds and "why" questions belong to the agents.
+    [
+      "Did anything regress between build TMTO #1177 and #1178 in TM UI Automation?",
+      "test-analytics",
+    ],
+    [
+      "Compare build #1178 against #1177 in TM UI Automation.",
+      "test-analytics",
+    ],
+    [
+      "Find the always-failing tests in this build and explain why each one keeps failing",
+      "tfa-triage",
+    ],
   ])("%s → %s first", (query, agent) => {
     expect(names(query)[0]).toBe(agent);
   });
@@ -106,6 +142,12 @@ describe("matching a request to a tra agent", () => {
     "list unique errors",
     "show failing tests in build 42",
     "fetch the quality gate settings",
+    "list failed tests in build 42",
+    "get the failed test runs of build 42",
+    // A plain listing stays with the single tools, even when it names a smart tag.
+    "Find the always-failing tests in this build",
+    "list the always-failing tests in build 13",
+    "show build insights for build 42",
   ])("leaves a plain read or delete to the capabilities: %s", (query) => {
     expect(names(query)).toEqual([]);
   });
@@ -115,8 +157,9 @@ describe("testReportingAIAgents", () => {
   it("lists every tra agent in `agent`'s enum, within the description budget", async () => {
     const { client } = await connect();
     const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
-    expect(tool.description).toMatch(
-      /^Run a BrowserStack AI agent for Test Reporting & Analytics, not askBrowserStackAI/,
+    expect(tool.description).toBe(
+      "Run a BrowserStack AI agent for Test Reporting & Analytics, not askBrowserStackAI: " +
+        'judgments, "why" questions, multi-step tasks. Asks before saving.',
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
     const agent = (tool.inputSchema.properties as any).agent;
@@ -198,6 +241,28 @@ describe("testReportingAIAgents", () => {
       perm_id: PERM,
       decision: expect.any(String),
     });
+  });
+
+  it("tells the client to keep the conversation on every follow-up, whatever the agent", async () => {
+    const { client, call } = await connect({
+      status: 200,
+      body: { status: "ok", answer: "done", conversation_id: "conv-9" },
+    });
+    const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
+    expect(
+      (tool.inputSchema.properties as any).conversation_id.description,
+    ).toBe("Pass the last result's id on every follow-up.");
+    const out = await call({
+      agent: "debug_sessions",
+      query: "debug session 4f2a",
+    });
+    expect(out.next_step.instruction).toBe(
+      "On any follow-up in this chat, pass this conversation_id with your next query, " +
+        "even if the follow-up needs a different agent. For more on this result (detail, " +
+        "what it observed, a fix), ask the agent again instead of answering from this reply.",
+    );
+    expect(out.next_step.call).toBe(TOOL);
+    expect(out.next_step.params.conversation_id).toEqual(expect.any(String));
   });
 
   it("is named, with the tm tool, in askBrowserStackAI's one agent sentence", async () => {
@@ -287,5 +352,51 @@ describe("searchCapability on tra", () => {
     process.env.ASK_BROWSERSTACK_DISABLED = "true";
     const out = await search("get RCA for the failing tests in build 123");
     expect(out.use_agent).toBeUndefined();
+  });
+});
+
+describe("the one-line pointer on single-purpose tra tools", () => {
+  afterEach(() => {
+    delete process.env.ASK_BROWSERSTACK_DISABLED;
+  });
+
+  it("names the agent tool after the tool's own job", () => {
+    expect(agentPointer("tra", "Why it failed")).toBe(
+      " Why it failed: testReportingAIAgents.",
+    );
+  });
+
+  it("is empty when askBrowserStackAI is switched off, so no missing tool is named", () => {
+    process.env.ASK_BROWSERSTACK_DISABLED = "true";
+    expect(agentPointer("tra", "Why it failed")).toBe("");
+  });
+
+  it("is empty for a product with no agents", () => {
+    expect(agentPointer("a11y", "Why")).toBe("");
+  });
+
+  it("rides on listTestIds, fetchBuildInsights and getFailureLogs, after each tool's own job", async () => {
+    const { BrowserStackMcpServer } =
+      await import("../../src/server-factory.js");
+    const server = new BrowserStackMcpServer({
+      "browserstack-username": "u",
+      "browserstack-access-key": "k",
+    } as any);
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "c", version: "0" });
+    await Promise.all([client.connect(c), server.getInstance().connect(s)]);
+    const { tools } = await client.listTools();
+    await client.close();
+    const desc = (n: string) => tools.find((t) => t.name === n)!.description!;
+
+    expect(desc("listTestIds")).toMatch(
+      /^List a build's tests, .* Why they fail: testReportingAIAgents\./,
+    );
+    expect(desc("fetchBuildInsights")).toMatch(
+      /^A TRA build's details .* Verdicts, trends, comparisons: testReportingAIAgents\.$/,
+    );
+    expect(desc("getFailureLogs")).toMatch(
+      /^Raw logs or video URL .* Why it failed: testReportingAIAgents\./,
+    );
   });
 });

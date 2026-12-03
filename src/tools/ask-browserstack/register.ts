@@ -1067,6 +1067,11 @@ export function addAskBrowserStackAITool(
         agent: z.enum(handles).describe(agentParamDescription(agents)),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
+        // Without this a client switched agent on a follow-up and dropped the
+        // conversation, so the second agent never saw what the first one found.
+        conversation_id: RUN_TYPES.conversation_id.describe(
+          "Pass the last result's id on every follow-up.",
+        ),
         decision: RUN_TYPES.decision.describe(
           "The user's answer, never yours.",
         ),

@@ -19,6 +19,7 @@ import { wrapUntrusted } from "../lib/untrusted-content.js";
 import { trackMCP } from "../index.js";
 import { BuildIdArgs } from "./rca-agent-utils/types.js";
 import { NEEDS_BUILD_ID, NEEDS_TEST_IDS } from "./tool-handoff.js";
+import { agentPointer } from "./ask-browserstack/agent-tools.js";
 import {
   FETCH_RCA_PARAMS,
   GET_BUILD_ID_PARAMS,
@@ -29,7 +30,10 @@ function buildLookupResult(result: BuildLookupResult): CallToolResult {
   const content: CallToolResult["content"] = [
     { type: "text", text: result.buildId },
   ];
-  if (result.note) content.push({ type: "text", text: result.note });
+  // The note starts on its own line. Clients join content blocks with no separator,
+  // so "…nodsmy" + "Build #39 of …" reached the model as "…nodsmyBuild #39", and it
+  // passed "<id>Build" to the next tool (a 404, seen in six eval runs).
+  if (result.note) content.push({ type: "text", text: `\n${result.note}` });
   return { content };
 }
 
@@ -252,7 +256,8 @@ export default function addRCATools(
 
   tools.listTestIds = server.tool(
     "listTestIds",
-    "List all tests of a BrowserStack build (each with its status and session id); optional status filter." +
+    "List a build's tests, each with status and session id; optional status filter." +
+      agentPointer("tra", "Why they fail") +
       NEEDS_BUILD_ID,
     LIST_TEST_IDS_PARAMS,
     {

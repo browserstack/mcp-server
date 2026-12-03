@@ -7,6 +7,7 @@ import logger from "../logger.js";
 import { BrowserStackConfig } from "../lib/types.js";
 import { fetchFromBrowserStackAPI, handleMCPError } from "../lib/utils.js";
 import { trackMCP } from "../lib/instrumentation.js";
+import { agentPointer } from "./ask-browserstack/agent-tools.js";
 import {
   isHashedBuildId,
   NoSessionsError,
@@ -173,7 +174,8 @@ export default function addBuildInsightsTools(
 
   tools.fetchBuildInsights = server.tool(
     "fetchBuildInsights",
-    "Fetch build details and quality gate results for a TRA build. Includes hashed_id and session_type for listSessions.",
+    "A TRA build's details and quality gate results, incl. hashed_id and session_type for listSessions." +
+      agentPointer("tra", "Verdicts, trends, comparisons"),
     {
       buildId: z
         .string()

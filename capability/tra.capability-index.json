@@ -25,9 +25,9 @@
         "name": "tfa-triage",
         "title": "Test failure analysis",
         "handle": "analyse_test_failures",
-        "tagline": "RCA for a build's failing, flaky or named tests",
+        "tagline": "why tests failed, with fixes",
         "description": "Finds the root cause of a build's failing tests (every failure, the always-failing or flaky ones, or the tests the user names), ten per run, and returns an existing analysis where there is one. Asking for the next batch continues where the last run stopped.",
-        "signals": ["rca", "root cause", "triage"],
+        "signals": ["rca", "root cause", "triage", "keeps failing", "explain why"],
         "intents": [
           "triage the failures in this build",
           "get RCA for all the failing tests",
@@ -39,7 +39,9 @@
           "show me the RCA for this test",
           "show me the RCAs for the failures in this build",
           "what is the root cause of this test failure",
-          "RCA for the next batch of failing tests"
+          "RCA for the next batch of failing tests",
+          "explain why each always-failing test keeps failing",
+          "explain why these tests failed and how to fix them"
         ]
       },
       {
@@ -61,7 +63,7 @@
         "name": "tfa-debug-session",
         "title": "Session analysis",
         "handle": "debug_sessions",
-        "tagline": "a failed session from its own logs, not the test code",
+        "tagline": "why a session failed, from its own logs (not the test code)",
         "description": "Explains failed sessions from their own logs (command, network, console and infrastructure) without reading the test code: what was observed, what coincided, and at most one likely cause. One session, or up to ten per run.",
         "signals": ["debug", "rca", "root cause", "analyse", "analyze"],
         "intents": [
@@ -77,7 +79,7 @@
         "name": "test-analytics",
         "title": "Test analytics",
         "handle": "analyse_test_data",
-        "tagline": "questions, charts, dashboards and reports on test results",
+        "tagline": "verdicts (safe to ship?), regressions, comparisons, trends, dashboards, reports",
         "description": "Answers questions about test results (stability, flakiness, top errors, whether a build is safe to ship, quality gate thresholds), shows a metric as a chart, and creates or changes dashboards and reports after approval. Does no root-cause analysis.",
         "signals": [
           "dashboard",
@@ -88,9 +90,33 @@
           "flakiness",
           "safe to ship",
           "quality gate",
-          "regressed"
+          "regressed",
+          "how many",
+          "failed",
+          "execution",
+          "executions",
+          "defect",
+          "defects",
+          "pass rate",
+          "failure rate",
+          "improving",
+          "slipping",
+          "flaky",
+          "regress",
+          "compare",
+          "comparison"
         ],
         "intents": [
+          "did anything regress between these two builds",
+          "compare these two builds",
+          "is this build safe to ship or should we hold it",
+          "how flaky is this project right now",
+          "how many of my executions failed in the last 7 days",
+          "how many tests failed in this project this week",
+          "count the failed executions in this project over the last 7 days",
+          "how many defects have been logged in this project",
+          "what is the pass rate of this project this month",
+          "is stability improving or slipping in this project",
           "why did stability drop this week",
           "what is our flakiness right now",
           "is this build safe to ship",

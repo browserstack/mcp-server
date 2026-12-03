@@ -9,10 +9,11 @@
  * askBrowserStackAI.
  */
 
-import { agentsOf } from "../capability-registry/agents.js";
+import { agentToolName, agentsOf } from "../capability-registry/agents.js";
 import { indexPaths } from "../capability-registry/config.js";
 import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
+import { isEnabled as askIsEnabled } from "./config.js";
 import { AgentRequest, AskResult } from "./types.js";
 
 export interface AgentVia {
@@ -79,4 +80,15 @@ export function indexedAgents(product: string): AgentDoc[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * A one-line pointer from a single-purpose tool to the product's agent tool, e.g.
+ * " Why it failed: testReportingAIAgents.", or "" when that tool is not registered (Ask AI
+ * off, or no agents indexed), so a description never names a missing tool. The tool's own
+ * description still leads, so a plain "list the failed tests" stays on the tool.
+ */
+export function agentPointer(product: string, ask: string): string {
+  if (!askIsEnabled() || indexedAgents(product).length === 0) return "";
+  return ` ${ask}: ${agentToolName(product)}.`;
 }

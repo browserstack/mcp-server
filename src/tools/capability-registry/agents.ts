@@ -125,12 +125,17 @@ const PRODUCT_TITLES: Record<string, string> = {
 /**
  * The product agent tool's description. Kept short: every client loads every tool's
  * description at connect time, so the agents are listed on `agent` instead.
+ *
+ * It names the KIND of work that belongs here (judgments, "why" questions, multi-step
+ * tasks) rather than telling clients to avoid the single tools: a plain data request
+ * ("list the failed tests") should still go to a single tool, and an eval showed clients
+ * answering "is this build safe to ship?" from raw build data when only the agent can
+ * judge it. The single tools point back here themselves (`agentPointer`).
  */
 export function agentToolDescription(product: string): string {
   return (
     `Run a BrowserStack AI agent for ${agentProductTitle(product)}, not ` +
-    "askBrowserStackAI or single tools. It does the whole task and asks before saving. " +
-    "Agents: see `agent`."
+    'askBrowserStackAI: judgments, "why" questions, multi-step tasks. Asks before saving.'
   );
 }
 

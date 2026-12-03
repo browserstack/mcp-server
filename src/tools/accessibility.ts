@@ -57,6 +57,7 @@ import {
   LATER_CHARACTERS,
   memoryForReport,
   type MemoryView,
+  reportHosts,
 } from "./accessiblity-utils/fp-memory.js";
 import {
   createErrorResponse,
@@ -1181,12 +1182,33 @@ async function fetchAccessibilityIssues(
   const ruleCodes = cursor
     ? Object.keys(rules ?? {})
     : (summary?.by_rule.map((r) => r.issue_type) ?? Object.keys(rules ?? {}));
-  const memory = await memoryForReport(setupAuth(config), ruleCodes, pageUrl);
+  // Every site of the report, not only a single page's: a multi-site report needs each
+  // site's entries, and nothing else.
+  const memory = await memoryForReport(
+    setupAuth(config),
+    ruleCodes,
+    reportHosts([
+      pageUrl,
+      ...records.map((r) => r.affected_page),
+      ...(later_pages ?? []).flatMap((p) =>
+        p.records.map((r) => r.affected_page),
+      ),
+    ]),
+  );
   const csvLink = reportLink;
 
   return withinResultLimit((laterBudget) =>
     webIssuesAnswer(
-      applyMemory(memory, records, pageUrl, later_pages, laterBudget),
+      // Only an unfiltered first page covers the whole report: a page-filtered read cannot
+      // say a saved entry matched nothing in it.
+      applyMemory(
+        memory,
+        records,
+        pageUrl,
+        later_pages,
+        laterBudget,
+        !cursor && !pageUrl,
+      ),
     ),
   );
 
@@ -1974,7 +1996,13 @@ async function scanOutcome(
     setupAuth(config),
     report.summary?.by_rule.map((r) => r.issue_type) ??
       Object.keys(report.rules ?? {}),
-    scan.pageURL,
+    reportHosts([
+      scan.pageURL,
+      ...report.records.map((r) => r.affected_page),
+      ...(report.later_pages ?? []).flatMap((p) =>
+        p.records.map((r) => r.affected_page),
+      ),
+    ]),
   );
   return [
     withinResultLimit((laterBudget) =>
@@ -1994,6 +2022,7 @@ async function scanOutcome(
           scan.pageURL,
           report.later_pages,
           laterBudget,
+          true,
         ),
       ),
     ),

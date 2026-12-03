@@ -371,10 +371,11 @@ export const submit: LocalHandler = async (args, auth) => {
     const own = checkedLearning(args.body?.learning);
     const stored =
       typeof own === "string" ? undefined : await storeAsWritten(auth, own);
-    const retry = stored?.item
-      ? stored.item.id !== learningId
-      : Boolean(stored?.warning);
-    if (retry && !stored?.item && !text(body.htmlSnippet))
+    // The agent's own text may be the very learning just refused: never link it again.
+    const usable =
+      stored?.item && stored.item.id !== learningId ? stored.item : undefined;
+    const retry = Boolean(usable || stored?.item || stored?.warning);
+    if (retry && !usable && !text(body.htmlSnippet))
       return refused(422, NO_LEARNING_NEEDS_SNIPPET);
     if (retry) {
       // The refused learning is no longer linked: its merge warning, and the sites it was
@@ -387,18 +388,22 @@ export const submit: LocalHandler = async (args, auth) => {
         if (body.siteScope === undefined) delete body.siteScope;
         if (body.sites === undefined) delete body.sites;
       }
-      if (stored?.item) {
-        if (!stored.reused) created = stored.item;
-        learningId = stored.item.id;
-        learningTitle = stored.item.title;
+      if (usable) {
+        if (!stored?.reused) created = usable;
+        learningId = usable.id;
+        learningTitle = usable.title;
         placed = {
-          action: stored.reused ? "reuse" : "add",
-          id: stored.item.id,
-          title: stored.item.title,
+          action: stored?.reused ? "reuse" : "add",
+          id: usable.id,
+          title: usable.title,
         };
       } else {
-        // Memory is full or unavailable: save the decision without a learning.
-        if (stored?.warning) warnings.push(stored.warning);
+        // Memory is full or unavailable, or the only match is the learning just refused (used
+        // on other sites or another rule): save the decision without a learning.
+        warnings.push(
+          stored?.warning ??
+            "The matching learning could not back this decision (it is used on other sites or another rule), so it is saved for its element only.",
+        );
         learningId = undefined;
         learningTitle = undefined;
         placed = undefined;

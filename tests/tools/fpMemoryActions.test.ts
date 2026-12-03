@@ -235,6 +235,31 @@ describe("submit", () => {
     expect(retried).not.toHaveProperty("siteScope");
   });
 
+  it("saves without a learning when the only match is the learning just refused", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", ...LEARNING },
+      extendSites: [],
+    });
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, { success: false, error: ["used on another site group"] }),
+      )
+      .mockResolvedValueOnce(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    const retried = api.post.mock.calls[1][0].body;
+    expect(retried.learningId).toBeUndefined();
+    expect(retried.noLearning).toBe(true);
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(result.http_response.status).toBe(201);
+  });
+
   it("asks for the snippet before saving without a learning", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([]);

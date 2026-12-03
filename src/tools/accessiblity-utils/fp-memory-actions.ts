@@ -211,13 +211,27 @@ export const submit: LocalHandler = async (args, auth) => {
       warnings.push(
         "The learning has no 'Not FP:' clause naming similar elements that ARE real issues (write 'Not FP: none' if there are none); fix it with revise_fp_learnings if the user named any.",
       );
-    const placement = await placeLearning(auth, {
+    const usage = await learningUsage(auth);
+    let placement = await placeLearning(auth, {
       learning,
       notes,
       source: "stated",
       entry: entryFor(body),
-      usage: await learningUsage(auth),
+      usage,
     });
+    // Atlas's answer is a model's: link only one of the user's own FP learnings, and widen the
+    // entry only onto sites that learning's entries already cover (the accessibility API then
+    // re-checks verdict, rule and site group). Anything else falls back to storing as written.
+    if (placement.kind === "placed" && placement.action !== "add") {
+      const id = placement.item.id;
+      const own = (await listLearnings(auth))?.some((l) => l.id === id);
+      if (!own)
+        placement = {
+          kind: "unavailable",
+          status: 200,
+          message: "chose a learning that is not the user's",
+        };
+    }
     if (placement.kind === "ask")
       return refused(
         422,
@@ -238,7 +252,19 @@ export const submit: LocalHandler = async (args, auth) => {
         title: placement.item.title,
         text: placement.item.text,
       };
-      const more = placement.extendSites.filter(Boolean);
+      if (placement.action === "merge" && !NOT_FP.test(placement.item.text))
+        warnings.push(
+          "The merged learning has no 'Not FP:' clause: the real look-alikes it named may be lost. Check it with the user and fix it with revise_fp_learnings.",
+        );
+      const placedId = placement.item.id;
+      const covered = new Set(
+        (
+          usage.find((u) => u.learningId === placedId)?.usedOnSites ?? []
+        ).filter((h) => h !== "all my sites"),
+      );
+      const more = placement.extendSites
+        .filter((h) => covered.has(h))
+        .slice(0, MAX_HOSTS);
       if (more.length && text(body.siteScope) !== "all_my_sites") {
         body.siteScope = "listed_sites";
         body.sites = [

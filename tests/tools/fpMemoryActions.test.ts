@@ -131,12 +131,29 @@ describe("submit", () => {
     });
   });
 
-  it("links a reused or merged learning, and saves for the sites the memory agent extends it to", async () => {
+  it("links a reused or merged learning, and extends the entry only onto that learning's own sites", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            {
+              learningId: "mem_a",
+              ruleCode: "role-required",
+              verdict: "false_positive",
+              sites: ["shop.example", "all my sites"],
+              entryCount: 1,
+            },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
     atlas.placeLearning.mockResolvedValue({
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", title: "t", text: "merged. Not FP: x" },
-      extendSites: ["shop.example"],
+      extendSites: ["shop.example", "evil.example", "all my sites"],
     });
     api.post.mockResolvedValue(
       reply(422, { success: false, error: ["refused"] }),
@@ -151,6 +168,44 @@ describe("submit", () => {
     });
     // A merged or reused learning backs other entries: never deleted on a refused save.
     expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
+  it("stores the learning as written when the memory agent picks a learning that is not the user's", async () => {
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_someone_else", title: "t", text: "x. Not FP: y" },
+      extendSites: [],
+    });
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_1", ...LEARNING },
+    });
+    api.post.mockResolvedValue(saved());
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(atlas.createLearning).toHaveBeenCalled();
+    expect(api.post.mock.calls[0][0].body.learningId).toBe("mem_1");
+  });
+
+  it("warns when a merge loses the 'Not FP:' clause", async () => {
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: "t", text: "all header buttons" },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect((result.http_response.body as any).data.warnings[0]).toContain(
+      "merged learning has no 'Not FP:' clause",
+    );
   });
 
   it("deletes a learning it added when the entry is refused", async () => {

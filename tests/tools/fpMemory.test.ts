@@ -415,9 +415,11 @@ describe("the capabilities an answer names", () => {
         "source",
         "siteScope",
         "learning",
-        "learningId",
-        "noLearning",
+        "learningNotes",
       ]),
+    );
+    expect(submit.body.map((b: { name: string }) => b.name)).not.toContain(
+      "learningId",
     );
   });
 

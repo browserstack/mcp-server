@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The FP memory capabilities this server runs itself, because each one spans the entry in the
 // accessibility API and the learning in the user's Atlas memory. What has to hold: a save
-// writes the learning first and leaves nothing behind when the entry is refused; a full memory
-// or an unavailable one says how to keep the decision without a learning; an agent with no
-// person present never writes Atlas; a revoke removes a learning no entry uses any more; and
-// the learning tools keep the 'Not FP:' exceptions in sight.
+// sends the agent's learning and notes to the Atlas memory agent and links whatever it placed
+// (added, reused or merged), leaving nothing behind when the entry is refused; a full memory
+// keeps the decision without a learning; until the memory agent is deployed the learning is
+// stored as written; an agent with no person present never writes Atlas; a revoke removes a
+// learning no entry uses any more; and a revision applies its site changes to the entries.
 
 vi.unmock("../../src/tools/accessiblity-utils/fp-memory.js");
 
@@ -15,6 +16,8 @@ const atlas = vi.hoisted(() => ({
   createLearning: vi.fn(),
   updateLearning: vi.fn(),
   deleteLearning: vi.fn(),
+  placeLearning: vi.fn(),
+  reviseLearnings: vi.fn(),
 }));
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: api }));
 vi.mock("../../src/tools/accessiblity-utils/fp-atlas.js", async (orig) => ({
@@ -29,10 +32,9 @@ import {
   confirm,
   list,
   read,
-  remove,
+  revise,
   revoke,
   submit,
-  update,
 } from "../../src/tools/accessiblity-utils/fp-memory-actions.js";
 
 const AUTH = { username: "u", password: "k" };
@@ -58,22 +60,60 @@ const reply = (status: number, data: unknown) => ({
 
 beforeEach(() => vi.resetAllMocks());
 
+const GROUPS = [
+  {
+    learningId: "mem_a",
+    ruleCode: "role-required",
+    verdict: "false_positive",
+    sites: ["www.shop.example"],
+    entryCount: 2,
+  },
+];
+const memoryReply = () =>
+  reply(200, { success: true, data: { groups: GROUPS } });
+const saved = () =>
+  reply(201, { success: true, data: { id: "fp_1", warnings: [] } });
+
 describe("submit", () => {
-  it("writes the learning to Atlas, then the entry linked to it", async () => {
-    atlas.createLearning.mockResolvedValue({
-      ok: true,
-      status: 201,
+  beforeEach(() => api.get.mockResolvedValue(memoryReply()));
+
+  it("sends the learning, the notes, the entry and how the user's learnings are used to the memory agent", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
       item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
     });
-    api.post.mockResolvedValue(
-      reply(201, { success: true, data: { id: "fp_1", warnings: [] } }),
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit(
+      {
+        body: {
+          ...BODY,
+          learningNotes: "User: works with VoiceOver. Not FP exception: mine.",
+        },
+      },
+      AUTH,
     );
 
-    const result = await submit({ body: BODY }, AUTH);
-
-    expect(atlas.createLearning).toHaveBeenCalledWith(AUTH, {
-      ...LEARNING,
+    expect(atlas.placeLearning.mock.calls[0][1]).toMatchObject({
+      learning: LEARNING,
+      notes: "User: works with VoiceOver. Not FP exception: mine.",
       source: "stated",
+      entry: {
+        ruleCode: "role-required",
+        verdict: "false_positive",
+        site: "www.shop.example",
+      },
+      usage: [
+        {
+          learningId: "mem_a",
+          rules: ["role-required"],
+          verdicts: ["false_positive"],
+          usedOnSites: ["www.shop.example"],
+          entries: 2,
+        },
+      ],
     });
     const call = api.post.mock.calls[0][0];
     expect(call.url).toContain("/api/fp-memory/v2/feedback");
@@ -82,18 +122,43 @@ describe("submit", () => {
       learningTitle: LEARNING.title,
     });
     expect(call.body).not.toHaveProperty("learning");
+    expect(call.body).not.toHaveProperty("learningNotes");
     expect(result.ok).toBe(true);
     expect((result.http_response.body as any).data.learning).toEqual({
+      action: "add",
       id: "mem_1",
-      title: LEARNING.title,
+      ...LEARNING,
     });
   });
 
-  it("deletes the learning again when the entry is refused", async () => {
-    atlas.createLearning.mockResolvedValue({
-      ok: true,
-      status: 201,
+  it("links a reused or merged learning, and saves for the sites the memory agent extends it to", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: "t", text: "merged. Not FP: x" },
+      extendSites: ["shop.example"],
+    });
+    api.post.mockResolvedValue(
+      reply(422, { success: false, error: ["refused"] }),
+    );
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({
+      learningId: "mem_a",
+      siteScope: "listed_sites",
+      sites: ["shop.example"],
+    });
+    // A merged or reused learning backs other entries: never deleted on a refused save.
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
+  it("deletes a learning it added when the entry is refused", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
       item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
     });
     api.post.mockResolvedValue(
       reply(422, { success: false, error: ["different verdict"] }),
@@ -105,51 +170,83 @@ describe("submit", () => {
     expect(atlas.deleteLearning).toHaveBeenCalledWith(AUTH, "mem_1");
   });
 
-  it("lists the user's learnings when their memory is full, and offers noLearning", async () => {
+  it("keeps the decision without a learning when the user's learnings are full", async () => {
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({ noLearning: true });
+    expect((result.http_response.body as any).data.warnings[0]).toContain(
+      "without a learning",
+    );
+  });
+
+  it("passes the memory agent's question to the user, saving nothing", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "ask",
+      question: "Your saved learning says these are real. Which holds?",
+    });
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(422);
+    expect((result.http_response.body as any).error[0]).toMatch(
+      /^Memory agent: Your saved learning says these are real/,
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("stores the learning as written until the memory agent is deployed", async () => {
+    atlas.placeLearning.mockResolvedValue({ kind: "unavailable", status: 404 });
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_1", ...LEARNING },
+    });
+    api.post.mockResolvedValue(saved());
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(atlas.createLearning).toHaveBeenCalledWith(AUTH, {
+      ...LEARNING,
+      source: "stated",
+    });
+    expect(api.post.mock.calls[0][0].body.learningId).toBe("mem_1");
+
+    // Without the memory agent, a full memory keeps the decision for the element only.
     atlas.createLearning.mockResolvedValue({
       ok: false,
       status: 409,
       message: "memory is full",
-      maxItems: 50,
     });
-    atlas.listLearnings.mockResolvedValue([
-      { id: "mem_a", title: "a", text: "x" },
-    ]);
-
-    const result = await submit({ body: BODY }, AUTH);
-
-    expect(result.http_response.status).toBe(409);
-    const body = result.http_response.body as any;
-    expect(body.error[0]).toContain("noLearning: true");
-    expect(body.data.learnings).toEqual([{ id: "mem_a", title: "a" }]);
-    expect(api.post).not.toHaveBeenCalled();
+    api.post.mockClear();
+    const full = await submit({ body: BODY }, AUTH);
+    expect(api.post.mock.calls[0][0].body).toMatchObject({ noLearning: true });
+    expect((full.http_response.body as any).data.warnings[0]).toContain("full");
   });
 
-  it("says how to keep the decision when Atlas cannot be written", async () => {
-    atlas.createLearning.mockResolvedValue({ ok: false, status: 404 });
-    const result = await submit({ body: BODY }, AUTH);
-    expect(result.http_response.status).toBe(503);
-    expect((result.http_response.body as any).error[0]).toContain(
-      "noLearning: true",
-    );
-  });
-
-  it("checks the learning against Atlas's limits before writing, and warns without 'Not FP:'", async () => {
+  it("checks the learning against the limits before sending it, and warns without 'Not FP:'", async () => {
     const tooLong = await submit(
       { body: { ...BODY, learning: { title: "x".repeat(41), text: "y" } } },
       AUTH,
     );
     expect(tooLong.http_response.status).toBe(422);
-    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
 
-    atlas.createLearning.mockResolvedValue({
-      ok: true,
-      status: 201,
-      item: { id: "mem_1", title: "t", text: "no exceptions named" },
-    });
-    api.post.mockResolvedValue(
-      reply(201, { success: true, data: { id: "fp_1", warnings: [] } }),
+    const missing = await submit(
+      { body: { ...BODY, learning: undefined } },
+      AUTH,
     );
+    expect(missing.http_response.status).toBe(422);
+
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", title: "t", text: "no exceptions named" },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
     const result = await submit(
       {
         body: {
@@ -174,11 +271,12 @@ describe("submit", () => {
 
     await submit({ body: { ...BODY, source: "agent_only" } }, AUTH);
 
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
     expect(atlas.createLearning).not.toHaveBeenCalled();
     expect(api.post.mock.calls[0][0].body.learning).toEqual(LEARNING);
   });
 
-  it("spends no learning on confirmed_real", async () => {
+  it("spends no learning on confirmed_real, and never passes a learningId through", async () => {
     api.post.mockResolvedValue(
       reply(201, { success: true, data: { id: "fp_1" } }),
     );
@@ -186,22 +284,10 @@ describe("submit", () => {
       { body: { ...BODY, verdict: "confirmed_real", learningId: "mem_x" } },
       AUTH,
     );
-    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
     const sent = api.post.mock.calls[0][0].body;
     expect(sent).not.toHaveProperty("learning");
     expect(sent.learningId).toBeUndefined();
-  });
-
-  it("refuses a learningId that is not one of the user's", async () => {
-    atlas.listLearnings.mockResolvedValue([
-      { id: "mem_a", title: "a", text: "x" },
-    ]);
-    const result = await submit(
-      { body: { ...BODY, learning: undefined, learningId: "mem_zz" } },
-      AUTH,
-    );
-    expect(result.http_response.status).toBe(422);
-    expect(api.post).not.toHaveBeenCalled();
   });
 });
 
@@ -372,38 +458,72 @@ describe("the learnings", () => {
     expect(items[1]).toMatchObject({ usedOnSites: [], entries: 0 });
   });
 
-  it("warns when an update drops the 'Not FP:' clause", async () => {
-    atlas.listLearnings.mockResolvedValue([{ id: "mem_1", ...LEARNING }]);
-    atlas.updateLearning.mockResolvedValue({
-      ok: true,
-      status: 200,
-      item: { id: "mem_1", title: "t", text: "all header buttons" },
+  it("applies a revision: text changes in Atlas, site changes and detaches in the accessibility API", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "done",
+      changes: [
+        { op: "update", id: "mem_a", title: "t", text: "x. Not FP: y" },
+        { op: "removeSites", id: "mem_a", sites: ["shop.example"] },
+        { op: "delete", id: "mem_b" },
+      ],
+      summary: "Narrowed it to www.",
     });
+    api.post.mockImplementation(({ url }: { url: string }) =>
+      Promise.resolve(
+        url.endsWith("/sites")
+          ? reply(200, { success: true, data: { entriesRevoked: 1 } })
+          : reply(200, { success: true, data: { detachedEntries: 2 } }),
+      ),
+    );
 
-    const result = await update(
-      { path_params: { id: "mem_1" }, body: { text: "all header buttons" } },
+    const result = await revise(
+      { body: { brief: "The user says it no longer holds on the shop site." } },
       AUTH,
     );
 
-    expect((result.http_response.body as any).data.warnings[0]).toContain(
-      "dropped the 'Not FP:' clause",
-    );
+    expect(atlas.reviseLearnings.mock.calls[0][1]).toMatchObject({
+      brief: "The user says it no longer holds on the shop site.",
+      usage: [{ learningId: "mem_a" }],
+    });
+    const urls = api.post.mock.calls.map((c) => c[0].url);
+    expect(urls[0]).toContain("/api/fp-memory/v2/learnings/mem_a/sites");
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      add: [],
+      remove: ["shop.example"],
+    });
+    expect(urls[1]).toContain("/api/fp-memory/v2/learnings/mem_b/detach");
+    const data = (result.http_response.body as any).data;
+    expect(data.changes[1].entries).toEqual({ entriesRevoked: 1 });
+    expect(data.changes[2].detachedEntries).toBe(2);
+    expect(data.summary).toBe("Narrowed it to www.");
   });
 
-  it("detaches the entries of a deleted learning", async () => {
-    atlas.deleteLearning.mockResolvedValue({ ok: true, status: 204 });
-    api.post.mockResolvedValue(
-      reply(200, { success: true, data: { detachedEntries: 2 } }),
-    );
-
-    const result = await remove({ path_params: { id: "mem_1" } }, AUTH);
-
-    expect(api.post.mock.calls[0][0].url).toContain(
-      "/api/fp-memory/v2/learnings/mem_1/detach",
-    );
-    expect((result.http_response.body as any).data).toMatchObject({
-      deleted: "mem_1",
-      detachedEntries: 2,
+  it("rewrites a learning as given until the memory agent is deployed, and refuses a vague change", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "unavailable",
+      status: 404,
     });
+    atlas.updateLearning.mockResolvedValue({ ok: true, status: 200 });
+
+    const rewritten = await revise(
+      {
+        body: {
+          brief: "The user widened it to every header button.",
+          learningId: "mem_a",
+          learning: LEARNING,
+        },
+      },
+      AUTH,
+    );
+    expect(atlas.updateLearning).toHaveBeenCalledWith(AUTH, "mem_a", LEARNING);
+    expect(rewritten.http_response.status).toBe(200);
+
+    const vague = await revise(
+      { body: { brief: "Forget the header learning please." } },
+      AUTH,
+    );
+    expect(vague.http_response.status).toBe(503);
   });
 });

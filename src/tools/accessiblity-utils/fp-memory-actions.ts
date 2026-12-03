@@ -7,7 +7,11 @@ import {
   createLearning,
   deleteLearning,
   type FpLearning,
+  type LearningUsage,
   listLearnings,
+  NOTES_MAX,
+  placeLearning,
+  reviseLearnings,
   TEXT_MAX,
   TITLE_MAX,
   updateLearning,
@@ -15,7 +19,6 @@ import {
 import {
   accessibilityAuthHeader,
   type FpGroup,
-  LEARNINGS_CAPABILITY,
   MAX_HOSTS,
 } from "./fp-memory.js";
 
@@ -34,8 +37,10 @@ export type LocalHandler = (
 
 const A11Y_TIMEOUT_MS = 15_000;
 const NOT_FP = /not\s*fp\s*:/i;
-const NO_ROOM =
-  "Resubmit with noLearning: true to keep the user's decision for this element only, without a learning.";
+const FULL =
+  "The user's false-positive learnings are full and none fits this one: the decision was saved for this element only, without a learning. Tell the user; they can free room with revise_fp_learnings.";
+const NO_MEMORY =
+  "The learning could not be stored in the user's BrowserStack AI memory (it may be off for them): the decision was saved for this element only, without a learning. Tell the user.";
 
 function answer(status: number, body: unknown): InvokeResult {
   return {
@@ -93,80 +98,171 @@ function checkedLearning(
   return { title, text: body };
 }
 
+/** How the user's entries use each of their learnings, for the memory agent to compare with. */
+async function learningUsage(auth: Auth): Promise<LearningUsage[]> {
+  const resp = await a11y("get", "/memory?limit=100", auth);
+  const groups: FpGroup[] = Array.isArray(resp.body?.data?.groups)
+    ? resp.body.data.groups
+    : [];
+  const byId = new Map<string, LearningUsage>();
+  for (const group of groups) {
+    if (!group.learningId) continue;
+    const usage = byId.get(group.learningId) ?? {
+      learningId: group.learningId,
+      rules: [],
+      verdicts: [],
+      usedOnSites: [],
+      entries: 0,
+    };
+    usage.rules = [...new Set([...usage.rules, group.ruleCode])];
+    usage.verdicts = [...new Set([...usage.verdicts, group.verdict])];
+    usage.usedOnSites = [
+      ...new Set([...usage.usedOnSites, ...(group.sites ?? [])]),
+    ];
+    usage.entries += Number(group.entryCount) || 0;
+    byId.set(group.learningId, usage);
+  }
+  return [...byId.values()];
+}
+
+/** The entry as the memory agent sees it: what the learning is being saved for. */
+function entryFor(body: Record<string, unknown>): Record<string, unknown> {
+  let site = "";
+  try {
+    site = new URL(text(body.pageUrl)).host;
+  } catch {
+    site = "";
+  }
+  return {
+    ruleCode: text(body.ruleCode),
+    verdict: text(body.verdict),
+    scope: text(body.scope),
+    site,
+    sites: Array.isArray(body.sites) ? body.sites.map(String) : [],
+    allMySites: text(body.siteScope) === "all_my_sites",
+    userStatement: text(body.userStatement),
+    component: text(body.component),
+    htmlSnippet: text(body.htmlSnippet).slice(0, 300),
+  };
+}
+
+/** Write the learning as the agent wrote it: the path before the memory agent, and its fallback. */
+async function storeAsWritten(
+  auth: Auth,
+  learning: { title: string; text: string },
+): Promise<{ item?: FpLearning; warning?: string; refusal?: InvokeResult }> {
+  const write = await createLearning(auth, { ...learning, source: "stated" });
+  if (write.ok && write.item) return { item: write.item };
+  if (write.status === 409 && /full/i.test(write.message ?? ""))
+    return { warning: FULL };
+  if (write.status === 422)
+    return {
+      refusal: refused(
+        422,
+        `The learning was refused: ${write.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data, and resubmit.`,
+      ),
+    };
+  return { warning: NO_MEMORY };
+}
+
 /**
- * Save an entry: write its learning to the user's Atlas memory (or reuse one), then the entry
- * linked to it. A learning written for an entry the accessibility API then refuses is deleted
- * again, so a refused save leaves nothing behind.
+ * Save an entry. The agent wrote the learning with the user; the Atlas memory agent decides
+ * where it goes (stored as written, an existing learning reused or merged, or none when the
+ * user's learnings are full) and never changes what it says. Then the entry is saved, linked
+ * to it. A learning added for an entry the accessibility API then refuses is deleted again.
  */
 export const submit: LocalHandler = async (args, auth) => {
   const body = { ...(args.body ?? {}) } as Record<string, unknown>;
   const verdict = text(body.verdict);
+  const notes = text(body.learningNotes).slice(0, NOTES_MAX);
   const warnings: string[] = [];
   let created: FpLearning | undefined;
-  let learningId = text(body.learningId) || undefined;
+  let learningId: string | undefined;
   let learningTitle: string | undefined;
-  // Set below from what was checked, never passed through as the agent sent them.
-  delete body.learningTitle;
-  delete body.learningId;
+  let placed: Record<string, unknown> | undefined;
+  // Set below from what was decided, never passed through as the agent sent them.
+  for (const key of [
+    "learningTitle",
+    "learningId",
+    "noLearning",
+    "learningNotes",
+  ])
+    delete body[key];
 
   if (verdict === "confirmed_real") {
     // The user said it is real: there is no pattern to keep, so no learning is spent on it.
     delete body.learning;
-    learningId = undefined;
-  } else if (body.learning !== undefined && learningId) {
+  } else if (body.learning === undefined) {
     return refused(
       422,
-      "Send learning (a new one) or learningId (an existing one), not both.",
+      "learning is required ({title, text}, written with the user) unless verdict is confirmed_real.",
     );
-  } else if (
-    body.learning !== undefined &&
-    text(body.source) === "agent_only"
-  ) {
+  } else if (text(body.source) === "agent_only") {
     // No person is present: the learning stays with the entry, pending, and moves to the
     // Atlas memory of the person who confirms it (confirm below).
     const learning = checkedLearning(body.learning);
     if (typeof learning === "string") return refused(422, learning);
     body.learning = learning;
-  } else if (body.learning !== undefined) {
+  } else {
     const learning = checkedLearning(body.learning);
     if (typeof learning === "string") return refused(422, learning);
+    delete body.learning;
     if (!NOT_FP.test(learning.text))
       warnings.push(
-        "The learning has no 'Not FP:' clause naming similar elements that ARE real issues (write 'Not FP: none' if there are none); update it with update_fp_learning if the user named any.",
+        "The learning has no 'Not FP:' clause naming similar elements that ARE real issues (write 'Not FP: none' if there are none); fix it with revise_fp_learnings if the user named any.",
       );
-    const write = await createLearning(auth, { ...learning, source: "stated" });
-    if (!write.ok || !write.item) {
-      if (write.status === 409 && /full/i.test(write.message ?? "")) {
-        const learnings = (await listLearnings(auth)) ?? [];
-        return refused(
-          409,
-          `The user's learnings are full (${write.maxItems ?? learnings.length}). Reuse one that describes the same pattern (learningId), merge two with update_fp_learning, or delete the least useful with delete_fp_learning, then resubmit. If none fits and the user does not want to lose one: ${NO_ROOM}`,
-          { learnings: learnings.map(({ id, title }) => ({ id, title })) },
-        );
-      }
-      if (write.status === 422)
-        return refused(
-          422,
-          `The learning was refused: ${write.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data, and resubmit.`,
-        );
-      return refused(
-        503,
-        `The learning could not be saved to the user's BrowserStack AI memory (${write.status ? `HTTP ${write.status}` : write.message}); memory may be off for them. ${NO_ROOM}`,
-      );
-    }
-    created = write.item;
-    learningId = created.id;
-    learningTitle = created.title;
-    delete body.learning;
-  } else if (learningId) {
-    const learnings = await listLearnings(auth);
-    const found = learnings?.find((l) => l.id === learningId);
-    if (learnings && !found)
+    const placement = await placeLearning(auth, {
+      learning,
+      notes,
+      source: "stated",
+      entry: entryFor(body),
+      usage: await learningUsage(auth),
+    });
+    if (placement.kind === "ask")
       return refused(
         422,
-        `learningId ${learningId} is not one of the user's false-positive learnings; list them with ${LEARNINGS_CAPABILITY}.`,
+        `Memory agent: ${placement.question} Ask the user, then resubmit with their answer in learningNotes.`,
       );
-    learningTitle = found?.title;
+    if (placement.kind === "refused")
+      return refused(
+        422,
+        `The learning was refused: ${placement.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data, and resubmit.`,
+      );
+    if (placement.kind === "placed") {
+      learningId = placement.item.id;
+      learningTitle = placement.item.title;
+      if (placement.action === "add") created = placement.item;
+      placed = {
+        action: placement.action,
+        id: placement.item.id,
+        title: placement.item.title,
+        text: placement.item.text,
+      };
+      const more = placement.extendSites.filter(Boolean);
+      if (more.length && text(body.siteScope) !== "all_my_sites") {
+        body.siteScope = "listed_sites";
+        body.sites = [
+          ...new Set([
+            ...(Array.isArray(body.sites) ? body.sites.map(String) : []),
+            ...more,
+          ]),
+        ];
+      }
+    } else if (placement.kind === "none") {
+      warnings.push(FULL);
+    } else {
+      // The memory agent is not there (yet): store the learning as written.
+      const stored = await storeAsWritten(auth, learning);
+      if (stored.refusal) return stored.refusal;
+      if (stored.warning) warnings.push(stored.warning);
+      if (stored.item) {
+        created = stored.item;
+        learningId = created.id;
+        learningTitle = created.title;
+        placed = { action: "add", id: created.id, title: created.title };
+      }
+    }
+    if (!learningId) body.noLearning = true;
   }
 
   const saved = await a11y("post", "/feedback", auth, {
@@ -181,9 +277,7 @@ export const submit: LocalHandler = async (args, auth) => {
     ...saved.body,
     data: {
       ...saved.body.data,
-      ...(created
-        ? { learning: { id: created.id, title: created.title } }
-        : {}),
+      ...(placed ? { learning: placed } : {}),
       warnings: [...(saved.body.data.warnings ?? []), ...warnings],
     },
   });
@@ -238,7 +332,7 @@ export const confirm: LocalHandler = async (args, auth) => {
       return refused(
         write.status === 409 ? 409 : 503,
         write.status === 409
-          ? `The user's learnings are full. Reuse one (learningId), or make room with update_fp_learning / delete_fp_learning, then confirm again; or confirm without learning to keep it for its own element only.`
+          ? `The user's learnings are full. Reuse one (learningId), or make room with revise_fp_learnings, then confirm again; or confirm without learning to keep it for its own element only.`
           : `The learning could not be saved to the user's BrowserStack AI memory (${write.message ?? `HTTP ${write.status}`}). Confirm without learning to keep it for its own element only.`,
       );
     created = write.item;
@@ -304,7 +398,7 @@ export const revoke: LocalHandler = async (args, auth) => {
   });
 };
 
-/** The user's learnings, each with the sites and rules its entries apply it on. */
+/** The user's learnings, each with the sites, rules and verdicts its entries apply it on. */
 export const list: LocalHandler = async (_args, auth) => {
   const learnings = await listLearnings(auth);
   if (!learnings)
@@ -312,95 +406,127 @@ export const list: LocalHandler = async (_args, auth) => {
       503,
       "The user's learnings could not be read from their BrowserStack AI memory; memory may be off for them.",
     );
-  const resp = await a11y("get", "/memory?limit=100", auth);
-  const groups: FpGroup[] = Array.isArray(resp.body?.data?.groups)
-    ? resp.body.data.groups
-    : [];
+  const usage = new Map(
+    (await learningUsage(auth)).map((u) => [u.learningId, u]),
+  );
   const items = learnings.map((learning) => {
-    const mine = groups.filter((g) => g.learningId === learning.id);
+    const used = usage.get(learning.id);
     return {
       ...learning,
-      usedOnSites: [...new Set(mine.flatMap((g) => g.sites ?? []))],
-      rules: [...new Set(mine.map((g) => g.ruleCode))],
-      entries: mine.reduce((n, g) => n + (Number(g.entryCount) || 0), 0),
+      usedOnSites: used?.usedOnSites ?? [],
+      rules: used?.rules ?? [],
+      verdicts: used?.verdicts ?? [],
+      entries: used?.entries ?? 0,
     };
   });
   return answer(200, { success: true, data: { items }, error: null });
 };
 
-/** Rewrite a learning; every entry linked to it follows the new text. */
-export const update: LocalHandler = async (args, auth) => {
-  const id = text(args.path_params?.id);
-  const change: { title?: string; text?: string } = {};
-  const title = text(args.body?.title);
-  const body = text(args.body?.text).replace(/\s+/g, " ");
-  if (title) {
-    if (title.length > TITLE_MAX)
-      return refused(422, `title must be at most ${TITLE_MAX} characters`);
-    change.title = title;
-  }
-  if (body) {
-    if (body.length > TEXT_MAX)
-      return refused(
-        422,
-        `text must be at most ${TEXT_MAX} characters (got ${body.length})`,
-      );
-    change.text = body;
-  }
-  if (!change.title && !change.text)
-    return refused(422, "Send title, text or both.");
-  const before = change.text
-    ? (await listLearnings(auth))?.find((l) => l.id === id)
-    : undefined;
-  const write = await updateLearning(auth, id, change);
-  if (!write.ok)
+/** Apply a change of sites to the entries that use a learning (the accessibility API owns them). */
+async function changeSites(
+  auth: Auth,
+  id: string,
+  change: { add?: string[]; remove?: string[] },
+): Promise<Record<string, unknown>> {
+  const resp = await a11y(
+    "post",
+    `/learnings/${encodeURIComponent(id)}/sites`,
+    auth,
+    { add: change.add ?? [], remove: change.remove ?? [] },
+  );
+  return resp.status === 200
+    ? (resp.body?.data ?? {})
+    : { error: resp.body?.error ?? `HTTP ${resp.status}` };
+}
+
+/**
+ * Widen, narrow, correct, merge or forget the user's learnings. The Atlas memory agent picks the
+ * learnings and the change from the user's words (and uses the agent's new text verbatim when it
+ * sends one); its text changes land in Atlas, and this server applies the site changes and
+ * detaches a forgotten learning's entries in the accessibility API.
+ */
+export const revise: LocalHandler = async (args, auth) => {
+  const body = (args.body ?? {}) as Record<string, unknown>;
+  const brief = text(body.brief);
+  if (brief.length < 10)
     return refused(
-      write.status || 503,
-      write.status === 404
-        ? `${id} is not one of the user's learnings`
-        : `The learning was not updated: ${write.message ?? `HTTP ${write.status}`}`,
+      422,
+      "brief is required: what the user wants changed about their learnings, and why, in their words.",
     );
-  const dropped =
-    before &&
-    NOT_FP.test(before.text) &&
-    change.text &&
-    !NOT_FP.test(change.text);
+  let learning: { title: string; text: string } | undefined;
+  if (body.learning !== undefined) {
+    const checked = checkedLearning(body.learning);
+    if (typeof checked === "string") return refused(422, checked);
+    learning = checked;
+  }
+  const learningId = text(body.learningId) || undefined;
+  const revision = await reviseLearnings(auth, {
+    brief,
+    ...(learning ? { learning } : {}),
+    ...(learningId ? { learningId } : {}),
+    usage: await learningUsage(auth),
+  });
+  if (revision.kind === "refused")
+    return refused(
+      422,
+      `The change was refused: ${revision.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data.`,
+    );
+  if (revision.kind === "unavailable") {
+    // Until the memory agent is there, a rewrite the agent wrote itself is applied as given.
+    if (!learningId || !learning)
+      return refused(
+        503,
+        "Revising learnings from a description is not available yet. To rewrite one, resend with learningId and the new learning (title and text).",
+      );
+    const write = await updateLearning(auth, learningId, learning);
+    if (!write.ok)
+      return refused(
+        write.status || 503,
+        write.status === 404
+          ? `${learningId} is not one of the user's learnings`
+          : `The learning was not updated: ${write.message ?? `HTTP ${write.status}`}`,
+      );
+    return answer(200, {
+      success: true,
+      data: {
+        changes: [{ op: "update", id: learningId, ...learning }],
+        summary: "Rewrote the learning as given.",
+      },
+      error: null,
+    });
+  }
+  const changes: Record<string, unknown>[] = [];
+  for (const change of revision.changes) {
+    if (change.op === "addSites" || change.op === "removeSites")
+      changes.push({
+        ...change,
+        entries: await changeSites(auth, change.id, {
+          [change.op === "addSites" ? "add" : "remove"]: change.sites ?? [],
+        }),
+      });
+    else if (change.op === "delete") {
+      const detached = await a11y(
+        "post",
+        `/learnings/${encodeURIComponent(change.id)}/detach`,
+        auth,
+      );
+      changes.push({
+        ...change,
+        detachedEntries: detached.body?.data?.detachedEntries ?? 0,
+      });
+    } else changes.push({ ...change });
+  }
   return answer(200, {
     success: true,
     data: {
-      item: write.item,
-      ...(dropped
+      changes,
+      ...(revision.summary ? { summary: revision.summary } : {}),
+      ...(revision.question ? { question: revision.question } : {}),
+      ...(changes.some((c) => c.op === "delete")
         ? {
-            warnings: [
-              "The update dropped the 'Not FP:' clause: the real look-alikes it named are no longer protected. Put it back unless the user said they are false positives too.",
-            ],
+            note: "Entries that used a forgotten learning now apply to their own element only; revoke them too if they no longer hold.",
           }
         : {}),
-    },
-    error: null,
-  });
-};
-
-/** Delete a learning; its entries stay, matching their own element only, until revoked. */
-export const remove: LocalHandler = async (args, auth) => {
-  const id = text(args.path_params?.id);
-  const deleted = await deleteLearning(auth, id);
-  if (!deleted.ok && deleted.status !== 404)
-    return refused(
-      deleted.status || 503,
-      `The learning was not deleted: ${deleted.message ?? `HTTP ${deleted.status}`}`,
-    );
-  const detached = await a11y(
-    "post",
-    `/learnings/${encodeURIComponent(id)}/detach`,
-    auth,
-  );
-  return answer(200, {
-    success: true,
-    data: {
-      deleted: deleted.ok ? id : null,
-      detachedEntries: detached.body?.data?.detachedEntries ?? 0,
-      note: "Entries that used it now apply to their own element only; revoke them too if they no longer hold.",
     },
     error: null,
   });
@@ -413,6 +539,5 @@ export const FP_LOCAL_HANDLERS: Record<string, LocalHandler> = {
   get_false_positive_memory: read,
   revoke_false_positive_feedback: revoke,
   get_fp_learnings: list,
-  update_fp_learning: update,
-  delete_fp_learning: remove,
+  revise_fp_learnings: revise,
 };

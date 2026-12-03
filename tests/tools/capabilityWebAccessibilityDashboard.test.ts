@@ -89,20 +89,19 @@ describe("the Web Accessibility dashboard capabilities", () => {
     expect(writes).toEqual([
       "bulk_hide_issue_components",
       "confirm_false_positive_feedback",
-      "delete_fp_learning",
       "hide_issues",
       "hide_screen_reader_agent_violation",
       "link_ticket_to_issue",
       "mark_preferred_behavior",
       "rerun_website_scanner_scan",
       "review_needs_review_issue",
+      "revise_fp_learnings",
       "revoke_false_positive_feedback",
       "start_screen_reader_agent_run",
       "submit_bulk_review_decisions",
       "submit_false_positive_feedback",
       "undo_bulk_review_decisions",
       "unhide_screen_reader_agent_violation",
-      "update_fp_learning",
     ]);
     for (const c of dash) {
       if (c.method === "PATCH") expect(c.mode).not.toBe("read");

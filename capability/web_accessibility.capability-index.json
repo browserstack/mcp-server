@@ -7930,7 +7930,7 @@
           {
             "name": "learning",
             "type": "object",
-            "description": "A new learning, written by you: the pattern, not the instance.",
+            "description": "The pattern, written by you with the user. Required unless verdict is confirmed_real; the memory agent stores it as written or reuses or merges a learning that says the same.",
             "fields": [
               {
                 "name": "title",
@@ -7949,14 +7949,10 @@
             ]
           },
           {
-            "name": "learningId",
+            "name": "learningNotes",
             "type": "string",
-            "description": "Instead of learning: an existing learning (mem_…) that already describes this pattern on this site. Refused when none of its entries share a site with this one."
-          },
-          {
-            "name": "noLearning",
-            "type": "boolean",
-            "description": "Only after a 'learnings are full' reply, when the user will not give one up: keeps the decision for this element only."
+            "maxLength": 600,
+            "description": "For the memory agent: the user's reason in their words, whether each 'Not FP' exception came from the user or from you, other sites the user named."
           },
           {
             "name": "product",
@@ -7977,11 +7973,11 @@
         "intent": "Save the user's decision about an accessibility issue (a false positive, not applicable, an accepted risk, or confirmed real), so later fetchAccessibilityIssues answers apply it without asking again.",
         "guidance": [
           "Propose the scope the user's reason supports and wait for them to confirm it before saving.",
-          "Send learning for a new pattern or learningId to reuse one; confirmed_real takes neither.",
+          "Send learning (and learningNotes) for every decision except confirmed_real. The memory agent decides whether it is new, already stored (reuse) or merged into one of the user's learnings; data.learning says which. Tell the user.",
+          "A 422 starting 'Memory agent:' is a question for the user: ask it, then resubmit with their answer in learningNotes.",
           "With no person present (CI, a bot) use source agent_only: the entry waits for a person to confirm it.",
-          "A 409 'learnings are full' reply lists the user's learnings: reuse, merge (update_fp_learning) or delete one, or resend with noLearning.",
-          "A 409 with data.existingId: the user already saved this decision; nothing changed.",
-          "Read warnings in the reply (e.g. no 'Not FP:' clause) and fix them with the user."
+          "data.alreadySaved: the user already saved this decision; nothing changed.",
+          "Read warnings in the reply (no 'Not FP:' clause, saved without a learning) and tell the user."
         ],
         "returns": [
           "data.id",
@@ -7994,9 +7990,73 @@
           "data.learningId",
           "data.learning",
           "data.yourEntriesForRuleOnSite",
-          "data.warnings"
+          "data.warnings",
+          "data.alreadySaved"
         ],
         "responses": {
+          "200": {
+            "description": "Already saved: data.alreadySaved is true and nothing changed.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "ruleCode": {
+                      "type": "string"
+                    },
+                    "docsUrl": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string"
+                    },
+                    "siteScope": {
+                      "type": "string"
+                    },
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "learningId": {
+                      "type": "string"
+                    },
+                    "learning": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "yourEntriesForRuleOnSite": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "201": {
             "description": "Saved.",
             "schema": {
@@ -8440,11 +8500,11 @@
         "path": "/api/fp-memory/v2/learnings",
         "mode": "read",
         "entity": "false_positive_feedback",
-        "intent": "List the user's false-positive learnings with the sites and rules they are used on, to reuse or update one instead of adding a near-duplicate.",
+        "intent": "List the user's false-positive learnings with the sites, rules and verdicts they are used on.",
         "guidance": [
           "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
-          "Reuse, apply or edit a learning only on its usedOnSites; for another site write a new one (saving refuses it).",
-          "On a new site, a learning that fits may be offered: ask whether the pattern holds here too; on yes, save with siteScope listed_sites naming one of its usedOnSites.",
+          "Read-only: the memory agent places new learnings on save; change saved ones with revise_fp_learnings.",
+          "A learning stays with its usedOnSites; when the user says a pattern holds on another site of the same company too, say so in learningNotes when saving there.",
           "Learnings are the user's own; no one else reads them."
         ],
         "returns": [
@@ -8514,153 +8574,60 @@
         }
       },
       {
-        "name": "update_fp_learning",
-        "method": "PATCH",
-        "path": "/api/fp-memory/v2/learnings/{id}",
+        "name": "revise_fp_learnings",
+        "method": "POST",
+        "path": "/api/fp-memory/v2/learnings/revise",
         "mode": "write",
         "entity": "false_positive_feedback",
-        "path_params": [
-          {
-            "name": "id",
-            "type": "string",
-            "required": true,
-            "description": "The learning's id (mem_…), from get_fp_learnings or the memory."
-          }
-        ],
         "body": [
           {
-            "name": "title",
-            "type": "string",
-            "maxLength": 40,
-            "description": "'<rule> · <topic>'."
-          },
-          {
-            "name": "text",
-            "type": "string",
-            "maxLength": 200,
-            "description": "Which elements, why the rule is wrong, and 'Not FP:' real look-alikes."
-          }
-        ],
-        "intent": "Rewrite one false-positive learning when the user widens, narrows or corrects the pattern, or to merge two into one.",
-        "guidance": [
-          "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
-          "Every entry linked to the learning follows the new text.",
-          "A warning says when the update dropped the 'Not FP:' clause."
-        ],
-        "returns": [
-          "data.item",
-          "data.warnings"
-        ],
-        "responses": {
-          "200": {
-            "description": "Updated.",
-            "schema": {
-              "type": "object",
-              "properties": {
-                "success": {
-                  "type": "boolean"
-                },
-                "data": {
-                  "type": "object",
-                  "properties": {
-                    "item": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "text": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "warnings": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not one of the user's learnings."
-          },
-          "401": {
-            "$response": "Unauthorized"
-          },
-          "403": {
-            "$response": "FpMemoryDisabled"
-          },
-          "500": {
-            "$response": "InternalServerError"
-          }
-        }
-      },
-      {
-        "name": "delete_fp_learning",
-        "method": "POST",
-        "path": "/api/fp-memory/v2/learnings/{id}/delete",
-        "mode": "write",
-        "entity": "false_positive_feedback",
-        "path_params": [
-          {
-            "name": "id",
+            "name": "brief",
             "type": "string",
             "required": true,
-            "description": "The learning's id (mem_…), from get_fp_learnings or the memory."
+            "minLength": 10,
+            "maxLength": 600,
+            "description": "What the user wants changed about their learnings and why, in their words."
+          },
+          {
+            "name": "learningId",
+            "type": "string",
+            "description": "The learning (mem_…) to change, when you know which."
+          },
+          {
+            "name": "learning",
+            "type": "object",
+            "description": "The new text when the change rewrites a learning; stored as given.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "required": true,
+                "maxLength": 40,
+                "description": "'<rule> · <topic>'."
+              },
+              {
+                "name": "text",
+                "type": "string",
+                "required": true,
+                "maxLength": 200,
+                "description": "Which elements, why the rule is wrong, and 'Not FP:' real look-alikes."
+              }
+            ]
           }
         ],
-        "intent": "Delete a false-positive learning the user no longer wants, or to make room when learnings are full.",
+        "intent": "Widen, narrow, correct, merge or forget the user's false-positive learnings, or change the sites one holds on.",
         "guidance": [
-          "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
-          "Entries that used it stay and apply to their own element only; revoke them too if they no longer hold."
+          "Served by this MCP server with the user's BrowserStack AI memory, not by an Accessibility endpoint.",
+          "Send what the user wants changed in their words; write the new title and text yourself when the change rewrites a learning.",
+          "The reply lists what changed: entries linked to a rewritten learning follow its new text; a forgotten learning's entries apply to their own element only (revoke them too if they no longer hold); sites removed from a learning revoke the entries saved on them.",
+          "A question in the reply is for the user: ask it before resending."
         ],
         "returns": [
-          "data.deleted",
-          "data.detachedEntries"
-        ],
-        "responses": {
-          "200": {
-            "description": "Deleted.",
-            "schema": {
-              "type": "object",
-              "properties": {
-                "success": {
-                  "type": "boolean"
-                },
-                "data": {
-                  "type": "object",
-                  "properties": {
-                    "deleted": {
-                      "type": "string"
-                    },
-                    "detachedEntries": {
-                      "type": "integer"
-                    },
-                    "note": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$response": "Unauthorized"
-          },
-          "403": {
-            "$response": "FpMemoryDisabled"
-          },
-          "500": {
-            "$response": "InternalServerError"
-          }
-        }
+          "data.changes",
+          "data.summary",
+          "data.question",
+          "data.note"
+        ]
       },
       {
         "name": "get_custom_dashboard_conformance_summary",
@@ -12729,7 +12696,7 @@
           "data.meta is the report; data.assistiveTests lists each assisted test (atType names the kind of assisted test, scope says whole page or a component, pageCount the pages it covered); the issues sit under data[<customId of that test>] as rules, each with nodes (the elements).",
           "Hidden issues stay in the payload with impact null; leave them out of counts the way the dashboard does.",
           "To hide an issue from this report use hide_issues or bulk_hide_issue_components with test_type AssistiveTest. Assisted Test issues have no needs-review step.",
-            "404 'Report Not Found': no such report in the caller's account. 403: the role lacks builds view."
+          "404 'Report Not Found': no such report in the caller's account. 403: the role lacks builds view."
         ],
         "returns": [
           "data.meta",
@@ -13778,8 +13745,7 @@
           "revoke_false_positive_feedback",
           "confirm_false_positive_feedback",
           "get_fp_learnings",
-          "update_fp_learning",
-          "delete_fp_learning"
+          "revise_fp_learnings"
         ],
         "key_facts": [
           "Entries are per user: each user's reports apply only their own; an entry an agent saved with no person present waits for any person on the account to confirm it.",

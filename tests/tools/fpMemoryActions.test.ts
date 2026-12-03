@@ -701,6 +701,18 @@ describe("the learnings", () => {
     expect(body.data.unfinished).toContain("detaching the entries of mem_b");
   });
 
+  it("says when the usage read was cut short", async () => {
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.get.mockResolvedValue(
+      reply(200, { success: true, data: { groups: GROUPS, truncated: true } }),
+    );
+
+    const data = ((await list({}, AUTH)).http_response.body as any).data;
+
+    expect(data.items[0]).toMatchObject({ entries: 2 });
+    expect(data.usagePartial).toBeTruthy();
+  });
+
   it("lists learnings without usage when the saved decisions cannot be read", async () => {
     atlas.listLearnings.mockResolvedValue([{ id: "mem_1", ...LEARNING }]);
     api.get.mockResolvedValue(reply(503, {}));

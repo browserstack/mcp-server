@@ -44,7 +44,7 @@ const PAGE = `https://${SITE}/de/angebote`;
 const HEADER = "<acme-header-button>";
 
 function group(extra: Partial<FpGroup> = {}): FpGroup {
-  return {
+  const built: FpGroup = {
     learningId: "mem_header",
     ruleCode: "role-required",
     verdict: "false_positive",
@@ -57,6 +57,12 @@ function group(extra: Partial<FpGroup> = {}): FpGroup {
     examples: [{ tag: "acme-header-button" }],
     ...extra,
   };
+  // As the API returns it: each exact-match hash with the sites its entry covers.
+  if (built.snippetHashes && !("snippetHashSites" in extra))
+    built.snippetHashSites = Object.fromEntries(
+      built.snippetHashes.map((h) => [h, built.sites]),
+    );
+  return built;
 }
 
 const LEARNING = {
@@ -255,6 +261,21 @@ describe("applyMemory", () => {
     expect(page(`https://${SITE}/de/kasse`)).not.toHaveProperty(
       "saved_fp_exact",
     );
+  });
+
+  it("makes no exact match without the sites each element was saved for", () => {
+    const view = applyMemory(
+      memory([
+        group({
+          scopes: ["element"],
+          snippetHashes: [snippetHash(HEADER)!],
+          snippetHashSites: undefined,
+        }),
+      ]),
+      [issue()],
+      PAGE,
+    );
+    expect(view.records[0]).not.toHaveProperty("saved_fp_exact");
   });
 
   it("does not mark another element for an element-scope entry", () => {

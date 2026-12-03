@@ -235,9 +235,9 @@ function exactOn(
   hash: string,
   host: string | undefined,
 ): boolean {
-  const bySite = group.snippetHashSites;
-  if (!bySite) return (group.snippetHashes ?? []).includes(hash);
-  const sites = bySite[hash];
+  // Without the sites each element was saved for, an exact match cannot be placed: the
+  // pattern (and its match_check) decides instead.
+  const sites = group.snippetHashSites?.[hash];
   return (
     !!sites && (sites.includes(ALL_SITES) || (!!host && sites.includes(host)))
   );

@@ -100,13 +100,19 @@ function checkedLearning(
   return { title, text: body };
 }
 
-/** How the user's entries use each of their learnings, for the memory agent to compare with. */
-/** How the user's entries use each of their learnings; undefined when it cannot be read. */
-async function learningUsage(auth: Auth): Promise<LearningUsage[] | undefined> {
+/**
+ * How the user's entries use each of their learnings, for the memory agent to compare with;
+ * undefined when it cannot be read. `partial` marks a read the API cut short: what is listed
+ * is right, but more may exist.
+ */
+async function learningUsage(
+  auth: Auth,
+): Promise<(LearningUsage[] & { partial?: boolean }) | undefined> {
   const resp = await a11y("get", "/memory?limit=100", auth);
   if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
     return undefined;
-  const groups: FpGroup[] = resp.body.data.groups;
+  const data = resp.body.data;
+  const groups: FpGroup[] = data.groups;
   const byId = new Map<string, LearningUsage>();
   for (const group of groups) {
     if (!group.learningId) continue;
@@ -125,7 +131,10 @@ async function learningUsage(auth: Auth): Promise<LearningUsage[] | undefined> {
     usage.entries += Number(group.entryCount) || 0;
     byId.set(group.learningId, usage);
   }
-  return [...byId.values()];
+  const usage: LearningUsage[] & { partial?: boolean } = [...byId.values()];
+  if (data.truncated === true || Object.keys(data.moreByRule ?? {}).length)
+    usage.partial = true;
+  return usage;
 }
 
 /** The entry as the memory agent sees it: what the learning is being saved for. */
@@ -478,7 +487,12 @@ export const list: LocalHandler = async (_args, auth) => {
     data: {
       items,
       ...(read
-        ? {}
+        ? read.partial
+          ? {
+              usagePartial:
+                "The user has more saved decisions than one read returns: the entries and sites shown are at least these, possibly more.",
+            }
+          : {}
         : {
             usageUnknown:
               "Where each learning is used could not be read from the user's saved decisions; do not edit a learning for a site until you know it is used there.",

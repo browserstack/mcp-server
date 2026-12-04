@@ -283,6 +283,13 @@ export interface ScanRun {
   issues?: number;
 }
 
+/** What a scan's run list says about the run before one of its runs. */
+export type PreviousScanRun =
+  | { kind: "found"; run: ScanRun }
+  | { kind: "first" }
+  | { kind: "notInList" }
+  | { kind: "unreadable" };
+
 /** What the dashboard counts between a run and the run before it. */
 export interface RunChanges {
   newIssues: number;
@@ -1191,14 +1198,22 @@ export class AccessibilityReportFetcher {
     };
   }
 
-  /** The run before `scanRunId` in its scan's history, or undefined for the first run. */
+  /**
+   * The run before `scanRunId` in its scan's history. A run is the scan's first only when the
+   * whole list was read and it is the oldest there; a list cut short may hold the earlier run
+   * (or the run itself) on a page that was not read. The list comes newest first, so a run
+   * found with one after it has its previous run in the pages that were read.
+   */
   async previousScanRun(
     scanId: string,
     scanRunId: string,
-  ): Promise<ScanRun | undefined> {
-    const { runs } = await this.scanRuns(scanId);
+  ): Promise<PreviousScanRun> {
+    const { runs, complete } = await this.scanRuns(scanId);
     const at = runs.findIndex((run) => String(run.id) === scanRunId);
-    return at >= 0 ? runs[at + 1] : undefined;
+    if (at >= 0 && at + 1 < runs.length)
+      return { kind: "found", run: runs[at + 1] };
+    if (!complete) return { kind: "unreadable" };
+    return at < 0 ? { kind: "notInList" } : { kind: "first" };
   }
 
   /** The dashboard's new / retained / resolved counts against the run before this one. */

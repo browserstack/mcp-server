@@ -184,7 +184,7 @@ describe("fetchAccessibilityIssues for a run that failed", () => {
   });
 
   it("refuses to compare with a failed run, which would read every issue of the other as resolved", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" } });
     m.reportStatus.mockImplementation(async (source: { scanRunId: string }) =>
       source.scanRunId === "2420156" ? "failed" : "completed",
     );
@@ -200,7 +200,7 @@ describe("fetchAccessibilityIssues for a run that failed", () => {
   });
 
   it("refuses to compare with a cancelled run the same way, as its export is empty too", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" } });
     m.reportStatus.mockImplementation(async (source: { scanRunId: string }) =>
       source.scanRunId === "2420100" ? "cancelled" : "completed",
     );

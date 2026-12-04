@@ -82,7 +82,7 @@ export async function formatToolResult(
   if (runType != "percy-web") {
     finalContent.push({
       type: "text",
-      text: "After the build has run, root cause analysis (RCA) of its failed tests is available from testReportingAIAgents (agent analyse_test_failures).",
+      text: "After the build has run, root cause analysis (RCA) is available for any failed tests: getBuildId, then listTestIds, then fetchRCA.",
     });
   }
 

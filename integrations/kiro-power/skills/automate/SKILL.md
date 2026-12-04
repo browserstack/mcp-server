@@ -35,7 +35,7 @@ Run the suite with the script the setup added. Then `getBuildId` with the projec
 
 ### Step 2: Root cause first
 
-`testReportingAIAgents` with `agent: "analyse_test_failures"` and the request in the user's words, naming the build and, if they asked about some, the failed tests. It analyses up to ten tests per run (ask for the next batch to continue) and returns, for each, the cause, a failure type (automation bug, product bug, environment), the evidence and a suggested fix marked as a proposal. For most failures this is the whole diagnosis. If RCA is unavailable, go to logs.
+`fetchRCA` with up to three test ids as **numbers**: `listTestIds` returns them as strings, so convert `"4430179170"` to `4430179170` or the call is rejected. It returns the cause in one sentence, a failure type (AUTOMATION_BUG, PRODUCT_BUG, ENVIRONMENT), the log evidence, an evidence strength, and a suggested fix marked as a proposal. For most failures this is the whole diagnosis. If RCA is unavailable, go to logs.
 
 ### Step 3: Logs, for `sessionType: automate` only
 

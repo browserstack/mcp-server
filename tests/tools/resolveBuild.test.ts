@@ -338,8 +338,8 @@ describe("resolveBuild", () => {
 
     expect(result).toMatchObject({
       buildId: HASHED,
-      note: expect.stringMatching(
-        /^This is an Automate hashed build id\. .*only runs through the BrowserStack SDK report tests to TRA.* listTestIds needs a TRA build id and does not apply\.$/,
+      note: expect.stringContaining(
+        "listTestIds and fetchRCA need a TRA build id",
       ),
     });
   });

@@ -17,6 +17,7 @@ import {
   retrieveConsoleFailures,
 } from "../../src/tools/failurelogs-utils/automate.js";
 import { parseAccessibilityReportFromCSV } from "../../src/tools/accessiblity-utils/report-parser.js";
+import { formatRCAData } from "../../src/tools/rca-agent-utils/format-rca.js";
 import { wrapUntrusted } from "../../src/lib/untrusted-content.js";
 import { retrieveFrameworkLogs } from "../../src/tools/failurelogs-utils/framework.js";
 import { AppAutomateLogType } from "../../src/lib/constants.js";
@@ -146,5 +147,25 @@ describe("indirect prompt injection is contained per tool", () => {
     expect(wrapped).toContain("UNTRUSTED");
     // exactly one preamble for the whole array (not one per issue row)
     expect((wrapped.match(/is UNTRUSTED external data/g) || []).length).toBe(1);
+  });
+
+  it("RCA formatter", () => {
+    const out = formatRCAData({
+      testCases: [
+        {
+          id: "T-1",
+          state: "failed",
+          rcaData: {
+            rcaData: {
+              root_cause: INJECT,
+              description: "some analysis " + INJECT,
+              possible_fix: "do X " + INJECT,
+            },
+          },
+        },
+      ],
+    });
+    show("formatRCAData", out);
+    expect(out).toContain("UNTRUSTED");
   });
 });

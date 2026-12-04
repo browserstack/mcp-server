@@ -203,7 +203,7 @@ async function resolveFromHashed(
       buildId: hashedBuildId,
       note:
         `This is an Automate hashed build id. ${error.message} ` +
-        "listTestIds needs a TRA build id and does not apply.",
+        "listTestIds and fetchRCA need a TRA build id and do not apply.",
     };
   }
 }

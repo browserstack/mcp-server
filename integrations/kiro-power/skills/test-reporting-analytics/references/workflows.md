@@ -49,7 +49,7 @@ Source: the BrowserStack docs page [Test Reporting & Analytics with the MCP serv
 | Add or update a code fix preference | Sets a rule that your assistant follows when it suggests code, such as a style to use or a file to avoid. |  | `update_code_fix_preference` |
 | Get the AI summary of a build | Returns a short written summary of what went wrong in a run. |  | `get_build_ai_failure_summary` |
 | Get the failure analysis for a build | Returns the automatic grouping of a run’s failures into themes and likely causes. |  | `get_build_ai_failures`, `list_ai_failure_theme_test_runs` |
-| Get the root cause of a test failure | Returns why one test failed and what to change. | `testReportingAIAgents` (`analyse_test_failures`) | `get_test_rca_data`, `get_test_rca` |
+| Get the root cause of a test failure | Returns why one test failed and what to change. | `fetchRCA` | `get_test_rca_data`, `get_test_rca` |
 | Run failure analysis on a build | Starts the automatic analysis of a run’s failures. |  | `trigger_build_ai_failure_analysis`, `trigger_bulk_test_rca` |
 | Run root cause analysis on a test | Starts the analysis of one failing test and returns a job that you can follow. |  | `retrigger_rca_analysis`, `improve_test_rca`, `trigger_test_rca` |
 

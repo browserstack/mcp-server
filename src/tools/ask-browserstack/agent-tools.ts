@@ -94,6 +94,16 @@ export function agentPointer(product: string, ask: string): string {
   return ` ${ask}: ${agentToolName(product)}.`;
 }
 
+/**
+ * How to get RCA for a TRA build, in the agent-first order fetchRCA's own description gives:
+ * the agent tool when it is registered, fetchRCA only if it errors; otherwise fetchRCA.
+ */
+export function rcaRoute(): string {
+  return hasAgentTool("tra")
+    ? `${agentToolName("tra")} (fetchRCA only if it errors)`
+    : "listTestIds, then fetchRCA";
+}
+
 function hasAgentTool(product: string): boolean {
   return askIsEnabled() && indexedAgents(product).length > 0;
 }

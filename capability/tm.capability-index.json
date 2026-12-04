@@ -10,7 +10,7 @@
         "name": "tm-generate-test-cases",
         "title": "Test case generation",
         "handle": "generate_test_cases",
-        "tagline": "from a PRD, spec, ticket, design, file or a failing test",
+        "tagline": "from a PRD, spec, ticket, design or file",
         "description": "Drafts a full set of new test cases from a requirement (a PRD, BRD, spec, ticket, acceptance criteria, Figma design or pasted text), applying coverage and priority rules, and returns them for review before anything is saved.",
         "signals": [
           "generate",

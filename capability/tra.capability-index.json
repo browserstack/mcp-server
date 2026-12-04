@@ -27,7 +27,13 @@
         "handle": "analyse_test_failures",
         "tagline": "why tests failed, with fixes",
         "description": "Finds the root cause of a build's failing tests (every failure, the always-failing or flaky ones, or the tests the user names), ten per run, and returns an existing analysis where there is one. Asking for the next batch continues where the last run stopped.",
-        "signals": ["rca", "root cause", "triage", "keeps failing", "explain why"],
+        "signals": [
+          "rca",
+          "root cause",
+          "triage",
+          "keeps failing",
+          "explain why"
+        ],
         "intents": [
           "triage the failures in this build",
           "get RCA for all the failing tests",
@@ -50,7 +56,10 @@
         "handle": "analyse_low_code_test_failures",
         "tagline": "the same, for a Low Code Automation (LCA) build",
         "description": "Finds the root cause of the failing tests of a Low Code Automation (LCA) build, ten per run: the step that failed, why it failed, and which step setting to change.",
-        "signals": ["lca", "low code"],
+        "signals": [
+          "lca",
+          "low code"
+        ],
         "intents": [
           "get RCA for the failing tests in this LCA build",
           "why did this low code test fail",
@@ -65,7 +74,13 @@
         "handle": "debug_sessions",
         "tagline": "why a session failed, from its own logs (not the test code)",
         "description": "Explains failed sessions from their own logs (command, network, console and infrastructure) without reading the test code: what was observed, what coincided, and at most one likely cause. One session, or up to ten per run.",
-        "signals": ["debug", "rca", "root cause", "analyse", "analyze"],
+        "signals": [
+          "debug",
+          "rca",
+          "root cause",
+          "analyse",
+          "analyze"
+        ],
         "intents": [
           "debug this session",
           "debug the failed sessions in this build",
@@ -91,10 +106,13 @@
           "safe to ship",
           "quality gate",
           "regressed",
-          "how many",
-          "failed",
-          "execution",
-          "executions",
+          "how many executions",
+          "how many runs",
+          "how many tests",
+          "how many defects",
+          "failed runs",
+          "failed executions",
+          "failed test runs",
           "defect",
           "defects",
           "pass rate",
@@ -103,8 +121,9 @@
           "slipping",
           "flaky",
           "regress",
-          "compare",
-          "comparison"
+          "comparison",
+          "compare builds",
+          "compare build"
         ],
         "intents": [
           "did anything regress between these two builds",

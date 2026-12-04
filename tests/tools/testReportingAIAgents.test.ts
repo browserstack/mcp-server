@@ -9,6 +9,7 @@ import {
   agentFirst,
   agentPointer,
   indexedAgents,
+  rcaRoute,
   withAgentFallback,
 } from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
@@ -497,5 +498,35 @@ describe("fetchRCA after the agent", () => {
     });
     await client.close();
     expect(textOf(res)).not.toMatch(FALLBACK);
+  });
+});
+
+describe("one RCA order everywhere", () => {
+  afterEach(() => {
+    delete process.env.ASK_BROWSERSTACK_DISABLED;
+  });
+
+  it("names the agent tool first, fetchRCA only on an error", () => {
+    expect(rcaRoute()).toBe(
+      "testReportingAIAgents (fetchRCA only if it errors)",
+    );
+  });
+
+  it("falls back to the plain fetchRCA route when the agent tool is off", () => {
+    process.env.ASK_BROWSERSTACK_DISABLED = "true";
+    expect(rcaRoute()).toBe("listTestIds, then fetchRCA");
+  });
+});
+
+describe("test-analytics stays off plain failure questions", () => {
+  // "compare" alone used to open the gate; comparing tests is not comparing builds.
+  it("does not take a comparison of two failing tests", () => {
+    expect(names("compare these two failing tests")).not.toContain(
+      "test-analytics",
+    );
+  });
+
+  it("still takes a comparison of builds", () => {
+    expect(names("compare these two builds")[0]).toBe("test-analytics");
   });
 });

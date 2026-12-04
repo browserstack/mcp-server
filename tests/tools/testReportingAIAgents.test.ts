@@ -416,7 +416,7 @@ describe("fetchRCA after the agent", () => {
 
   it("leads a legacy tool's description with the agent tool", () => {
     expect(agentFirst("tra", "RCA", "fetchRCA")).toBe(
-      "Fallback: for RCA use testReportingAIAgents first, unless it can't answer or the user names fetchRCA. ",
+      "Fallback: for RCA use testReportingAIAgents; call this only if it errors or the user names fetchRCA. ",
     );
   });
 
@@ -441,7 +441,7 @@ describe("fetchRCA after the agent", () => {
     await client.close();
     const fetchRCA = tools.find((t) => t.name === "fetchRCA")!;
     expect(fetchRCA.description).toMatch(
-      /^Fallback: for RCA use testReportingAIAgents first, .* user names fetchRCA\. Stored AI root cause /,
+      /^Fallback: for RCA use testReportingAIAgents; .* user names fetchRCA\. Stored AI root cause /,
     );
   });
 

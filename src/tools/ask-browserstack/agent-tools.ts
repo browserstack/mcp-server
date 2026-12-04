@@ -100,7 +100,8 @@ function hasAgentTool(product: string): boolean {
 
 /**
  * The lead of a legacy tool that overlaps the product's agent tool (fetchRCA): for `job`, the
- * agent goes first, and `legacy` only when the user names it or the agent cannot answer. It
+ * agent goes first, and `legacy` only when the user names it or the agent errors. Not "can't
+ * answer": clients read that as "still running" or "not detailed enough" and called both. It
  * leads because a client matching "Generate RCA" to a tool called fetchRCA never read a rule
  * at the end. "" when the agent tool is not registered, so the legacy tool keeps its plain
  * description. A caller that names the tool directly (a CI pipeline) is not affected.
@@ -111,7 +112,7 @@ export function agentFirst(
   legacy: string,
 ): string {
   if (!hasAgentTool(product)) return "";
-  return `Fallback: for ${job} use ${agentToolName(product)} first, unless it can't answer or the user names ${legacy}. `;
+  return `Fallback: for ${job} use ${agentToolName(product)}; call this only if it errors or the user names ${legacy}. `;
 }
 
 /** The legacy tool to fall back to when a product's agent fails. */

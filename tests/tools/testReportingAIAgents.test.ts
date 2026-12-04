@@ -161,7 +161,7 @@ describe("testReportingAIAgents", () => {
     const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
     expect(tool.description).toBe(
       "Run a BrowserStack AI agent for Test Reporting & Analytics, not askBrowserStackAI: " +
-        'judgments, "why" questions, multi-step tasks. Asks before saving.',
+        'RCA, judgments, "why" questions, multi-step tasks. Asks before saving.',
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
     const agent = (tool.inputSchema.properties as any).agent;
@@ -414,20 +414,20 @@ describe("fetchRCA after the agent", () => {
     content: [{ type: "text" as const, text: JSON.stringify({ status }) }],
   });
 
-  it("puts the agent tool first in a legacy tool's description", () => {
-    expect(agentFirst("tra")).toBe(
-      " Only if testReportingAIAgents can't answer or the user asks for it.",
+  it("leads a legacy tool's description with the agent tool", () => {
+    expect(agentFirst("tra", "RCA", "fetchRCA")).toBe(
+      "Fallback: for RCA use testReportingAIAgents first, unless it can't answer or the user names fetchRCA. ",
     );
   });
 
   it("leaves the legacy description alone when the agent tool is not registered", () => {
     process.env.ASK_BROWSERSTACK_DISABLED = "true";
-    expect(agentFirst("tra")).toBe("");
+    expect(agentFirst("tra", "RCA", "fetchRCA")).toBe("");
     delete process.env.ASK_BROWSERSTACK_DISABLED;
-    expect(agentFirst("a11y")).toBe("");
+    expect(agentFirst("a11y", "RCA", "fetchRCA")).toBe("");
   });
 
-  it("fetchRCA's description says so, after its own job", async () => {
+  it("leads fetchRCA's description, so a match on its name still reads it", async () => {
     const { BrowserStackMcpServer } =
       await import("../../src/server-factory.js");
     const server = new BrowserStackMcpServer({
@@ -441,7 +441,7 @@ describe("fetchRCA after the agent", () => {
     await client.close();
     const fetchRCA = tools.find((t) => t.name === "fetchRCA")!;
     expect(fetchRCA.description).toMatch(
-      /^Stored AI root cause .* Only if testReportingAIAgents can't answer or the user asks for it\.$/,
+      /^Fallback: for RCA use testReportingAIAgents first, .* user names fetchRCA\. Stored AI root cause /,
     );
   });
 

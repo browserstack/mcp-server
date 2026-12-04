@@ -135,9 +135,16 @@ const PRODUCT_TITLES: Record<string, string> = {
 export function agentToolDescription(product: string): string {
   return (
     `Run a BrowserStack AI agent for ${agentProductTitle(product)}, not ` +
-    'askBrowserStackAI: judgments, "why" questions, multi-step tasks. Asks before saving.'
+    `askBrowserStackAI: ${AGENT_JOBS[product] ?? ""}` +
+    'judgments, "why" questions, multi-step tasks. Asks before saving.'
   );
 }
+
+/**
+ * Jobs a product's agents own that a legacy tool's name also matches. "RCA" is named here
+ * because, without it, a client matched "Generate RCA" to fetchRCA by name alone.
+ */
+const AGENT_JOBS: Record<string, string> = { tra: "RCA, " };
 
 /** The product as a user names it, e.g. "Test Management". */
 export function agentProductTitle(product: string): string {

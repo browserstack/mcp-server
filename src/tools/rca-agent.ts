@@ -18,8 +18,8 @@ import { handleMCPError } from "../lib/utils.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
 import { trackMCP } from "../index.js";
 import { BuildIdArgs } from "./rca-agent-utils/types.js";
-import { NEEDS_BUILD_ID, NEEDS_TEST_IDS } from "./tool-handoff.js";
-import { agentPointer } from "./ask-browserstack/agent-tools.js";
+import { NEEDS_BUILD_ID } from "./tool-handoff.js";
+import { agentFirst, agentPointer } from "./ask-browserstack/agent-tools.js";
 import {
   FETCH_RCA_PARAMS,
   GET_BUILD_ID_PARAMS,
@@ -177,8 +177,8 @@ export default function addRCATools(
 
   tools.fetchRCA = server.tool(
     "fetchRCA",
-    "AI root cause for failed Automate/App Automate tests. Suggests fixes only; never auto-apply, require explicit user approval." +
-      NEEDS_TEST_IDS,
+    "Stored AI root cause for failed Automate/App Automate tests, up to 3 test ids from listTestIds. Fixes need user approval." +
+      agentFirst("tra"),
     FETCH_RCA_PARAMS,
     {
       title: "Fetch Root Cause Analysis",

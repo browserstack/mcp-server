@@ -15,6 +15,7 @@ import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
 import { isEnabled as askIsEnabled } from "./config.js";
 import { AgentRequest, AskResult } from "./types.js";
+import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 export interface AgentVia {
   /** The tool the call came through, e.g. `testManagementAIAgents`. */
@@ -89,6 +90,56 @@ export function indexedAgents(product: string): AgentDoc[] {
  * description still leads, so a plain "list the failed tests" stays on the tool.
  */
 export function agentPointer(product: string, ask: string): string {
-  if (!askIsEnabled() || indexedAgents(product).length === 0) return "";
+  if (!hasAgentTool(product)) return "";
   return ` ${ask}: ${agentToolName(product)}.`;
+}
+
+function hasAgentTool(product: string): boolean {
+  return askIsEnabled() && indexedAgents(product).length > 0;
+}
+
+/**
+ * For a legacy tool that overlaps the product's agent tool (fetchRCA): the agent goes first,
+ * and this tool only when the agent cannot answer or the user names it. "" when the agent
+ * tool is not registered, so the legacy tool keeps its plain description. A caller that
+ * names the tool directly (a CI pipeline) is not affected either way.
+ */
+export function agentFirst(product: string): string {
+  if (!hasAgentTool(product)) return "";
+  return ` Only if ${agentToolName(product)} can't answer or the user asks for it.`;
+}
+
+/** The legacy tool to fall back to when a product's agent fails. */
+const AGENT_FALLBACKS: Record<string, string> = {
+  tra:
+    "BrowserStack AI could not answer. For failed tests, fetchRCA returns the stored AI " +
+    "root cause for up to 3 test ids from listTestIds.",
+};
+
+/**
+ * The agent tool's result, plus the product's fallback line when the run failed. A run
+ * waiting on the user, refused by them, finished, or rate-limited (it may still hold an
+ * answer to send again) is left alone: a second next step would compete with its own.
+ */
+export function withAgentFallback(
+  product: string,
+  result: CallToolResult,
+): CallToolResult {
+  const fallback = AGENT_FALLBACKS[product];
+  if (!fallback || !agentRunFailed(result)) return result;
+  return {
+    ...result,
+    content: [...(result.content ?? []), { type: "text", text: fallback }],
+  };
+}
+
+function agentRunFailed(result: CallToolResult): boolean {
+  if (result.isError) return true;
+  const first = result.content?.[0];
+  if (first?.type !== "text") return false;
+  try {
+    return JSON.parse(first.text)?.status === "error";
+  } catch {
+    return false;
+  }
 }

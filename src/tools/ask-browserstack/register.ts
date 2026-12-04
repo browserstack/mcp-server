@@ -62,6 +62,7 @@ import {
   agentMention,
   indexedAgents,
   viaAgentTool,
+  withAgentFallback,
 } from "./agent-tools.js";
 import {
   agentHandle,
@@ -1077,13 +1078,14 @@ export function addAskBrowserStackAITool(
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, ...args }, extra) => {
+      async ({ agent, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
-        return runAsk({ ...args, product }, extra, {
+        const result = await runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
         });
+        return withAgentFallback(product, result);
       },
     );
   }

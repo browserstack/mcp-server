@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  agentFirst,
   agentPointer,
   indexedAgents,
+  withAgentFallback,
 } from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
 import {
@@ -398,5 +400,102 @@ describe("the one-line pointer on single-purpose tra tools", () => {
     expect(desc("getFailureLogs")).toMatch(
       /^Raw logs or video URL .* Why it failed: testReportingAIAgents\./,
     );
+  });
+});
+
+describe("fetchRCA after the agent", () => {
+  afterEach(() => {
+    delete process.env.ASK_BROWSERSTACK_DISABLED;
+  });
+
+  const FALLBACK = /fetchRCA returns the stored AI root cause/;
+  const textOf = (res: any) => res.content.map((c: any) => c.text).join("\n");
+  const asResult = (status: string) => ({
+    content: [{ type: "text" as const, text: JSON.stringify({ status }) }],
+  });
+
+  it("puts the agent tool first in a legacy tool's description", () => {
+    expect(agentFirst("tra")).toBe(
+      " Only if testReportingAIAgents can't answer or the user asks for it.",
+    );
+  });
+
+  it("leaves the legacy description alone when the agent tool is not registered", () => {
+    process.env.ASK_BROWSERSTACK_DISABLED = "true";
+    expect(agentFirst("tra")).toBe("");
+    delete process.env.ASK_BROWSERSTACK_DISABLED;
+    expect(agentFirst("a11y")).toBe("");
+  });
+
+  it("fetchRCA's description says so, after its own job", async () => {
+    const { BrowserStackMcpServer } =
+      await import("../../src/server-factory.js");
+    const server = new BrowserStackMcpServer({
+      "browserstack-username": "u",
+      "browserstack-access-key": "k",
+    } as any);
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "c", version: "0" });
+    await Promise.all([client.connect(c), server.getInstance().connect(s)]);
+    const { tools } = await client.listTools();
+    await client.close();
+    const fetchRCA = tools.find((t) => t.name === "fetchRCA")!;
+    expect(fetchRCA.description).toMatch(
+      /^Stored AI root cause .* Only if testReportingAIAgents can't answer or the user asks for it\.$/,
+    );
+  });
+
+  it("points an errored run at fetchRCA", () => {
+    expect(textOf(withAgentFallback("tra", asResult("error")))).toMatch(
+      FALLBACK,
+    );
+  });
+
+  it("points a failed call at fetchRCA", () => {
+    const failed = { ...asResult("ok"), isError: true };
+    expect(textOf(withAgentFallback("tra", failed))).toMatch(FALLBACK);
+  });
+
+  it.each([
+    "ok",
+    "needs_approval",
+    "blocked",
+    "running",
+    "needs_input",
+    "rate_limited",
+  ])("leaves a %s run alone, so it carries one next step", (status) => {
+    const result = asResult(status);
+    expect(withAgentFallback("tra", result)).toBe(result);
+  });
+
+  it("adds nothing for a product with no legacy tool", () => {
+    const result = asResult("error");
+    expect(withAgentFallback("tm", result)).toBe(result);
+  });
+
+  it("reaches the client when BrowserStack AI fails", async () => {
+    const { client } = await connect({ status: 500, body: null });
+    const res = await client.callTool({
+      name: TOOL,
+      arguments: {
+        agent: "analyse_test_failures",
+        query: "why did build 42 fail",
+      },
+    });
+    await client.close();
+    expect(textOf(res)).toMatch(FALLBACK);
+  });
+
+  it("is not added to an answer", async () => {
+    const { client } = await connect();
+    const res = await client.callTool({
+      name: TOOL,
+      arguments: {
+        agent: "analyse_test_failures",
+        query: "why did build 42 fail",
+      },
+    });
+    await client.close();
+    expect(textOf(res)).not.toMatch(FALLBACK);
   });
 });

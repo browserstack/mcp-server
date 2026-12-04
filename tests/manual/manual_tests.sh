@@ -53,41 +53,12 @@ function list_tools() {
     npx @modelcontextprotocol/inspector --cli node dist/index.js --method tools/list | jq '.tools[].name'
 }
 
-function testO11Y() {
-    echo "Testing O11Y..."
-    testO11YInvalidBuild
-    testO11YValidBuild
-}
-
 function log_success() {
     echo -e "\033[32mTest passed: $1\033[0m"
 }
 
 function log_failure() {
     echo -e "\033[31mTest failed: $1\033[0m"
-}
-
-function testO11YInvalidBuild() {
-    response=$(npx @modelcontextprotocol/inspector  -e BROWSERSTACK_USERNAME=$_BROWSERSTACK_USERNAME -e BROWSERSTACK_ACCESS_KEY=$_BROWSERSTACK_ACCESS_KEY --cli node dist/index.js --method tools/call --tool-name getFailuresInLastRun --tool-arg buildName='asds' --tool-arg projectName='asdas')
-    if echo "$response" | grep -q "Not Found"; then
-        log_success "Response indicates build not found"
-    else
-        log_failure "Expected 'not found' error but got different response"
-        echo "Response was: $response"
-        exit 1
-    fi
-}
-
-function testO11YValidBuild() {
-    response=$(npx @modelcontextprotocol/inspector  -e BROWSERSTACK_USERNAME=$_BROWSERSTACK_USERNAME -e BROWSERSTACK_ACCESS_KEY=$_BROWSERSTACK_ACCESS_KEY --cli node dist/index.js --method tools/call --tool-name getFailuresInLastRun --tool-arg buildName='demo-application' --tool-arg projectName='Default Project')
-
-    if echo "$response" | grep -q "failures caused by 1 unique errors"; then
-        log_success "Response indicates valid build"
-    else
-        log_failure "Expected failures caused by 1 unique errors but got different response"
-        echo "Response was: $response"
-        exit 1
-    fi
 }
 
 function testAppLive() {
@@ -201,8 +172,6 @@ list_tools
 
 echo -e "\n\t Starting manual tests...\n\n"
 
-# testO11Y
-# sleep 5
 testAppLive
 # sleep 5
 # testBrowserLive

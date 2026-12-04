@@ -4,6 +4,7 @@ import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { trackMCP } from "../lib/instrumentation.js";
 import { BrowserStackConfig } from "../lib/types.js";
 import { NEEDS_SESSION_ID } from "./tool-handoff.js";
+import { agentPointer } from "./ask-browserstack/agent-tools.js";
 
 import {
   retrieveNetworkFailures,
@@ -310,7 +311,8 @@ export default function registerGetFailureLogs(
 
   tools.getFailureLogs = server.tool(
     "getFailureLogs",
-    "Fetch logs or the video URL for an Automate/App Automate session." +
+    "Raw logs or video URL of an Automate/App Automate session." +
+      agentPointer("tra", "Why it failed") +
       NEEDS_SESSION_ID,
     {
       sessionType: z

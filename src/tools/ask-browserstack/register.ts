@@ -62,11 +62,11 @@ import {
   agentMention,
   indexedAgents,
   viaAgentTool,
+  withAgentFallback,
 } from "./agent-tools.js";
 import {
   agentHandle,
   agentParamDescription,
-  agentProductTitle,
   agentToolDescription,
   agentToolName,
 } from "../capability-registry/agents.js";
@@ -186,17 +186,19 @@ const DESCRIPTION =
 /**
  * askBrowserStackAI's description, sending agent work to the products' agent tools: a
  * client that reads "BrowserStack AI" here would otherwise start an agent through it.
+ *
+ * One sentence for every product, not one each: each tool's name already says its
+ * product, and this description is grandfathered over the ceiling at a length it may
+ * not grow past (toolDescriptionBudget.test.ts).
  */
 function askDescription(agentProducts: string[]): string {
-  return (
-    DESCRIPTION +
-    agentProducts
-      .map(
-        (product) =>
-          ` To run a ${agentProductTitle(product)} agent, use ${agentToolName(product)}.`,
-      )
-      .join("")
-  );
+  const tools = agentProducts.map(agentToolName);
+  if (tools.length === 0) return DESCRIPTION;
+  const list =
+    tools.length === 1
+      ? tools[0]
+      : `${tools.slice(0, -1).join(", ")} or ${tools[tools.length - 1]}`;
+  return `${DESCRIPTION} To run an agent, use ${list}.`;
 }
 
 const FILES_NEED_SIZES =
@@ -1066,18 +1068,24 @@ export function addAskBrowserStackAITool(
         agent: z.enum(handles).describe(agentParamDescription(agents)),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
+        // Without this a client switched agent on a follow-up and dropped the
+        // conversation, so the second agent never saw what the first one found.
+        conversation_id: RUN_TYPES.conversation_id.describe(
+          "Pass the last result's id on every follow-up.",
+        ),
         decision: RUN_TYPES.decision.describe(
           "The user's answer, never yours.",
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, ...args }, extra) => {
+      async ({ agent, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
-        return runAsk({ ...args, product }, extra, {
+        const result = await runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
         });
+        return withAgentFallback(agent, result);
       },
     );
   }

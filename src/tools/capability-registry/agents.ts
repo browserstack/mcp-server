@@ -125,14 +125,31 @@ const PRODUCT_TITLES: Record<string, string> = {
 /**
  * The product agent tool's description. Kept short: every client loads every tool's
  * description at connect time, so the agents are listed on `agent` instead.
+ *
+ * Where a product's evals measured it (`AGENT_SCOPES`), it names the KIND of work that
+ * belongs here rather than telling clients to avoid the single tools: a plain data request
+ * ("list the failed tests") should still go to a single tool, and an eval showed clients
+ * answering "is this build safe to ship?" from raw build data when only the agent can
+ * judge it. The single tools point back here themselves (`agentPointer`).
  */
 export function agentToolDescription(product: string): string {
+  const lead = `Run a BrowserStack AI agent for ${agentProductTitle(product)}, not `;
+  const scope = AGENT_SCOPES[product];
+  if (scope) return `${lead}askBrowserStackAI: ${scope}`;
   return (
-    `Run a BrowserStack AI agent for ${agentProductTitle(product)}, not ` +
-    "askBrowserStackAI or single tools. It does the whole task and asks before saving. " +
-    "Agents: see `agent`."
+    `${lead}askBrowserStackAI or single tools. It does the whole task and asks before ` +
+    "saving. Agents: see `agent`."
   );
 }
+
+/**
+ * The work a product's agents own, per product so wording tuned on one product's evals does
+ * not change another's. TRA names "RCA" because, without it, a client matched "Generate
+ * RCA" to fetchRCA by name alone.
+ */
+const AGENT_SCOPES: Record<string, string> = {
+  tra: 'RCA, judgments, "why" questions, multi-step tasks. Asks before saving.',
+};
 
 /** The product as a user names it, e.g. "Test Management". */
 export function agentProductTitle(product: string): string {

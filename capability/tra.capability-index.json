@@ -20,6 +20,143 @@
       "build summary"
     ],
     "summary": "BrowserStack Test Reporting & Analytics (TRA, aka Test Observability): ingest, investigate and report on automated test runs. A build groups the test runs of one CI/SDK execution; each run carries status, logs, errors, hooks and AI root-cause analysis. Everything is scoped to a project. Read builds and runs; filter and search them; manage dashboards, custom views and saved reports; configure quality gates, webhooks, notifications, CI triggers and integrations; and read stability, performance, flakiness and unique-error analytics. Tests are REPORTED here, not executed here - execution happens in your runner or another BrowserStack product and is pushed in via the SDK. Access-key auth reaches only the /ext/v1 external API; everything else needs a session or service credential. Each run records its result on the browser, device, OS and environment it ran on, under the app version and the build tags it was pushed with, and a failure can be linked to an issue. Saved reports can be scheduled. Destructive capabilities need explicit human approval.",
+    "agents": [
+      {
+        "name": "tfa-triage",
+        "title": "Test failure analysis",
+        "handle": "analyse_test_failures",
+        "tagline": "why tests failed, with fixes",
+        "description": "Finds the root cause of a build's failing tests (every failure, the always-failing or flaky ones, or the tests the user names), ten per run, and returns an existing analysis where there is one. Asking for the next batch continues where the last run stopped.",
+        "signals": [
+          "rca",
+          "root cause",
+          "triage",
+          "keeps failing",
+          "explain why"
+        ],
+        "intents": [
+          "triage the failures in this build",
+          "get RCA for all the failing tests",
+          "run RCA on the failing tests",
+          "generate RCA for the failing tests",
+          "triage the flaky tests in this build",
+          "find flaky tests and run RCA",
+          "generate RCA for this test",
+          "show me the RCA for this test",
+          "show me the RCAs for the failures in this build",
+          "what is the root cause of this test failure",
+          "RCA for the next batch of failing tests",
+          "explain why each always-failing test keeps failing",
+          "explain why these tests failed and how to fix them"
+        ]
+      },
+      {
+        "name": "tfa-lca-triage",
+        "title": "Low code test failure analysis",
+        "handle": "analyse_low_code_test_failures",
+        "tagline": "the same, for a Low Code Automation (LCA) build",
+        "description": "Finds the root cause of the failing tests of a Low Code Automation (LCA) build, ten per run: the step that failed, why it failed, and which step setting to change.",
+        "signals": [
+          "lca",
+          "low code"
+        ],
+        "intents": [
+          "get RCA for the failing tests in this LCA build",
+          "why did this low code test fail",
+          "debug the failures in this low code build",
+          "run the root cause analysis again for this LCA test",
+          "show me the RCA for this low code test"
+        ]
+      },
+      {
+        "name": "tfa-debug-session",
+        "title": "Session analysis",
+        "handle": "debug_sessions",
+        "tagline": "why a session failed, from its own logs (not the test code)",
+        "description": "Explains failed sessions from their own logs (command, network, console and infrastructure) without reading the test code: what was observed, what coincided, and at most one likely cause. One session, or up to ten per run.",
+        "signals": [
+          "debug session",
+          "rca session",
+          "root cause session",
+          "analyse session",
+          "analyze session",
+          "failed session",
+          "failing session"
+        ],
+        "intents": [
+          "debug this session",
+          "debug the failed sessions in this build",
+          "rca for this session",
+          "generate rca for all failing sessions in this build",
+          "analyse all failed sessions",
+          "analyze why this session failed from its logs"
+        ]
+      },
+      {
+        "name": "test-analytics",
+        "title": "Test analytics",
+        "handle": "analyse_test_data",
+        "tagline": "verdicts (safe to ship?), regressions, comparisons, trends, dashboards, reports",
+        "description": "Answers questions about test results (stability, flakiness, top errors, whether a build is safe to ship, quality gate thresholds), shows a metric as a chart, and creates or changes dashboards and reports after approval. Does no root-cause analysis.",
+        "signals": [
+          "create dashboard",
+          "add dashboard",
+          "change dashboard",
+          "update dashboard",
+          "add widget",
+          "chart",
+          "trend",
+          "stability",
+          "flakiness",
+          "safe to ship",
+          "gating",
+          "quality gate threshold",
+          "regressed",
+          "how many executions",
+          "how many runs",
+          "how many tests",
+          "how many defects",
+          "failed runs",
+          "failed executions",
+          "failed test runs",
+          "defect",
+          "defects",
+          "pass rate",
+          "failure rate",
+          "improving",
+          "slipping",
+          "flaky",
+          "regress",
+          "comparison",
+          "compare builds",
+          "compare build"
+        ],
+        "intents": [
+          "did anything regress between these two builds",
+          "compare these two builds",
+          "is this build safe to ship or should we hold it",
+          "how flaky is this project right now",
+          "how many of my executions failed in the last 7 days",
+          "how many tests failed in this project this week",
+          "count the failed executions in this project over the last 7 days",
+          "how many defects have been logged in this project",
+          "what is the pass rate of this project this month",
+          "is stability improving or slipping in this project",
+          "why did stability drop this week",
+          "what is our flakiness right now",
+          "is this build safe to ship",
+          "which tests regressed between the baseline and the target",
+          "which projects got less stable this month",
+          "is the quality gate on this project actually gating",
+          "show the flakiness trend for the last 30 days",
+          "chart stability by week for this project",
+          "create a dashboard for checkout stability",
+          "add flakiness by folder to this dashboard",
+          "add a widget to this dashboard",
+          "compare these two builds as a report"
+        ]
+      }
+    ],
     "auth": {
       "type": "oauth2"
     },

@@ -40,7 +40,7 @@ Load this skill when the user has a mobile test suite or a failed mobile build: 
 
 ### Step 2: Root cause first
 
-`fetchRCA` with up to three test ids as **numbers**: `listTestIds` returns them as strings, so convert `"4430179170"` to `4430179170` or the call is rejected. It returns the cause, a failure type, log evidence, evidence strength and a proposed fix. It reads Appium, device and network logs for you.
+`testReportingAIAgents` with `agent: "analyse_test_failures"` and the build link or test name. Use `fetchRCA` only if the agent returns an error or the user asks for it: it takes up to three test ids as **numbers**, since `listTestIds` returns them as strings, so convert `"4430179170"` to `4430179170` or the call is rejected. Either way you get the cause, a failure type, log evidence, evidence strength and a proposed fix. It reads Appium, device and network logs for you.
 
 ### Step 3: Logs, for `sessionType: app-automate` only
 

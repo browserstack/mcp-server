@@ -801,8 +801,8 @@ describe("AccessibilityReportFetcher scan run history", () => {
     );
 
     await expect(fetcher().previousScanRun("1234", "30")).resolves.toMatchObject({
-      id: 20,
-      scanDate: "2026-10-21T11:31:00Z",
+      kind: "found",
+      run: { id: 20, scanDate: "2026-10-21T11:31:00Z" },
     });
     expect(get.mock.calls[0][0].url).toBe(`${API}/website-scanner/v1/scans/1234/scan_runs`);
   });
@@ -825,7 +825,7 @@ describe("AccessibilityReportFetcher scan run history", () => {
         }),
       );
 
-    await expect(fetcher().previousScanRun("1234", "20")).resolves.toMatchObject({ id: 10 });
+    await expect(fetcher().previousScanRun("1234", "20")).resolves.toMatchObject({ kind: "found", run: { id: 10 } });
     expect(get.mock.calls.map(([o]) => o.url)).toEqual([
       `${API}/website-scanner/v1/scans/1234/scan_runs`,
       `${API}/website-scanner/v1/scans/1234/scan_runs?nextPage=p2`,
@@ -837,7 +837,34 @@ describe("AccessibilityReportFetcher scan run history", () => {
       ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z", issues: 160 }], pagination: { hasNext: false } }),
     );
 
-    await expect(fetcher().previousScanRun("1234", "10")).resolves.toBeUndefined();
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+  });
+
+  it("says a run is not the scan's when the whole list was read and does not hold it", async () => {
+    get.mockResolvedValueOnce(
+      ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z", issues: 160 }], pagination: { hasNext: false } }),
+    );
+
+    await expect(fetcher().previousScanRun("1234", "99")).resolves.toEqual({ kind: "notInList" });
+  });
+
+  it("does not call a run the first when its scan's run list could not be read", async () => {
+    get.mockResolvedValueOnce({ ok: false, status: 500, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable" });
+  });
+
+  it("does not call a run the first when the page that may hold the run before it could not be read", async () => {
+    get
+      .mockResolvedValueOnce(
+        ok({
+          scanRuns: [{ id: 20, scanDate: "2026-10-21T11:31:00Z", issues: 150 }],
+          pagination: { hasNext: true, nextPage: "p2" },
+        }),
+      )
+      .mockResolvedValueOnce({ ok: false, status: 502, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "20")).resolves.toEqual({ kind: "unreadable" });
   });
 
   it("reads a run's changes since the previous run from its summary", async () => {

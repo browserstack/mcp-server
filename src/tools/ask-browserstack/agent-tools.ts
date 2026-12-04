@@ -125,37 +125,54 @@ export function agentFirst(
   return `Fallback: for ${job} use ${agentToolName(product)}; call this only if it errors or the user names ${legacy}. `;
 }
 
-/** The legacy tool to fall back to when a product's agent fails. */
+/**
+ * The legacy tool to fall back to when an agent fails, by agent handle. Only the agents
+ * whose job the legacy tool also does: a failed dashboard or session run has no fetchRCA
+ * answer to fall back to.
+ */
+const RCA_FALLBACK =
+  "BrowserStack AI could not answer. For failed tests, fetchRCA returns the stored AI " +
+  "root cause for up to 3 test ids from listTestIds.";
 const AGENT_FALLBACKS: Record<string, string> = {
-  tra:
-    "BrowserStack AI could not answer. For failed tests, fetchRCA returns the stored AI " +
-    "root cause for up to 3 test ids from listTestIds.",
+  analyse_test_failures: RCA_FALLBACK,
+  analyse_low_code_test_failures: RCA_FALLBACK,
 };
 
 /**
- * The agent tool's result, plus the product's fallback line when the run failed. A run
+ * The agent tool's result, plus the agent's fallback line when the run failed. A run
  * waiting on the user, refused by them, finished, or rate-limited (it may still hold an
  * answer to send again) is left alone: a second next step would compete with its own.
  */
 export function withAgentFallback(
-  product: string,
+  handle: string,
   result: CallToolResult,
 ): CallToolResult {
-  const fallback = AGENT_FALLBACKS[product];
+  const fallback = AGENT_FALLBACKS[handle];
   if (!fallback || !agentRunFailed(result)) return result;
   return {
     ...result,
-    content: [...(result.content ?? []), { type: "text", text: fallback }],
+    // On its own line: clients join content blocks with no separator.
+    content: [
+      ...(result.content ?? []),
+      { type: "text", text: `\n${fallback}` },
+    ],
   };
 }
 
+/**
+ * The result's own status decides, not `isError`: a rate-limited run is marked `isError`
+ * too, and may be waiting for the same call again. `isError` counts only when there is no
+ * status to read (a call that failed before BrowserStack AI answered).
+ */
 function agentRunFailed(result: CallToolResult): boolean {
-  if (result.isError) return true;
   const first = result.content?.[0];
-  if (first?.type !== "text") return false;
-  try {
-    return JSON.parse(first.text)?.status === "error";
-  } catch {
-    return false;
+  if (first?.type === "text") {
+    try {
+      const status = JSON.parse(first.text)?.status;
+      if (typeof status === "string") return status === "error";
+    } catch {
+      // Not a status block: fall through to isError.
+    }
   }
+  return result.isError === true;
 }

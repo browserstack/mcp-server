@@ -190,7 +190,7 @@ describe("testManagementAIAgents", () => {
       (t) => t.name === "testManagementAIAgents",
     )!;
     expect(tool.description).toMatch(
-      /^Run a BrowserStack AI agent for Test Management, not askBrowserStackAI: judgments, "why" questions, multi-step tasks\. Asks before saving\.$/,
+      /^Run a BrowserStack AI agent for Test Management, not askBrowserStackAI or single tools\. It does the whole task and asks before saving\. Agents: see `agent`\.$/,
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
   });

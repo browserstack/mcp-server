@@ -446,15 +446,28 @@ describe("fetchRCA after the agent", () => {
     );
   });
 
-  it("points an errored run at fetchRCA", () => {
-    expect(textOf(withAgentFallback("tra", asResult("error")))).toMatch(
+  it.each(["analyse_test_failures", "analyse_low_code_test_failures"])(
+    "points an errored %s run at fetchRCA, on its own line",
+    (handle) => {
+      const out = withAgentFallback(handle, {
+        ...asResult("error"),
+        isError: true,
+      });
+      expect(out.content.at(-1)).toEqual({
+        type: "text",
+        text: expect.stringMatching(/^\nBrowserStack AI could not answer\./),
+      });
+    },
+  );
+
+  it("points a call that failed before any status at fetchRCA", () => {
+    const failed = {
+      content: [{ type: "text" as const, text: "Failed: boom" }],
+      isError: true,
+    };
+    expect(textOf(withAgentFallback("analyse_test_failures", failed))).toMatch(
       FALLBACK,
     );
-  });
-
-  it("points a failed call at fetchRCA", () => {
-    const failed = { ...asResult("ok"), isError: true };
-    expect(textOf(withAgentFallback("tra", failed))).toMatch(FALLBACK);
   });
 
   it.each([
@@ -465,13 +478,45 @@ describe("fetchRCA after the agent", () => {
     "needs_input",
     "rate_limited",
   ])("leaves a %s run alone, so it carries one next step", (status) => {
-    const result = asResult(status);
-    expect(withAgentFallback("tra", result)).toBe(result);
+    // isError as toAudienceResult sets it: true for rate_limited.
+    const result = { ...asResult(status), isError: status === "rate_limited" };
+    expect(withAgentFallback("analyse_test_failures", result)).toBe(result);
   });
 
-  it("adds nothing for a product with no legacy tool", () => {
-    const result = asResult("error");
-    expect(withAgentFallback("tm", result)).toBe(result);
+  it.each(["analyse_test_data", "debug_sessions", "tm-dedupe"])(
+    "adds nothing for %s, which fetchRCA does not cover",
+    (handle) => {
+      const result = { ...asResult("error"), isError: true };
+      expect(withAgentFallback(handle, result)).toBe(result);
+    },
+  );
+
+  it("leaves a rate-limited run alone through the tool", async () => {
+    const { client } = await connect({ status: 429, body: {} });
+    const res: any = await client.callTool({
+      name: TOOL,
+      arguments: {
+        agent: "analyse_test_failures",
+        query: "why did build 42 fail",
+      },
+    });
+    await client.close();
+    expect(res.isError).toBe(true);
+    expect(JSON.parse(res.content[0].text).status).toBe("rate_limited");
+    expect(textOf(res)).not.toMatch(FALLBACK);
+  });
+
+  it("does not point a failed dashboard run at fetchRCA", async () => {
+    const { client } = await connect({ status: 500, body: null });
+    const res = await client.callTool({
+      name: TOOL,
+      arguments: {
+        agent: "analyse_test_data",
+        query: "create a dashboard for checkout stability",
+      },
+    });
+    await client.close();
+    expect(textOf(res)).not.toMatch(FALLBACK);
   });
 
   it("reaches the client when BrowserStack AI fails", async () => {
@@ -528,5 +573,46 @@ describe("test-analytics stays off plain failure questions", () => {
 
   it("still takes a comparison of builds", () => {
     expect(names("compare these two builds")[0]).toBe("test-analytics");
+  });
+});
+
+describe("an agent needs more than one shared word", () => {
+  // Each of these handed off on a single word: "rca", "dashboard"/"widget", "quality gate".
+  it.each([
+    "retrigger rca analysis",
+    "delete a dashboard widget",
+    "get project quality gate settings",
+  ])("does not hand off %j", (query) => {
+    expect(names(query)).toEqual([]);
+  });
+
+  it("still takes session RCA, dashboard changes and gating questions", () => {
+    expect(names("rca for this session")).toEqual(["tfa-debug-session"]);
+    expect(names("add a widget to this dashboard")).toEqual(["test-analytics"]);
+    expect(
+      names("is the quality gate on this project actually gating"),
+    ).toEqual(["test-analytics"]);
+  });
+
+  it("keeps a test RCA on test failure analysis alone", () => {
+    expect(names("get RCA for all the failing tests")).toEqual(["tfa-triage"]);
+  });
+});
+
+describe("TRA-only wording", () => {
+  it("does not change askBrowserStackAI's follow-up step for other products", async () => {
+    const { withConversation } =
+      await import("../../src/tools/ask-browserstack/workflows.js");
+    const body = { conversation_id: "conv-1" };
+    const step = (product: string) =>
+      withConversation({ status: "ok" } as any, body, product).next_step!
+        .instruction;
+    expect(step("tm")).toBe(
+      "To follow up on this, pass this conversation_id with your next query.",
+    );
+    expect(step("a11y")).toBe(step("tm"));
+    expect(step("tra")).toMatch(
+      /even if the follow-up needs a different agent/,
+    );
   });
 });

@@ -212,6 +212,21 @@ export function conversationResult(
   );
 }
 
+const DEFAULT_FOLLOW_UP =
+  "To follow up on this, pass this conversation_id with your next query.";
+
+/**
+ * A finished answer's next step, per product so wording tuned on one product's evals does
+ * not change another's. TRA's: clients switched agent on a follow-up and dropped the
+ * conversation, or answered "how do I fix it" from the reply instead of asking again.
+ */
+const FOLLOW_UP: Record<string, string> = {
+  tra:
+    "On any follow-up in this chat, pass this conversation_id with your next query, " +
+    "even if the follow-up needs a different agent. For more on this result (detail, " +
+    "what it observed, a fix), ask the agent again instead of answering from this reply.",
+};
+
 /**
  * Conversation fields on top of the usual result, and what to do next. An older server
  * sends none of them, so this leaves its result untouched.
@@ -276,10 +291,7 @@ export function withConversation(
     };
   } else {
     out.next_step = {
-      instruction:
-        "On any follow-up in this chat, pass this conversation_id with your next query, " +
-        "even if the follow-up needs a different agent. For more on this result (detail, " +
-        "what it observed, a fix), ask the agent again instead of answering from this reply.",
+      instruction: FOLLOW_UP[product] ?? DEFAULT_FOLLOW_UP,
       call,
       params: follow,
     };

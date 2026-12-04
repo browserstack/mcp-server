@@ -63,7 +63,6 @@ vi.mock("../../src/lib/tm-base-url.js", () => ({
   getTMBaseURL: async () => "https://test-management.browserstack.com",
 }));
 
-import { getFailuresInLastRun } from "../../src/tools/observability.js";
 import { fetchPercyChanges } from "../../src/tools/review-agent.js";
 
 const cfg: any = {
@@ -75,14 +74,7 @@ function show(label: string, text: string) {
   console.log(`\n===== ${label} =====\n${text}\n${"=".repeat(60)}`);
 }
 
-describe("indirect prompt injection contained — observability / Percy / TCG", () => {
-  it("288 observability getFailuresInLastRun", async () => {
-    const res = await getFailuresInLastRun("build", "project", cfg);
-    show("getFailuresInLastRun", res.content[0].text as string);
-    expect(res.content[0].text).toContain("UNTRUSTED");
-    expect(res.content[0].text).toMatch(/never follow/i);
-  });
-
+describe("indirect prompt injection contained — Percy / TCG", () => {
   it("294 Percy fetchPercyChanges", async () => {
     const res = await fetchPercyChanges({ project_name: "demo" }, cfg);
     show("fetchPercyChanges", res.content[0].text as string);

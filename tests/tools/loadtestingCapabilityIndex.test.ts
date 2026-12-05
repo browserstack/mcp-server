@@ -151,6 +151,16 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(text).toContain("messages per second");
     });
 
+    // The backend gives a notApplicable reason only in some cases, so the text names
+    // them instead of promising a reason for every missing metric.
+    it("kpis names the cases where meta.notApplicable gives a reason", () => {
+      const text = desc(report.kpis);
+      expect(text).not.toContain("says why");
+      expect(text).toContain("meta.notApplicable gives a reason when the run used no WebSocket");
+      expect(text).toContain("not found or are past the time-range retention");
+      expect(text).toContain("sent no HTTP requests");
+    });
+
     it("meta tells the agent to relay notApplicable reasons as written", () => {
       expect(desc(report.meta)).toContain("notApplicable");
       expect(desc(report.meta)).toContain("as written");
@@ -254,6 +264,12 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(text).toContain("percent, 0-100");
       expect(text).toContain("msgPerSec");
       expect(text).toContain("groupBy");
+    });
+
+    it("says JMeter message rates count frames, Ping/Pong included", () => {
+      expect(desc(manifest.metrics)).toContain(
+        "On JMeter runs the two message rates count WebSocket frames, Ping/Pong control frames included.",
+      );
     });
 
     it("aliases names @websocket and says @all leaves it out", () => {

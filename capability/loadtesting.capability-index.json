@@ -2323,7 +2323,7 @@
           },
           "kpis": {
             "type": "object",
-            "description": "Metric name -> value for the requested metrics, in the units getLoadTestMetricsManifest lists. websocket.* keys appear only when requested by name or through @websocket (the default selection and @all leave them out), and only for a run that used WebSocket; a metric with no value is absent, never 0, and meta.notApplicable says why. Units: websocket.connection.errors.percentage is a percent, 0-100 (unlike errors.rate, a 0-1 ratio); websocket.connect.time.* and websocket.session.duration.p95 are milliseconds; websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg are messages per second; websocket.sessions.total is a count."
+            "description": "Metric name -> value for the requested metrics, in the units getLoadTestMetricsManifest lists. websocket.* keys appear only when requested by name or through @websocket (the default selection and @all leave them out), and only for a run that used WebSocket; a metric with no value is absent, never 0. meta.notApplicable gives a reason when the run used no WebSocket, when its WebSocket results were not found or are past the time-range retention, or when the run sent no HTTP requests. Units: websocket.connection.errors.percentage is a percent, 0-100 (unlike errors.rate, a 0-1 ratio); websocket.connect.time.* and websocket.session.duration.p95 are milliseconds; websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg are messages per second; websocket.sessions.total is a count."
           },
           "slaVerdicts": {
             "type": "array"
@@ -2754,7 +2754,7 @@
           },
           "metrics": {
             "type": "array",
-            "description": "Metrics this test supports, each {name, group, unit, aggregations, groupByOptions}. A test whose script uses WebSocket also lists, in group websocket: websocket.sessions.total (count), websocket.connection.errors.percentage (a percent, 0-100), websocket.connect.time.avg, websocket.connect.time.p90, websocket.connect.time.p95, websocket.connect.time.p99, websocket.connect.time.max, websocket.connect.time.min and websocket.session.duration.p95 (ms, milliseconds), and websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg (msgPerSec, messages per second). groupBy does not accept websocket.* metrics."
+            "description": "Metrics this test supports, each {name, group, unit, aggregations, groupByOptions}. A test whose script uses WebSocket also lists, in group websocket: websocket.sessions.total (count), websocket.connection.errors.percentage (a percent, 0-100), websocket.connect.time.avg, websocket.connect.time.p90, websocket.connect.time.p95, websocket.connect.time.p99, websocket.connect.time.max, websocket.connect.time.min and websocket.session.duration.p95 (ms, milliseconds), and websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg (msgPerSec, messages per second). On JMeter runs the two message rates count WebSocket frames, Ping/Pong control frames included. groupBy does not accept websocket.* metrics."
           },
           "aliases": {
             "type": "object",

@@ -1,0 +1,23 @@
+import dotenv from "dotenv";
+
+/**
+ * Load environment variables from a dotenv file only when one is named explicitly
+ * through `DOTENV_CONFIG_PATH`.
+ *
+ * The stdio server is routinely launched with its working directory set to whatever
+ * project the host happens to have open, so its configuration is taken from the process
+ * environment the host provides rather than from a file that merely sits in that
+ * directory. An operator who wants to keep settings in a file points at it explicitly
+ * with `DOTENV_CONFIG_PATH`.
+ *
+ * This runs as an import side effect (see `index.ts`) so that it completes before any
+ * module reads `process.env` at evaluation time (e.g. `config.ts`).
+ */
+export function loadEnv(env: NodeJS.ProcessEnv = process.env): void {
+  const configPath = env.DOTENV_CONFIG_PATH?.trim();
+  if (configPath) {
+    dotenv.config({ path: configPath, processEnv: env });
+  }
+}
+
+loadEnv();

@@ -20,8 +20,11 @@ export default defineConfig({
       // tests/manual run offline, so they stay in the unit project.
       {
         extends: true,
-        test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['tests/e2e/**'] },
+        test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['tests/e2e/**', 'tests/contract/**'] },
       },
+      // Contract tests (index eval): ranking, routing, coverage and the fixture guard rules, on the shipped
+      // capability indexes. A separate CI job (RUN_CONTRACT_TESTS) runs them, so an index change does not fail the unit tests.
+      { extends: true, test: { name: 'contract', include: ['tests/contract/**/*.test.ts'] } },
       { extends: true, test: { name: 'e2e', include: ['tests/e2e/**/*.e2e.test.ts'] } },
     ],
     coverage: {

@@ -22,7 +22,10 @@ const index = {
           mode: "write",
           entity: "thing",
           intent: "Save a thing.",
-          body: [{ name: "label", type: "string", required: true }],
+          body: [
+            { name: "label", type: "string", required: true },
+            { name: "tags", type: "array", items: { type: "string" } },
+          ],
         },
         {
           name: "read_thing",
@@ -31,6 +34,7 @@ const index = {
           mode: "read",
           entity: "thing",
           intent: "Read things.",
+          query: [{ name: "ruleCodes", type: "string" }],
         },
       ],
       entities: {
@@ -43,7 +47,7 @@ const index = {
   },
 };
 
-function harness() {
+function harness(localRead?: string) {
   const sent: string[] = [];
   const tools: Record<string, any> = {};
   const local = vi.fn(async (args: any) => ({
@@ -67,7 +71,9 @@ function harness() {
         return { status: 200, body: { from: "endpoint" } } as never;
       },
       localHandlerFor: (product: string, name?: string) =>
-        product === "p" && name === "save_thing" ? local : undefined,
+        product === "p" && (name === "save_thing" || name === localRead)
+          ? local
+          : undefined,
     } as never,
   );
   const invoke = async (input: Record<string, unknown>) =>
@@ -98,6 +104,27 @@ describe("a capability this server runs itself", () => {
     expect(sent).toEqual([]);
     expect(answer.ok).toBe(true);
     expect(JSON.stringify(answer)).toContain('"saved":"a"');
+  });
+
+  it("hands the handler the arguments as bind resolves and types them", async () => {
+    const { local, invoke } = harness();
+    await invoke({
+      name: "save_thing",
+      body: { label: "a", tags: "one" },
+      user_permission: "granted",
+      change_summary: "save a",
+    });
+    expect(local.mock.calls[0][0].body).toEqual({ label: "a", tags: ["one"] });
+  });
+
+  it("checks a read's arguments too: a misspelled filter is refused, not ignored", async () => {
+    const { local, invoke } = harness("read_thing");
+    const answer = await invoke({
+      name: "read_thing",
+      query: { rulecodes: "x", ruleCodez: "y" },
+    });
+    expect(local).not.toHaveBeenCalled();
+    expect(JSON.stringify(answer)).toContain("unknown query");
   });
 
   it("leaves every other capability on its endpoint", async () => {

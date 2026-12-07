@@ -1385,10 +1385,15 @@ export function addCapabilityRegistryTools(
         }
 
         const local = deps.localHandlerFor?.(product, capability.name);
+        // A capability run here gets its arguments as bind checks and types them, reads
+        // included: a misspelled filter is refused, never read as "no filter".
+        const localArgs = local
+          ? (await import("./bind.js")).boundArguments(capability, args)
+          : undefined;
         // The base URL is resolved per target rather than once: a fallback step may sit
         // on a different named host from the capability that declared it.
         const { result, attempts } = local
-          ? { result: await local(args), attempts: undefined }
+          ? { result: await local(localArgs!), attempts: undefined }
           : await invokeWithFallbacks(
               capability,
               args,

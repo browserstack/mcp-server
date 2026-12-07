@@ -1,5 +1,6 @@
 import { apiClient } from "../../lib/apiClient.js";
 import { getRegionalHost } from "../../lib/regional-host.js";
+import logger from "../../logger.js";
 import type { GroupedArguments } from "../capability-registry/bind.js";
 import type { InvokeResult } from "../capability-registry/resolve.js";
 import {
@@ -37,11 +38,45 @@ export type LocalHandler = (
 
 const A11Y_TIMEOUT_MS = 15_000;
 /**
- * The company a host belongs to, approximately its registrable domain: the last two labels, or
- * three under a two-letter country code's second level (shop.acme.co.uk → acme.co.uk).
+ * Hosting domains whose subdomains belong to different owners: under one of these, the owner
+ * is the label before it (acme.github.io).
  */
-function company(host: string): string {
-  const labels = host.toLowerCase().replace(/\.$/, "").split(".");
+const SHARED_SUFFIXES = [
+  "github.io",
+  "gitlab.io",
+  "vercel.app",
+  "netlify.app",
+  "pages.dev",
+  "workers.dev",
+  "web.app",
+  "firebaseapp.com",
+  "appspot.com",
+  "herokuapp.com",
+  "onrender.com",
+  "fly.dev",
+  "azurewebsites.net",
+  "azurestaticapps.net",
+  "cloudfront.net",
+  "amplifyapp.com",
+  "myshopify.com",
+  "wixsite.com",
+  "wordpress.com",
+  "blogspot.com",
+  "webflow.io",
+  "squarespace.com",
+];
+
+/**
+ * The company a host belongs to, approximately its registrable domain: the last two labels, or
+ * three under a two-letter country code's second level (shop.acme.co.uk → acme.co.uk) or a
+ * shared hosting domain (acme.github.io). An IP address is only itself.
+ */
+export function company(host: string): string {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  if (/^[\d.]+$/.test(name) || name.includes(":")) return name;
+  const labels = name.split(".");
+  const shared = SHARED_SUFFIXES.find((suffix) => name.endsWith(`.${suffix}`));
+  if (shared) return labels.slice(-(shared.split(".").length + 1)).join(".");
   const tld = labels[labels.length - 1] ?? "";
   const second = labels[labels.length - 2] ?? "";
   const short = ["co", "com", "org", "net", "gov", "ac", "edu"];
@@ -70,6 +105,9 @@ function refused(status: number, error: string, data: unknown = null) {
   return answer(status, { success: false, data, error: [error] });
 }
 
+/** Status 0: no answer (a timeout or a network error), so whether a write landed is unknown. */
+const NO_ANSWER = 0;
+
 async function a11y(
   method: "get" | "post",
   path: string,
@@ -78,22 +116,48 @@ async function a11y(
 ): Promise<{ status: number; body: any }> {
   const url = `${getRegionalHost("accessibilityApi")}/api/fp-memory/v2${path}`;
   const headers = { Authorization: accessibilityAuthHeader(auth) };
-  const resp =
-    method === "get"
-      ? await apiClient.get({
-          url,
-          headers,
-          timeout: A11Y_TIMEOUT_MS,
-          raise_error: false,
-        })
-      : await apiClient.post({
-          url,
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: body ?? {},
-          timeout: A11Y_TIMEOUT_MS,
-          raise_error: false,
-        });
-  return { status: resp.status, body: resp.data };
+  try {
+    const resp =
+      method === "get"
+        ? await apiClient.get({
+            url,
+            headers,
+            timeout: A11Y_TIMEOUT_MS,
+            raise_error: false,
+          })
+        : await apiClient.post({
+            url,
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: body ?? {},
+            timeout: A11Y_TIMEOUT_MS,
+            raise_error: false,
+          });
+    return { status: resp.status, body: resp.data };
+  } catch {
+    logger.warn(
+      `False-positive memory: no answer from the accessibility API (${method} ${path.split("?")[0]})`,
+    );
+    return {
+      status: NO_ANSWER,
+      body: {
+        success: false,
+        data: null,
+        error: [
+          "The accessibility API did not answer (timeout or network error).",
+        ],
+      },
+    };
+  }
+}
+
+/** An answer for an accessibility API read that failed: its own status and body, or a retry. */
+function passThrough(resp: { status: number; body: any }): InvokeResult {
+  return resp.status === NO_ANSWER || resp.status >= 500
+    ? refused(
+        503,
+        "The user's saved decisions could not be read (the accessibility API did not answer), so nothing was changed. Retry.",
+      )
+    : answer(resp.status, resp.body);
 }
 
 function text(value: unknown): string {
@@ -114,17 +178,20 @@ function checkedLearning(
   return { title, text: body };
 }
 
+type Usage = LearningUsage[] & { partial?: boolean };
+
 /**
  * How the user's entries use each of their learnings, for the memory agent to compare with;
- * undefined when it cannot be read. `partial` marks a read the API cut short: what is listed
- * is right, but more may exist.
+ * `failed` with the API's answer when it cannot be read. Only groups with a learning are read,
+ * so entries saved without one never crowd them out. `partial` marks a read the API cut short:
+ * what is listed is right, but more may exist.
  */
 async function learningUsage(
   auth: Auth,
-): Promise<(LearningUsage[] & { partial?: boolean }) | undefined> {
-  const resp = await a11y("get", "/memory?limit=100", auth);
+): Promise<{ usage?: Usage; failed?: { status: number; body: any } }> {
+  const resp = await a11y("get", "/memory?limit=100&learned=true", auth);
   if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
-    return undefined;
+    return { failed: resp };
   const data = resp.body.data;
   const groups: FpGroup[] = data.groups;
   const byId = new Map<string, LearningUsage>();
@@ -145,10 +212,10 @@ async function learningUsage(
     usage.entries += Number(group.entryCount) || 0;
     byId.set(group.learningId, usage);
   }
-  const usage: LearningUsage[] & { partial?: boolean } = [...byId.values()];
+  const usage: Usage = [...byId.values()];
   if (data.truncated === true || Object.keys(data.moreByRule ?? {}).length)
     usage.partial = true;
-  return usage;
+  return { usage };
 }
 
 /** The entry as the memory agent sees it: what the learning is being saved for. */
@@ -233,6 +300,8 @@ export const submit: LocalHandler = async (args, auth) => {
   let placed: Record<string, unknown> | undefined;
   // The caller's own siteScope and sites, before the memory agent's extensions.
   let callerSites: { siteScope: unknown; sites: unknown } | undefined;
+  // The warning naming the sites the memory agent added, if it did.
+  let extended: string | undefined;
   // Set below from what was decided, never passed through as the agent sent them.
   for (const key of [
     "learningTitle",
@@ -264,12 +333,8 @@ export const submit: LocalHandler = async (args, auth) => {
       warnings.push(
         "The learning has no 'Not FP:' clause naming similar elements that ARE real issues (write 'Not FP: none' if there are none); fix it with revise_fp_learnings if the user named any.",
       );
-    const usage = await learningUsage(auth);
-    if (!usage)
-      return refused(
-        503,
-        "The user's saved decisions could not be read, so nothing was saved. Retry the save.",
-      );
+    const { usage, failed } = await learningUsage(auth);
+    if (!usage) return passThrough(failed!);
     let placement = await placeLearning(auth, {
       learning,
       notes,
@@ -320,14 +385,20 @@ export const submit: LocalHandler = async (args, auth) => {
       );
       const own = Array.isArray(body.sites) ? body.sites.map(String) : [];
       callerSites = { siteScope: body.siteScope, sites: body.sites };
-      // The accessibility API takes at most SITES_MAX other hosts: the caller's first, then
-      // the extensions that still fit.
+      // Only the same company's sites: a decision about one company never hides issues on
+      // another's reports. The accessibility API takes at most SITES_MAX other hosts: the
+      // caller's first, then the extensions that still fit.
+      const home = company(siteOf(text(body.pageUrl)));
       const more = placement.extendSites
-        .filter((h) => covered.has(h) && !own.includes(h))
+        .filter(
+          (h) => covered.has(h) && !own.includes(h) && company(h) === home,
+        )
         .slice(0, Math.max(0, SITES_MAX - own.length));
       if (more.length && text(body.siteScope) !== "all_my_sites") {
         body.siteScope = "listed_sites";
         body.sites = [...own, ...more];
+        extended = `Also saved for ${more.join(", ")}: the memory agent read in learningNotes that the user said this holds there too. Tell the user; if they did not say so, revoke this entry and save it again with learningNotes saying it holds on this site only.`;
+        warnings.push(extended);
       }
     } else if (placement.kind === "none") {
       warnings.push(FULL);
@@ -355,17 +426,19 @@ export const submit: LocalHandler = async (args, auth) => {
   }
 
   const post = async () => {
-    try {
-      return await a11y("post", "/feedback", auth, {
-        ...body,
-        ...(learningId ? { learningId } : {}),
-        ...(learningTitle ? { learningTitle } : {}),
-      });
-    } catch {
-      // The save may or may not have landed: keep any learning (a retry links it again, and
-      // a repeated decision is answered as already saved).
-      return undefined;
-    }
+    const resp = await a11y("post", "/feedback", auth, {
+      ...body,
+      ...(learningId ? { learningId } : {}),
+      ...(learningTitle ? { learningTitle } : {}),
+    });
+    // No answer: the save may or may not have landed, so keep any learning (a retry links it
+    // again, and a repeated decision is answered as already saved).
+    if (resp.status !== NO_ANSWER) return resp;
+    if (learningId)
+      logger.warn(
+        `False-positive memory: save unknown, learning ${learningId} kept for the retry`,
+      );
+    return undefined;
   };
   let saved = await post();
   // The accessibility API re-checks every link (verdict, rule, site group) and may refuse the
@@ -388,8 +461,15 @@ export const submit: LocalHandler = async (args, auth) => {
     if (retry) {
       // The refused learning is no longer linked: its merge warning, and the sites it was
       // extended to, no longer apply.
-      const at = warnings.indexOf(MERGED_WITHOUT_NOT_FP);
-      if (at >= 0) warnings.splice(at, 1);
+      for (const gone of [MERGED_WITHOUT_NOT_FP, extended]) {
+        const at = gone ? warnings.indexOf(gone) : -1;
+        if (at >= 0) warnings.splice(at, 1);
+      }
+      // The merge stays in Atlas (it only adds to that learning): say so, as nothing else will.
+      if (placed?.action === "merge")
+        warnings.push(
+          `The memory agent updated the user's learning '${String(placed.title)}' (${String(placed.id)}) before this decision was saved under another one; it now reads: ${String(placed.text)}. Tell the user; they can change it with revise_fp_learnings.`,
+        );
       if (callerSites) {
         body.siteScope = callerSites.siteScope;
         body.sites = callerSites.sites;
@@ -534,6 +614,17 @@ export const confirm: LocalHandler = async (args, auth) => {
       ...(learningId && learningTitle ? { learningTitle } : {}),
     },
   );
+  if (resp.status === NO_ANSWER) {
+    // It may have been confirmed: keep the learning, and have the retry link it, never a twin.
+    if (created)
+      logger.warn(
+        `False-positive memory: confirm of ${id} unknown, learning ${created.id} kept`,
+      );
+    return refused(
+      503,
+      `The accessibility API did not answer, so whether ${id} was confirmed is unknown. Confirm again${created ? ` with learningId ${created.id} (the learning was saved), not learning` : ""}.`,
+    );
+  }
   if ((resp.status < 200 || resp.status >= 300) && created)
     await deleteLearning(auth, created.id);
   return answer(resp.status, resp.body);
@@ -553,7 +644,7 @@ export const read: LocalHandler = async (args, auth) => {
   if (query.limit !== undefined) params.set("limit", String(query.limit));
   const resp = await a11y("get", `/memory?${params}`, auth);
   if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
-    return answer(resp.status, resp.body);
+    return passThrough(resp);
   const groups = resp.body.data.groups as FpGroup[];
   const learnings = groups.some((g) => g.learningId)
     ? await listLearnings(auth)
@@ -573,11 +664,16 @@ export const revoke: LocalHandler = async (args, auth) => {
     auth,
     { reason: args.body?.reason },
   );
+  if (resp.status === NO_ANSWER)
+    return refused(
+      503,
+      `The accessibility API did not answer, so whether ${id} was revoked is unknown. Revoke it again: an entry already revoked says so.`,
+    );
   const data = resp.body?.data;
   if (resp.status !== 200 || !data?.learningOrphaned || !data.learningId)
     return answer(resp.status, resp.body);
   // Another save may have linked it since the revoke: delete it only if still unused.
-  const usage = await learningUsage(auth);
+  const { usage } = await learningUsage(auth);
   if (
     !usage ||
     usage.partial ||
@@ -602,7 +698,7 @@ export const list: LocalHandler = async (_args, auth) => {
       503,
       "The user's learnings could not be read from their BrowserStack AI memory; memory may be off for them.",
     );
-  const read = await learningUsage(auth);
+  const { usage: read } = await learningUsage(auth);
   const usage = new Map((read ?? []).map((u) => [u.learningId, u]));
   const items = learnings.map((learning) => {
     if (!read) return { ...learning };
@@ -673,14 +769,15 @@ export const revise: LocalHandler = async (args, auth) => {
     learning = checked;
   }
   const learningId = text(body.learningId) || undefined;
-  const usage = await learningUsage(auth);
+  const { usage, failed } = await learningUsage(auth);
+  if (!usage) return passThrough(failed!);
   // Read before the memory agent runs: a learning it forgets is gone from Atlas afterwards,
   // and its entries still need detaching.
   const listed = await listLearnings(auth);
-  if (!usage || !listed)
+  if (!listed)
     return refused(
       503,
-      "The user's saved decisions could not be read, so nothing was changed. Retry.",
+      "The user's learnings could not be read from their BrowserStack AI memory, so nothing was changed. Retry.",
     );
   const mine = new Set(listed.map((l) => l.id));
   const revision = await reviseLearnings(auth, {
@@ -781,6 +878,10 @@ export const revise: LocalHandler = async (args, auth) => {
         });
     } else changes.push({ ...change });
   }
+  if (unfinished.length)
+    logger.warn(
+      `False-positive memory: revise half-applied: ${unfinished.join("; ")}`,
+    );
   return answer(200, {
     success: unfinished.length === 0,
     data: {

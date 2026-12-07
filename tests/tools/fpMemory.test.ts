@@ -145,6 +145,20 @@ describe("snippetHash", () => {
     expect(snippetHash(shown.replace(/\s+/g, " "))).toBe(whole);
   });
 
+  it("keeps an ellipsis that is part of the HTML, dropping only the answer's own", () => {
+    const natural = "<p>" + "x".repeat(396) + "…tail</p>";
+    const shown = natural.slice(0, 400);
+    expect(
+      snippetHash(
+        `${shown}… (${natural.length - 400} more characters in the CSV)`,
+      ),
+    ).toBe(snippetHash(natural));
+    expect(snippetHash("<p>Read more…</p>")).not.toBe(
+      snippetHash("<p>Read more</p>"),
+    );
+    expect(snippetHash("<p>Read more…")).not.toBe(snippetHash("<p>Read more"));
+  });
+
   it("tells apart elements that differ only after their first 200 characters", () => {
     const classes =
       "inline-flex items-center rounded-md px-4 py-2 text-sm font-medium ".repeat(

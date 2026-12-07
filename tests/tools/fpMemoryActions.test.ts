@@ -29,6 +29,7 @@ vi.mock("../../src/logger.js", () => ({
 }));
 
 import {
+  company,
   confirm,
   list,
   read,
@@ -186,6 +187,43 @@ describe("submit", () => {
     });
     // A merged or reused learning backs other entries: never deleted on a refused save.
     expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
+  it("extends the entry only onto the same company's sites, and names the ones it added", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            {
+              learningId: "mem_a",
+              ruleCode: "role-required",
+              verdict: "false_positive",
+              sites: ["blog.shop.example", "www.globex.example"],
+              entryCount: 2,
+            },
+          ],
+        },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", ...LEARNING },
+      extendSites: ["www.globex.example", "blog.shop.example"],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({
+      siteScope: "listed_sites",
+      sites: ["blog.shop.example"],
+    });
+    const warnings = (result.http_response.body as any).data.warnings.join(" ");
+    expect(warnings).toContain("Also saved for blog.shop.example");
+    expect(warnings).not.toContain("globex");
   });
 
   it("drops the sites a refused placement added before the fallback save", async () => {
@@ -451,6 +489,25 @@ describe("submit", () => {
     );
   });
 
+  it("reads only the groups with a learning for their usage", async () => {
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    api.post.mockResolvedValue(saved());
+    await submit({ body: BODY }, AUTH);
+    expect(api.get.mock.calls[0][0].url).toContain("learned=true");
+  });
+
+  it("passes the accessibility API's refusal through, rather than asking for a retry", async () => {
+    api.get.mockResolvedValue(
+      reply(403, { success: false, error: ["not enabled for this account"] }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(403);
+    expect(JSON.stringify(result.http_response.body)).toContain("not enabled");
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
+  });
+
   it("saves nothing when the user's saved decisions cannot be read", async () => {
     api.get.mockResolvedValue(reply(503, { success: false }));
 
@@ -573,6 +630,10 @@ describe("submit", () => {
     const data = (result.http_response.body as any).data;
     expect(data.learning).toBeUndefined();
     expect(data.warnings.join(" ")).not.toContain("merged learning");
+    // The merge stays in Atlas: the user hears that the learning changed.
+    expect(data.warnings.join(" ")).toContain(
+      "updated the user's learning 'other' (mem_a)",
+    );
   });
 
   it("keeps the learning and says the outcome is unknown when the save does not answer", async () => {
@@ -774,6 +835,26 @@ describe("confirm", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it("keeps the learning and names it for the retry when the confirm does not answer", async () => {
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_p", ...LEARNING },
+    });
+    api.post.mockRejectedValue(new Error("timeout of 15000ms exceeded"));
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(503);
+    expect(JSON.stringify(result.http_response.body)).toContain(
+      "learningId mem_p",
+    );
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
   it("deletes that learning when the confirm is refused", async () => {
     atlas.createLearning.mockResolvedValue({
       ok: true,
@@ -857,15 +938,22 @@ describe("read with include=team", () => {
         data: {
           groups: [
             { learningId: "mem_h", ruleCode: "r", sites: [], savedByYou: true },
-            { learningId: "mem_h", ruleCode: "r", sites: [], savedByYou: false },
+            {
+              learningId: "mem_h",
+              ruleCode: "r",
+              sites: [],
+              savedByYou: false,
+            },
           ],
         },
       }),
     );
     atlas.listLearnings.mockResolvedValue([{ id: "mem_h", ...LEARNING }]);
 
-    const groups = ((await read({ query: { include: "team" } }, AUTH))
-      .http_response.body as any).data.groups;
+    const groups = (
+      (await read({ query: { include: "team" } }, AUTH)).http_response
+        .body as any
+    ).data.groups;
 
     expect(groups[0].title).toBe(LEARNING.title);
     expect(groups[1].title).toBeUndefined();
@@ -998,7 +1086,10 @@ describe("the learnings", () => {
   it("rewrites only the user's own learning until the memory agent is deployed", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
-    atlas.reviseLearnings.mockResolvedValue({ kind: "unavailable", status: 404 });
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "unavailable",
+      status: 404,
+    });
 
     const result = await revise(
       {
@@ -1106,5 +1197,17 @@ describe("the learnings", () => {
     const data = (result.http_response.body as any).data;
     expect(data.ignored).toContain("evil.example");
     expect(data.ignored).toContain("mem_someone_else");
+  });
+});
+
+describe("company", () => {
+  it("is the registrable domain, a shared host's own tenant, and an IP alone", () => {
+    expect(company("shop.acme.com")).toBe("acme.com");
+    expect(company("shop.acme.co.uk")).toBe("acme.co.uk");
+    expect(company("acme.github.io")).not.toBe(company("globex.github.io"));
+    expect(company("docs.acme.github.io")).toBe("acme.github.io");
+    expect(company("store.myshopify.com")).toBe("store.myshopify.com");
+    expect(company("192.168.0.1")).toBe("192.168.0.1");
+    expect(company("10.0.0.1")).not.toBe(company("192.168.0.1"));
   });
 });

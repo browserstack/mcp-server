@@ -123,10 +123,13 @@ export function accessibilityAuthHeader(auth: Auth): string {
 /** The issue's snippet, normalized and hashed as the accessibility API does at save. */
 export function snippetHash(snippet: string | undefined): string | undefined {
   // Cut before spaces collapse, as the answer cuts, so a copy with its spacing changed matches.
-  let shown = (snippet ?? "")
-    .replace(ANSWER_ELLIPSIS, "")
-    .replace(/…$/, "")
-    .slice(0, SNIPPET_HASHED);
+  // The answer's own cut is dropped: its note, or a bare ellipsis after the whole shown part
+  // (an ellipsis inside the HTML itself stays).
+  const raw = snippet ?? "";
+  const noted = raw.replace(ANSWER_ELLIPSIS, "");
+  const bare =
+    noted === raw && raw.endsWith("…") && raw.length > SNIPPET_HASHED;
+  let shown = (bare ? raw.slice(0, -1) : noted).slice(0, SNIPPET_HASHED);
   // Never half an emoji: the API cuts whole characters.
   if (/[\uD800-\uDBFF]$/.test(shown)) shown = shown.slice(0, -1);
   const text = shown
@@ -540,7 +543,7 @@ function laterSection(
     text: [
       ...(listed.length
         ? [
-            `Issues on later pages that saved false positives may cover${rest.length ? ` (the first ${listed.length} of ${rows.length})` : ""}. They are in the report's totals and in the CSV; remove the ones their learnings cover, as for this page's: ${wrapUntrusted("accessibility scan results on later pages", JSON.stringify(listed))}`,
+            `Issues on later pages that saved false positives may cover${rest.length ? ` (the first ${listed.length} of ${rows.length})` : ""}. They are in the report's totals and in the CSV; remove the ones their learnings cover, as for this page's. Their HTML is cut short here: to save a decision about one of them, read it on its page (its cursor) first and send that HTML_snippet: ${wrapUntrusted("accessibility scan results on later pages", JSON.stringify(listed))}`,
           ]
         : []),
       ...(rest.length

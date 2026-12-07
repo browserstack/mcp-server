@@ -270,6 +270,9 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(m.getReportLink).toHaveBeenCalledWith({ kind: "scan", ...RUN }, expect.objectContaining({ exportTaskId: "t:42" }));
     expect(result.isError).toBeFalsy();
     expect(text(result)).toMatch(/still being generated/);
+    // No issues were read, so the note does not say issues follow.
+    expect(text(result)).toMatch(/Below is what reading this run on its own returns\./);
+    expect(text(result)).not.toMatch(/own issues/);
   });
 
   it("files a run its scan neither lists nor answers for as the caller's, not as a first run", async () => {
@@ -310,16 +313,57 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
   });
 
   it("says the run list could not be read, rather than calling the run the first", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 503 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 503\).*Try again/);
+    expect(text(result)).not.toMatch(/first run/);
+    // Left to the failed page's status, so not tagged as the caller's.
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+    expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
+  it("points a run list the API refused at the scanId, not at a retry", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 404 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/run list of scan 7310042 answered HTTP 404: the scan was not found, or is not visible to this account.*Check the scanId/);
+    expect(text(result)).not.toMatch(/Try again/);
+    // The 404 itself files it as the caller's; no mark is needed.
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("points a run list refused for its credentials at the credentials, not the scanId", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 401 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/answered HTTP 401: the BrowserStack username and access key were not accepted/);
+    expect(text(result)).not.toMatch(/scanId|Try again/);
+  });
+
+  it("does not blame the scanId for another 4xx", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 400 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 400\)/);
+    expect(text(result)).not.toMatch(/Check the scanId/);
+  });
+
+  it("asks for the earlier run's id when the run list is cut at the page limit", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "unreadable" });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042/);
-    expect(text(result)).not.toMatch(/first run/);
-    // Left to the failed page's status, so not tagged as the caller's.
-    expect(m.markCallerFault).not.toHaveBeenCalled();
-    expect(m.getReportLink).not.toHaveBeenCalled();
+    expect(text(result)).toMatch(/Scan 7310042 has more runs than are read here.*Pass the earlier run's scanRunId as compareWith/);
+    expect(text(result)).not.toMatch(/Try again/);
   });
 
   it("says when a page did not load in the later run, and does not count its issues as resolved", async () => {

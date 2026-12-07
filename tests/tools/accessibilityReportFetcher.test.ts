@@ -851,7 +851,33 @@ describe("AccessibilityReportFetcher scan run history", () => {
   it("does not call a run the first when its scan's run list could not be read", async () => {
     get.mockResolvedValueOnce({ ok: false, status: 500, data: null });
 
-    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable" });
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 500 });
+  });
+
+  it("reads a 2xx run list page with no data as unreadable, with its status, rather than throwing", async () => {
+    get.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, data: null } });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 200 });
+  });
+
+  it("names the status of a run list the API refused, so a wrong scanId is not retried", async () => {
+    get.mockResolvedValueOnce({ ok: false, status: 404, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 404 });
+  });
+
+  it("gives no status for a run list cut at the page limit with every page read", async () => {
+    for (let page = 1; page <= 10; page++) {
+      get.mockResolvedValueOnce(
+        ok({
+          scanRuns: [{ id: page, scanDate: `2026-10-${String(29 - page).padStart(2, "0")}T00:00:00Z` }],
+          pagination: { hasNext: true, nextPage: `p${page + 1}` },
+        }),
+      );
+    }
+
+    await expect(fetcher().previousScanRun("1234", "99999")).resolves.toEqual({ kind: "unreadable" });
+    expect(get).toHaveBeenCalledTimes(10);
   });
 
   it("does not call a run the first when the page that may hold the run before it could not be read", async () => {
@@ -864,7 +890,7 @@ describe("AccessibilityReportFetcher scan run history", () => {
       )
       .mockResolvedValueOnce({ ok: false, status: 502, data: null });
 
-    await expect(fetcher().previousScanRun("1234", "20")).resolves.toEqual({ kind: "unreadable" });
+    await expect(fetcher().previousScanRun("1234", "20")).resolves.toEqual({ kind: "unreadable", status: 502 });
   });
 
   it("reads a run's changes since the previous run from its summary", async () => {

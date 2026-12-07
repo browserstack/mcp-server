@@ -288,7 +288,11 @@ export type PreviousScanRun =
   | { kind: "found"; run: ScanRun }
   | { kind: "first" }
   | { kind: "notInList" }
-  | { kind: "unreadable" };
+  /**
+   * The list was not read to its end. `status` is the HTTP status of the page that could
+   * not be read; absent, the list ran past the page limit with every page read.
+   */
+  | { kind: "unreadable"; status?: number };
 
 /** What the dashboard counts between a run and the run before it. */
 export interface RunChanges {
@@ -1172,22 +1176,28 @@ export class AccessibilityReportFetcher {
   /**
    * A scan's runs, newest first, and whether the whole list was read: a list cut short at
    * the page limit, or by a page that could not be read, may not hold a run that is the scan's.
+   * `failedStatus` is the status of the page that could not be read, if one could not.
    */
   async scanRuns(
     scanId: string,
-  ): Promise<{ runs: ScanRun[]; complete: boolean }> {
+  ): Promise<{ runs: ScanRun[]; complete: boolean; failedStatus?: number }> {
     // The runs come a page at a time.
     const runs: ScanRun[] = [];
     const base = `${apiBase()}/website-scanner/v1/scans/${encodeURIComponent(scanId)}/scan_runs`;
     let nextPage: string | undefined;
     let complete = false;
+    let failedStatus: number | undefined;
     for (let page = 0; page < MAX_SCAN_RUN_PAGES; page++) {
-      const data = await this.getData(
+      const { status, data } = await this.getAnswer(
         nextPage ? `${base}?nextPage=${encodeURIComponent(nextPage)}` : base,
       );
-      runs.push(...(data?.scanRuns ?? []));
-      if (!data?.pagination?.hasNext || !data.pagination.nextPage) {
-        complete = data !== undefined;
+      if (data == null) {
+        failedStatus = status;
+        break;
+      }
+      runs.push(...(data.scanRuns ?? []));
+      if (!data.pagination?.hasNext || !data.pagination.nextPage) {
+        complete = true;
         break;
       }
       nextPage = data.pagination.nextPage;
@@ -1195,6 +1205,7 @@ export class AccessibilityReportFetcher {
     return {
       runs: runs.sort((a, b) => b.scanDate.localeCompare(a.scanDate)),
       complete,
+      failedStatus,
     };
   }
 
@@ -1208,11 +1219,11 @@ export class AccessibilityReportFetcher {
     scanId: string,
     scanRunId: string,
   ): Promise<PreviousScanRun> {
-    const { runs, complete } = await this.scanRuns(scanId);
+    const { runs, complete, failedStatus } = await this.scanRuns(scanId);
     const at = runs.findIndex((run) => String(run.id) === scanRunId);
     if (at >= 0 && at + 1 < runs.length)
       return { kind: "found", run: runs[at + 1] };
-    if (!complete) return { kind: "unreadable" };
+    if (!complete) return { kind: "unreadable", status: failedStatus };
     return at < 0 ? { kind: "notInList" } : { kind: "first" };
   }
 
@@ -1607,11 +1618,18 @@ export class AccessibilityReportFetcher {
 
   /** The `data` of a successful API response, or undefined. */
   private async getData(url: string): Promise<any> {
+    return (await this.getAnswer(url)).data;
+  }
+
+  /** An API response's status, and its `data` when it succeeded. */
+  private async getAnswer(
+    url: string,
+  ): Promise<{ status: number; data?: any }> {
     const resp = await apiClient.get({
       url,
       headers: this.authHeaders(),
       raise_error: false,
     });
-    return resp.ok ? resp.data?.data : undefined;
+    return { status: resp.status, data: resp.ok ? resp.data?.data : undefined };
   }
 }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "8d1fa7ce_2026-12-02T06:46:55Z",
+  "build_id": "ed728f11_2026-12-07T06:36:42Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -10109,7 +10109,7 @@
         "shape": "discovered",
         "responses": {
           "200": {
-            "$response": "CustomFieldAdminDatasetResponse"
+            "$response": "CustomFieldAdminDatasetResponse__GetCustomFieldDataset"
           },
           "400": {
             "$response": "BadRequest"
@@ -10159,7 +10159,8 @@
           "linked_project_count",
           "linked_projects",
           "linked_to_all_projects",
-          "options"
+          "options",
+          "jira_job_pending"
         ]
       },
       {
@@ -10240,7 +10241,8 @@
           "datasets",
           "levels",
           "jira_binding",
-          "type"
+          "type",
+          "jira_job_pending"
         ]
       },
       {
@@ -25256,7 +25258,7 @@
             "name": "scope",
             "type": "object",
             "required": true,
-            "description": "What the report covers. Required - a create without it is refused with a 400. `by` picks the kind: creation_time (a time window), test_runs, test_plans, sessions, test_cases (each takes `ids`) or project (takes no other key). Which `by` is valid depends on report_type: creation_time is not valid for Requirement Traceability Report; Requirement Traceability Report takes only test_runs, test_cases or project; test_plans is only for Test Plan Summary; sessions is only for Exploratory Session Summary. Keys outside the chosen `by` are refused by name.",
+            "description": "What the report covers. Required - a create without it is refused with a 400. `by` picks the kind and each kind accepts only its own keys; any other key is refused by name. test_runs, test_plans and sessions take `ids`; test_cases takes exactly one of ids, folders or all; requirements takes a tracker plus ids or jql; creation_time takes a window; project takes nothing else.",
             "fields": [
               {
                 "name": "by",
@@ -25268,9 +25270,10 @@
                   "test_plans",
                   "sessions",
                   "test_cases",
-                  "project"
+                  "project",
+                  "requirements"
                 ],
-                "description": "The kind of scope."
+                "description": "The kind of scope, limited by report_type. creation_time: every type except Requirement Traceability Report. test_runs: Test Run Summary, Test Run Detailed Report, Requirement Traceability Report. test_plans: Test Plan Summary. sessions: Exploratory Session Summary. test_cases: Requirement Traceability Report, Test Case Activity. project, requirements: Requirement Traceability Report."
               },
               {
                 "name": "period",
@@ -25296,14 +25299,179 @@
               {
                 "name": "ids",
                 "type": "array",
-                "description": "Non-empty list of identifiers, for the entity values of by: TR-NNN for test_runs, TP-NNN or STP-NNN for test_plans, session ids for sessions, test-case identifiers for test_cases. Every identifier is resolved before anything is saved; an unknown one is refused with its index."
+                "description": "Non-empty list of identifiers: TR-NNN for test_runs, TP-NNN or STP-NNN for test_plans, session ids for sessions, test-case identifiers for test_cases (instead of folders or all), issue keys for requirements (with tracker). Every identifier is resolved before anything is saved; an unknown one is refused with its index."
+              },
+              {
+                "name": "folders",
+                "type": "array",
+                "description": "For by test_cases, instead of ids or all: up to 300 entries, one per folder. Each entry is {id: integer folder id} plus exactly one of all: true or ids: [test-case identifiers in that folder]; exclude: [identifiers] is allowed only with all: true. Each id and exclude entry must name one case in that folder.",
+                "fields": [
+                  {
+                    "name": "id",
+                    "type": "integer",
+                    "required": true,
+                    "description": "Folder id, as a positive integer. Each folder appears once."
+                  },
+                  {
+                    "name": "all",
+                    "type": "boolean",
+                    "description": "true selects every test case directly in the folder. Send this or ids, not both."
+                  },
+                  {
+                    "name": "ids",
+                    "type": "array",
+                    "description": "Test-case identifiers picked from the folder. Send this or all, not both."
+                  },
+                  {
+                    "name": "exclude",
+                    "type": "array",
+                    "description": "Test-case identifiers left out of the folder; only with all: true."
+                  }
+                ]
+              },
+              {
+                "name": "all",
+                "type": "boolean",
+                "description": "For by test_cases, instead of ids or folders: true selects every test case in the project. Only true is accepted."
+              },
+              {
+                "name": "tracker",
+                "type": "string",
+                "example": "jira",
+                "description": "For by requirements: the issue tracker the keys belong to. Required with by requirements."
+              },
+              {
+                "name": "jql",
+                "type": "string",
+                "description": "For by requirements with tracker jira, instead of ids: a JQL query run at create time under your own Jira integration; the issues it returns become the selection. Refused when it matches nothing or too many issues."
+              },
+              {
+                "name": "link_dynamically",
+                "type": "object",
+                "description": "For by test_runs or test_cases: a non-empty object of linking criteria, so everything matching is linked to the report dynamically. The allowed criteria differ per by; they, and the `match` modes, are in the guidance. With by requirements and jql it is instead true or false. Not allowed on a multi-project report."
+              },
+              {
+                "name": "include_sub_plans",
+                "type": "array",
+                "description": "For by test_plans: TP-NNN identifiers, each also in ids, whose sub-plans are all included. Without it a TP-NNN is the parent plan only."
+              },
+              {
+                "name": "exclude_sub_plans",
+                "type": "array",
+                "description": "For by test_plans: STP-NNN identifiers of sub-plans to leave out of an included plan. Needs include_sub_plans."
               }
             ]
           },
           {
             "name": "filters",
             "type": "object",
-            "description": "Optional. Only an empty object is accepted; any key inside it is refused as not supported. Omit it or send {}."
+            "description": "Optional attribute filters narrowing what the report counts. Only for Test Run Summary, Test Run Detailed Report and Test Case Activity, and only with scope.by creation_time. Each key is valid for only some of those types, and an unknown or misplaced key is refused by name. Names, labels and emails are resolved before anything is saved. Omit it or send {} for no filtering.",
+            "fields": [
+              {
+                "name": "status",
+                "type": "array",
+                "description": "Test Run reports and Test Case Activity. Non-empty array of the project's option names, matched case-insensitively; a name that does not exist is refused with its index. On run reports this is the test-case status."
+              },
+              {
+                "name": "case_type",
+                "type": "array",
+                "description": "Test Run reports only. Test-case type names. Non-empty array of the project's option names, matched case-insensitively; a name that does not exist is refused with its index."
+              },
+              {
+                "name": "priority",
+                "type": "array",
+                "description": "Test Run reports only. Priority names. Non-empty array of the project's option names, matched case-insensitively; a name that does not exist is refused with its index."
+              },
+              {
+                "name": "automation_status",
+                "type": "array",
+                "description": "Test Run reports only. Automation-status names. Non-empty array of the project's option names, matched case-insensitively; a name that does not exist is refused with its index."
+              },
+              {
+                "name": "assignee",
+                "type": "array",
+                "description": "Test Run reports and Test Case Activity. Non-empty array of user emails in the group; an unknown email is refused with its index."
+              },
+              {
+                "name": "last_executed_by",
+                "type": "array",
+                "description": "Test Run reports and Test Case Activity. Non-empty array of user emails in the group."
+              },
+              {
+                "name": "tags",
+                "type": "array",
+                "description": "Test Run reports only. Non-empty array of tag names."
+              },
+              {
+                "name": "run_type",
+                "type": "array",
+                "values": [
+                  "manual",
+                  "automation"
+                ],
+                "description": "Test Case Activity only. Non-empty array of run types. Refused for groups not yet on the re-architected test runs."
+              },
+              {
+                "name": "created_at",
+                "type": "string",
+                "values": [
+                  "1_day",
+                  "7_day",
+                  "30_day",
+                  "3_month",
+                  "6_month",
+                  "1_year",
+                  "2_year",
+                  "all_time"
+                ],
+                "description": "Test Run reports only. One date token, not a list."
+              },
+              {
+                "name": "updated_at",
+                "type": "string",
+                "values": [
+                  "1_day",
+                  "7_day",
+                  "30_day",
+                  "3_month",
+                  "6_month",
+                  "1_year",
+                  "2_year",
+                  "all_time"
+                ],
+                "description": "Test Run reports only. One date token, not a list."
+              },
+              {
+                "name": "requirements",
+                "type": "object",
+                "example": {
+                  "jira": [
+                    "APP-12"
+                  ]
+                },
+                "description": "Every report type that takes filters. Exactly one tracker mapped to a non-empty array of issue keys, such as APP-12 or 1234."
+              },
+              {
+                "name": "custom_fields",
+                "type": "object",
+                "example": {
+                  "Browser": [
+                    "Chrome"
+                  ]
+                },
+                "description": "Every report type that takes filters. Test-case custom fields: field name (case-insensitive) mapped to a non-empty array of values. Dropdown values are option labels, user fields are emails, boolean fields true or false, date fields a date token."
+              },
+              {
+                "name": "result_custom_fields",
+                "type": "object",
+                "example": {
+                  "Environment": [
+                    "QA"
+                  ]
+                },
+                "description": "Test Run Detailed Report only. Same shape as custom_fields, matched against test-result custom fields."
+              }
+            ]
           },
           {
             "name": "mail_to",
@@ -25332,13 +25500,18 @@
           "This returns a report DEFINITION, not report content. The created body is the saved configuration echoed back - identifier, type, scope, filters, schedule, recipients - and contains no counts, rows or figures at all. Never present it as the report's findings.",
           "Getting the content afterwards is a separate, ASYNCHRONOUS step: request a download for the new report identifier and the server answers with a job id and a status URL, having queued the generation; then poll the matching download-status read until status flips from 'processing' to 'ready' and a file URL appears (pdf or csv only). Nothing in this create waits for that.",
           "The alternative route to content is the v1 report reads (report detail and its section/widget reads), but those take the INTEGER report id and this API never exposes it - the public identifier is a per-group sequence, so you cannot derive it. Resolve it through the v1 schedules listing, which carries both ids on the same record.",
-          "Four fields are required: report_type, scope, mail_to and frequency. mail_to and frequency are required even when they carry nothing meaningful, and omitting any of them is refused up front with a message naming the missing property. Empty lists for both parts of mail_to and 'once' for frequency are accepted and are exactly what an unscheduled, unmailed report needs; filters is optional and only {} is accepted.",
+          "Four fields are required: report_type, scope, mail_to and frequency. mail_to and frequency are required even when they carry nothing meaningful, and omitting any of them is refused up front with a message naming the missing property. Empty lists for both parts of mail_to and 'once' for frequency are accepted and are exactly what an unscheduled, unmailed report needs; filters is optional.",
           "Scheduling needs frequency AND frequency_details together, with frequency one of daily/weekly/monthly. Send frequency alone, or frequency 'once', and you get an unscheduled one-off back with no warning - check the scheduled flag and the next-run time in the response before telling anyone a schedule exists.",
           "Reading a report back always shows a frequency of 'once' when no schedule is stored - that is a stand-in for an empty value, not evidence that a one-time run was scheduled. The scheduled flag and the next-run time are the fields that actually distinguish the two.",
           "Recipients are wired up only for a recurring report: recipients on a one-off are accepted and then ignored, so nobody is emailed. When you do send them, include BOTH the in-group users and the external addresses (empty lists are fine, and there is a cap of 50 external addresses) - a missing inner key fails after the record is written, and the server deletes the half-built report and answers with an unprocessable-entity error.",
           "Validation happens in two stages with two different error shapes. A missing required key, a value outside a published set, or a wrong type is caught first by body validation, which answers with a generic 'invalid JSON data' message plus a details list naming each problem. Everything after that - unknown emails, unresolvable identifiers, unsupported filter keys - is answered as a single message string prefixed 'Validation error.' Branch on the status, not on the body's shape.",
           "Every identifier in the body is resolved before anything is written: an unknown email or an unknown run, plan or project identifier comes back as a 400 with field-level errors, and nothing is persisted.",
           "Cross-project: more than one project is allowed only for Test Run Summary, Test Run Detailed Report, Test Plan Summary, Test Case Activity and Requirement Traceability Report, is capped at 60 projects, and for every one of those except Test Case Activity also needs the cross-project feature enabled for the group - without it the answer is a forbidden error. The product's own multi-project list also names two report types this create will not accept at all, so ignore those here.",
+          "filters narrow only a creation_time scope; sent beside a picked-entity scope (runs, plans, sessions, cases, requirements, project) the create is refused. A key valid for one report type is refused on another by name: run_type is only for Test Case Activity, result_custom_fields only for Test Run Detailed Report, and tags, case_type, priority, automation_status and the date keys are not for Test Case Activity. Test Plan Summary, Exploratory Session Summary and Requirement Traceability Report take no filters. On a multi-project report only status, case_type, priority, assignee, automation_status, created_at and updated_at are accepted.",
+          "Filter values are names as people see them, resolved before anything is saved: option names for status, case_type, priority and automation_status, emails for assignee, last_executed_by and user custom fields, custom field names and dropdown option labels. A value that does not exist is refused with its index, not dropped. created_at and updated_at take one token, not an array; the other list keys must be non-empty arrays.",
+          "scope.by test_cases takes exactly one of ids, folders or all. A selection that resolves to no cases is refused as no_test_cases and one over 2000 cases as too_many_test_cases, before anything is saved. An identifier that matches two cases is refused as ambiguous, and a folder entry's ids or exclude must name cases inside that folder. Test cases, requirements and linking criteria cover only the URL project, so a project_ids list naming other projects is refused.",
+          "scope.link_dynamically (by test_runs or test_cases only) links everything matching its criteria instead of a fixed list. For test_runs: test_case_status, assigned_to and last_executed_by (emails), run_type (manual or automation), run_tags, test_plans (TP-NNN or STP-NNN, up to 300), and test_case_requirements and run_requirements ({tracker: [issue keys]}, only on supported trackers). For test_cases: status, priority, assignee, automation_status, tags, folders (integer folder ids, up to 300), requirements ({tracker: [issue keys]}), review_status, reviewers (emails) and custom_fields ({field name: [values]}). Other keys, including configurations, test_case_tags, created_at and custom_fields on runs and case_type on cases, are refused.",
+          "link_dynamically accepts a `match` object: a criterion that was sent mapped to all, any, none or only; custom_fields mapped per field name to one of those modes; and global set to all or any. Naming a criterion that was not sent is refused.",
           "The only way back from this call is deleting the report, which is itself irreversible - there is no archive or trash for reports. Re-running a create with the same title does not replace anything: titles are not unique and you get a second report.",
           "The attachment summary on the response is not this report's: it is the newest generated file anywhere in the project, and its ready flag is set whenever any such file exists. A brand-new report can therefore appear to already have output. Do not use it to decide whether this report has been generated."
         ],
@@ -34410,7 +34583,7 @@
       },
       "V2ReportDetail": {
         "type": "object",
-        "description": "A report's public v2 configuration record. Identifiers replace internal integer ids, and it carries no report data — only how the report is set up.",
+        "description": "The v2 report configuration record, as returned by create, get and list. Carries no report data - only how the report is set up. scope and filters are described in full, as the create accepts them.",
         "properties": {
           "id": {
             "type": "string",
@@ -34489,7 +34662,7 @@
           "scope": {
             "type": "object",
             "nullable": true,
-            "description": "What the report covers, in the same form create accepts: {by, period}, {by, from, to}, {by, ids} or {by: project}. Null when the stored report cannot be expressed as a scope, for example a cross-project selection.",
+            "description": "What the report covers, in the same form create accepts. Null when the stored report cannot be expressed as a scope, for example a cross-project selection or a linking rule outside the accepted set.",
             "properties": {
               "by": {
                 "type": "string",
@@ -34499,7 +34672,8 @@
                   "test_plans",
                   "sessions",
                   "test_cases",
-                  "project"
+                  "project",
+                  "requirements"
                 ]
               },
               "period": {
@@ -34519,14 +34693,123 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "Public identifiers of the selected entities (TR-NNN, TP-NNN, test-case identifiers, or session ids); present for the entity values of by."
+                "description": "Public identifiers of the selected entities (TR-NNN, TP-NNN, test-case identifiers, session ids, or issue keys for requirements); present for the by values that select by ids."
+              },
+              "folders": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "For by test_cases chosen by folder: entries of id plus all (with optional exclude) or ids."
+              },
+              "all": {
+                "type": "boolean",
+                "description": "True for a test_cases selection of the whole project."
+              },
+              "tracker": {
+                "type": "string",
+                "description": "For by requirements: the issue tracker."
+              },
+              "jql": {
+                "type": "string",
+                "description": "For by requirements: the JQL the selection came from."
+              },
+              "link_dynamically": {
+                "type": "object",
+                "description": "Linking criteria as sent, for by test_runs or test_cases; for by requirements with jql it is a boolean instead."
+              },
+              "include_sub_plans": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "For by test_plans: plans whose sub-plans are all included."
+              },
+              "exclude_sub_plans": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "For by test_plans: sub-plans left out of an included plan."
               }
             }
           },
           "filters": {
             "type": "object",
             "nullable": true,
-            "description": "An empty object when the report carries no filters; null when the stored report has filters it cannot express."
+            "description": "The attribute filters in the form create accepts, with only the keys that are set. An empty object when the report has none; null when the stored filters cannot be expressed or a name no longer resolves.",
+            "properties": {
+              "status": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_type": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "priority": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "automation_status": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "assignee": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "User emails."
+              },
+              "last_executed_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "User emails."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "run_type": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "created_at": {
+                "type": "string",
+                "description": "A date token."
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "A date token."
+              },
+              "requirements": {
+                "type": "object",
+                "description": "One tracker mapped to its issue keys."
+              },
+              "custom_fields": {
+                "type": "object",
+                "description": "Open map: custom field name to its values."
+              },
+              "result_custom_fields": {
+                "type": "object",
+                "description": "Open map: result custom field name to its values."
+              }
+            }
           }
         }
       },
@@ -48235,6 +48518,10 @@
                       "jira_binding": {
                         "$schema": "JiraLookupBinding",
                         "description": "The Jira field this dataset reads from; present only when the dataset has a binding."
+                      },
+                      "jira_job_pending": {
+                        "type": "boolean",
+                        "description": "True while a Jira apply job is still running for the dataset. Always present on this read; reads false when the job lookup is unavailable."
                       }
                     }
                   }
@@ -50354,6 +50641,83 @@
             }
           }
         }
+      },
+      "CustomFieldAdminDatasetResponse__GetCustomFieldDataset": {
+        "description": "One dataset of a custom field — its project links and, when the read asked for them, its option values. There is no paging metadata even though the linked-projects list is paged.",
+        "schema": {
+          "type": "object",
+          "required": [
+            "success",
+            "data"
+          ],
+          "properties": {
+            "success": {
+              "type": "boolean",
+              "example": true
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Dataset id — what the option and project-mapping calls take in their paths."
+                },
+                "link_to_future_projects": {
+                  "type": "boolean"
+                },
+                "linked_project_count": {
+                  "type": "integer",
+                  "description": "Total linked projects, not the number in this page of `linked_projects`."
+                },
+                "linked_to_all_projects": {
+                  "type": "boolean",
+                  "description": "Added by this layer by comparing linked_project_count against the workspace project count. Absent when linked_project_count is not set."
+                },
+                "linked_projects": {
+                  "type": "array",
+                  "description": "One page of the linked projects (30 per page, selected by `p`).",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "options": {
+                  "type": "array",
+                  "description": "Present only when the request asked for options (fetch_options), and always present on the project-mapping update response. Absent otherwise — which is indistinguishable from a dataset with no options.",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "created_at": {
+                  "type": "string",
+                  "example": "2026-09-11T06:50:12.000Z"
+                },
+                "custom_field_id": {
+                  "type": "integer",
+                  "example": 105915
+                },
+                "datasetProjects": {
+                  "type": "object"
+                },
+                "future_projects_applicable": {
+                  "type": "integer",
+                  "example": 0
+                },
+                "group_id": {
+                  "type": "integer",
+                  "example": 3452
+                },
+                "record_status": {
+                  "type": "string",
+                  "example": "active"
+                },
+                "jira_job_pending": {
+                  "type": "boolean",
+                  "description": "True while a Jira apply job is still running for the dataset. Always present on this read; reads false when the job lookup is unavailable."
+                }
+              }
+            }
+          }
+        }
       }
     },
     "paging": {
@@ -51839,6 +52203,6 @@
         ]
       }
     },
-    "version": "1.46"
+    "version": "1.47"
   }
 }

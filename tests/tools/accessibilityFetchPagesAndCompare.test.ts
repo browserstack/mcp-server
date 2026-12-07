@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   getReportLink: vi.fn(),
   sourceFromReportUrl: vi.fn(),
   reportStatus: vi.fn(),
+  scanRunStatus: vi.fn(),
   previousScanRun: vi.fn(),
   scanRuns: vi.fn(),
   changesSinceLastRun: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("../../src/tools/accessiblity-utils/report-fetcher.js", () => ({
     getReportLink = m.getReportLink;
     sourceFromReportUrl = m.sourceFromReportUrl;
     reportStatus = m.reportStatus;
+    scanRunStatus = m.scanRunStatus;
     resolveBuild = vi.fn(async (source: unknown) => source);
     previousScanRun = m.previousScanRun;
     scanRuns = m.scanRuns;
@@ -277,7 +279,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
 
   it("files a run its scan neither lists nor answers for as the caller's, not as a first run", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "notInList" });
-    m.reportStatus.mockResolvedValue(undefined);
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 404 });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
@@ -288,9 +290,40 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(m.getReportLink).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [503, /\(HTTP 503\)/],
+    [401, /\(HTTP 401\)/],
+    [0, /\(no answer\)/],
+  ])("does not call a run another scan's when its status read failed (%s)", async (httpStatus, said) => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the status of run 5520318 of scan 7310042 .*nothing was compared\. Try again/);
+    expect(text(result)).toMatch(said);
+    expect(text(result)).not.toMatch(/is not a run of scan/);
+    // Left to the read's recorded status (5xx and 0 upstream, 401 blocked).
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+    expect(m.markUpstreamFault).not.toHaveBeenCalled();
+  });
+
+  it("files a status read that answered 200 without a status as the product's", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the status of run 5520318 of scan 7310042 \(HTTP 200\)/);
+    expect(m.markUpstreamFault).toHaveBeenCalled();
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
   it("answers a run that has just started, and is not listed yet, as not ready rather than the caller's", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "notInList" });
-    m.reportStatus.mockResolvedValue("running");
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200, status: "running" });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
@@ -301,7 +334,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
 
   it("does not blame the caller for a finished run of the scan that its run list does not hold yet", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "notInList" });
-    m.reportStatus.mockResolvedValue("completed");
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200, status: "completed" });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
@@ -322,7 +355,19 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(text(result)).not.toMatch(/first run/);
     // Left to the failed page's status, so not tagged as the caller's.
     expect(m.markCallerFault).not.toHaveBeenCalled();
+    expect(m.markUpstreamFault).not.toHaveBeenCalled();
     expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
+  it("files a run list page that answered 200 without its runs as the product's", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 200 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 200\).*Try again/);
+    expect(m.markUpstreamFault).toHaveBeenCalled();
+    expect(m.markCallerFault).not.toHaveBeenCalled();
   });
 
   it("points a run list the API refused at the scanId, not at a retry", async () => {

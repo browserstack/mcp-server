@@ -340,6 +340,29 @@ describe("AccessibilityReportFetcher.reportStatus", () => {
     ]);
   });
 
+  it("gives a scan run status read's HTTP status, with the run's status when it answered", async () => {
+    get.mockResolvedValueOnce(ok({ status: "completed" }));
+    await expect(fetcher().scanRunStatus("1234", "5678")).resolves.toEqual({
+      httpStatus: 200,
+      status: "completed",
+    });
+
+    get.mockResolvedValueOnce(failed(404, "not found"));
+    await expect(fetcher().scanRunStatus("1234", "9999")).resolves.toEqual({
+      httpStatus: 404,
+      status: undefined,
+    });
+
+    // No answer at all: apiClient throws once its retry fails.
+    get.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    await expect(fetcher().scanRunStatus("1234", "5678")).resolves.toEqual({
+      httpStatus: 0,
+    });
+    expect(urls()[0]).toBe(
+      `${API}/website-scanner/v1/scans/1234/scan_runs/5678/status`,
+    );
+  });
+
   it("reads a Workflow Analyzer report's status from its dashboard summary", async () => {
     get.mockResolvedValueOnce(ok({ meta_v2: { "workflowScan:123456": { status: "completed" } } }));
 

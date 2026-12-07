@@ -1291,6 +1291,26 @@ export class AccessibilityReportFetcher {
   }
 
   /**
+   * A Website Scanner run's status read: the HTTP status it answered (0 when it got no
+   * answer) and the run's status when it gave one. The HTTP status tells a run the scan
+   * does not have (404) from a read that failed.
+   */
+  async scanRunStatus(
+    scanId: string,
+    scanRunId: string,
+  ): Promise<{ httpStatus: number; status?: string }> {
+    const q = encodeURIComponent;
+    try {
+      const { status, data } = await this.getAnswer(
+        `${apiBase()}/website-scanner/v1/scans/${q(scanId)}/scan_runs/${q(scanRunId)}/status`,
+      );
+      return { httpStatus: status, status: data?.status };
+    } catch {
+      return { httpStatus: 0 };
+    }
+  }
+
+  /**
    * Where the report is in its processing, as the report's own status reads it: `completed`,
    * or `queued` / `running` / `processing` / `finalizing` while issues are still being added
    * (an app build reads `running` / `rule_processing` until its rules have run). Undefined
@@ -1298,15 +1318,11 @@ export class AccessibilityReportFetcher {
    * from its project's build list (newest first), found by id.
    */
   async reportStatus(source: IssueSource): Promise<string | undefined> {
-    const q = encodeURIComponent;
     try {
       switch (source.kind) {
         case "scan":
-          return (
-            await this.getData(
-              `${apiBase()}/website-scanner/v1/scans/${q(source.scanId)}/scan_runs/${q(source.scanRunId)}/status`,
-            )
-          )?.status;
+          return (await this.scanRunStatus(source.scanId, source.scanRunId))
+            .status;
         case "scanBuild":
           // A run's status is read by its scan's ids, which a build id does not give.
           return undefined;

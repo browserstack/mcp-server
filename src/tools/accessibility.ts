@@ -1378,8 +1378,12 @@ async function compareScanRuns(
     }
     if (previous.kind === "notInList") {
       // A run the scan answers for is its own, only not listed yet (one just started); a run
-      // it does not answer for is another scan's, the caller's to correct.
-      const status = await reportFetcher.reportStatus(source);
+      // it answers 404 for is another scan's, the caller's to correct. Any other failed
+      // read says nothing about the run, and is attributed by its status.
+      const { httpStatus, status } = await reportFetcher.scanRunStatus(
+        source.scanId,
+        source.scanRunId,
+      );
       if (status !== undefined && PROCESSING_STATUSES.has(status)) {
         return notReadyToCompare(
           `Run ${source.scanRunId} of Website Scanner scan ${source.scanId}`,
@@ -1387,10 +1391,18 @@ async function compareScanRuns(
           preface,
         );
       }
-      if (status === undefined) {
+      if (httpStatus === 404) {
         markCallerFault();
         return createErrorResponse(
           `Run ${source.scanRunId} is not a run of scan ${source.scanId}, so nothing was compared. Pass a scanRunId of this scan, or the run's report link.`,
+        );
+      }
+      if (status === undefined) {
+        // A 2xx without a status is the product's own failure; any other status is
+        // attributed as recorded.
+        if (httpStatus >= 200 && httpStatus < 300) markUpstreamFault();
+        return createErrorResponse(
+          `Could not read the status of run ${source.scanRunId} of scan ${source.scanId} (${httpStatus ? `HTTP ${httpStatus}` : "no answer"}), and the run is not in the scan's run list, so nothing was compared. Try again, or pass the earlier run's scanRunId as compareWith.`,
         );
       }
       // A finished run of the scan that its fully read run list leaves out: the product's
@@ -1405,6 +1417,9 @@ async function compareScanRuns(
       // depends on why the list stopped: a retry only helps a failure that can pass.
       const { status } = previous;
       const unknownPrevious = `so the run before run ${source.scanRunId} is not known and nothing was compared`;
+      // A page that answered 2xx without its runs: the product's failure, as a 5xx is.
+      if (status !== undefined && status >= 200 && status < 300)
+        markUpstreamFault();
       if (status === undefined) {
         return createErrorResponse(
           `Scan ${source.scanId} has more runs than are read here, and the run before run ${source.scanRunId} is not among those read, so nothing was compared. Pass the earlier run's scanRunId as compareWith.`,

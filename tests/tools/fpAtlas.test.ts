@@ -17,6 +17,7 @@ vi.mock("../../src/tools/ask-browserstack/config.js", () => ({
 
 import {
   placeLearning,
+  readTeamLearnings,
   reviseLearnings,
 } from "../../src/tools/accessiblity-utils/fp-atlas.js";
 
@@ -147,5 +148,56 @@ describe("the Atlas memory agent endpoint", () => {
 
     await place({ username: "u", password: "k" });
     expect(mint).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("group memory", () => {
+  it("reads teammates' learnings by id, keeping only the ids asked for", async () => {
+    api.post.mockResolvedValue({
+      status: 200,
+      ok: true,
+      data: {
+        items: [
+          { id: "mem_b", title: "t", text: "x", userId: 102 },
+          { id: "mem_other", title: "o", text: "o" },
+        ],
+      },
+    });
+
+    const team = await readTeamLearnings(AUTH, ["mem_b", "mem_b", "mem_c"]);
+
+    const sent = api.post.mock.calls[0][0];
+    expect(sent.url).toBe("https://atlas.test/api/memory/fp-learnings/read");
+    expect(sent.body).toEqual({ product: "a11y", agent: "fp-review", ids: ["mem_b", "mem_c"] });
+    expect([...team!.entries()]).toEqual([["mem_b", { id: "mem_b", title: "t", text: "x", userId: "102" }]]);
+  });
+
+  it("asks nothing for no ids, and is undefined when Atlas cannot be read", async () => {
+    expect(await readTeamLearnings(AUTH, [])).toEqual(new Map());
+    expect(api.post).not.toHaveBeenCalled();
+
+    api.post.mockResolvedValue({ status: 404, ok: false, data: {} });
+    expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
+    api.post.mockRejectedValue(new Error("timeout"));
+    expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
+  });
+
+  it("sends teammates' learnings to place, and reads the ones an ask contradicts", async () => {
+    api.post.mockResolvedValue(
+      reply(200, { action: "ask", question: "Dev B says these are real?", conflictsWith: ["mem_b", 7] }),
+    );
+
+    const placed = await placeLearning(AUTH, {
+      learning: LEARNING,
+      notes: "",
+      source: "stated",
+      entry: {},
+      usage: [],
+      teammateLearningIds: ["mem_b"],
+      overrides: [],
+    });
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({ teammateLearningIds: ["mem_b"], overrides: [] });
+    expect(placed).toEqual({ kind: "ask", question: "Dev B says these are real?", conflictsWith: ["mem_b"] });
   });
 });

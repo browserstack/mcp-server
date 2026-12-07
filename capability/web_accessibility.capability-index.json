@@ -7957,6 +7957,11 @@
             "description": "For the memory agent: the user's reason in their words, whether each 'Not FP' exception came from the user or from you, other sites the user named."
           },
           {
+            "name": "overrides",
+            "type": "array",
+            "description": "Teammates' decision or learning ids from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
+          },
+          {
             "name": "product",
             "type": "string",
             "values": [
@@ -7977,6 +7982,7 @@
           "Propose the scope the user's reason supports and wait for them to confirm it before saving.",
           "Send learning (and learningNotes) for every decision except confirmed_real. The memory agent decides whether it is new, already stored (reuse) or merged into one of the user's learnings; data.learning says which. Tell the user.",
           "A 422 starting 'Memory agent:' is a question for the user: ask it, then resubmit with their answer in learningNotes.",
+          "A 409 with data.conflicts: teammates decided the opposite. Tell the user who decided what; save again with overrides naming them only if the user still wants theirs.",
           "With no person present (CI, a bot) use source agent_only: the entry waits for a person to confirm it.",
           "data.alreadySaved: the user already saved this decision, so no new entry was made; data.learning still says whether the memory agent reused or merged a learning for it.",
           "Read warnings in the reply (no 'Not FP:' clause, saved without a learning) and tell the user."
@@ -8129,7 +8135,7 @@
             }
           },
           "409": {
-            "$response": "FpFeedbackDuplicate"
+            "$response": "FpTeamConflict"
           },
           "422": {
             "$response": "FpFeedbackRejected"
@@ -8183,13 +8189,15 @@
         "intent": "Read the user's saved accessibility decisions, one row per learning and rule with its own words, to apply to issues or to find an entry to revoke or confirm.",
         "guidance": [
           "fetchAccessibilityIssues already brings the memory for its issues; read here when it says not all fit, or to find an entry's id.",
-          "Entries are the user's own; teammates' are read only with include=team and are not applied to the user's reports."
+          "Entries are the user's own; teammates' are read only with include=team and are not applied to the user's reports. With group memory (data.groupMemory) reads also return teammates' decisions with savedBy: suggestions for the user, never applied without them."
         ],
         "returns": [
           "data.groups",
           "data.moreByRule",
           "data.truncated",
-          "data.teammates"
+          "data.teammates",
+          "data.groupMemory",
+          "data.moreTeamByRule"
         ],
         "responses": {
           "200": {
@@ -8270,6 +8278,24 @@
                           },
                           "pendingLearning": {
                             "type": "object"
+                          },
+                          "hiddenOn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "disagreesWithYou": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          },
+                          "conflictsWith": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
                           }
                         }
                       }
@@ -8293,6 +8319,12 @@
                           }
                         }
                       }
+                    },
+                    "groupMemory": {
+                      "type": "boolean"
+                    },
+                    "moreTeamByRule": {
+                      "type": "object"
                     }
                   }
                 }
@@ -8441,20 +8473,33 @@
             ]
           },
           {
+            "name": "learningNotes",
+            "type": "string",
+            "maxLength": 600,
+            "description": "For the memory agent: the person's reason in their words."
+          },
+          {
             "name": "learningId",
             "type": "string",
             "description": "Instead of learning: one of the person's learnings that already describes it."
+          },
+          {
+            "name": "overrides",
+            "type": "array",
+            "description": "Teammates' decision or learning ids from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
           }
         ],
         "intent": "Confirm, as a person, an entry an agent saved with no person present (pending review): it becomes theirs and is applied.",
         "guidance": [
-          "Show the person the pending learning first; send it only as they approved it. Without a learning the entry applies to its own element only."
+          "Show the person the pending learning first; send it only as they approved it. Without a learning the entry applies to its own element only.",
+          "The memory agent places the approved learning as for a save (data.learning says how). A 409 with data.conflicts: teammates decided the opposite; ask the person, and confirm again with overrides only if they still want it."
         ],
         "returns": [
           "data.id",
           "data.status",
           "data.source",
-          "data.learningId"
+          "data.learningId",
+          "data.learning"
         ],
         "responses": {
           "200": {
@@ -8479,6 +8524,20 @@
                     },
                     "learningId": {
                       "type": "string"
+                    },
+                    "learning": {
+                      "type": "object",
+                      "properties": {
+                        "action": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
@@ -8489,7 +8548,7 @@
             "description": "No entry pending review with this id in the account."
           },
           "409": {
-            "$response": "FpFeedbackDuplicate"
+            "$response": "FpTeamConflict"
           },
           "401": {
             "$response": "Unauthorized"
@@ -14689,6 +14748,37 @@
         "description": "Not saved: the user already saved this decision for the same rule, sites, scope and learning (or element). data.existingId names it.",
         "schema": {
           "$schema": "Failure"
+        }
+      },
+      "FpTeamConflict": {
+        "description": "Not saved: the user already saved this decision (data.existingId), or teammates decided the opposite about the same elements (data.conflicts: their decision or learning ids and who saved them). error says which.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "existingId": {
+                  "type": "string"
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "error": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

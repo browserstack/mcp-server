@@ -12,7 +12,9 @@ import { atlasBaseUrl, authTokenUrl } from "../ask-browserstack/config.js";
  * Atlas (Atlas takes a service's Basic credential on resolve only), so this server writes the
  * learning with the user's own minted token and joins the two when it reads.
  *
- * Learnings are per user: Atlas files them under the token's user, and no other user reads them.
+ * Learnings are per user: Atlas files them under the token's user, and only that user writes
+ * them. With group memory, teammates on the same account read them (readTeamLearnings), so a
+ * report shows a teammate's decision in their own words.
  */
 
 /** The Atlas product and agent an FP learning is filed under; keeps them out of chat memory. */
@@ -186,6 +188,8 @@ export async function deleteLearning(
  * answers 404 and the save falls back to writing the learning as written.
  */
 export const AGENT_PATH = "/fp-learnings";
+/** Group memory's read of teammates' learnings; a placeholder until Atlas ships it too. */
+export const TEAM_READ_PATH = "/fp-learnings/read";
 /** Placing may call a model (with retries): longer than a plain write. */
 const AGENT_TIMEOUT_MS = 30_000;
 export const NOTES_MAX = 600;
@@ -205,6 +209,14 @@ export interface PlaceRequest {
   source: "stated" | "learned";
   entry: Record<string, unknown>;
   usage: LearningUsage[];
+  /**
+   * Group memory: teammates' learnings on this rule and these sites. Atlas reads them (same
+   * account only) and answers ask, naming them in conflictsWith, when this learning says the
+   * opposite about the same elements. Read-only: they are never reused, merged or changed.
+   */
+  teammateLearningIds?: string[];
+  /** Of those, the ones the user chose to go against: not asked about again. */
+  overrides?: string[];
 }
 
 export type Placement =
@@ -216,7 +228,8 @@ export type Placement =
       reason?: string;
     }
   | { kind: "none"; reason?: string }
-  | { kind: "ask"; question: string }
+  /** conflictsWith: teammates' learnings this one contradicts (group memory). */
+  | { kind: "ask"; question: string; conflictsWith?: string[] }
   /** Atlas's store guard refused the text (credentials, ids, contact data). */
   | { kind: "refused"; message?: string }
   /** Not deployed, failing or unreachable: the caller falls back to a plain write. */
@@ -305,9 +318,61 @@ export async function placeLearning(
       kind: "none",
       reason: typeof data.reason === "string" ? data.reason : undefined,
     };
-  if (action === "ask" && typeof data.question === "string")
-    return { kind: "ask", question: data.question };
+  if (action === "ask" && typeof data.question === "string") {
+    const conflictsWith = strings(data.conflictsWith);
+    return {
+      kind: "ask",
+      question: data.question,
+      ...(conflictsWith.length ? { conflictsWith } : {}),
+    };
+  }
   return { kind: "unavailable", status: 200, message: "unexpected answer" };
+}
+
+/** A teammate's learning, as a group memory read returns it. */
+export interface TeamLearning extends FpLearning {
+  userId?: string;
+}
+
+/** The most teammates' learnings one read asks for (the accessibility API returns at most 15). */
+export const TEAM_READ_MAX = 50;
+
+/**
+ * Teammates' FP learnings by id (group memory), for a report or a save that shows or checks
+ * them. Atlas returns only learnings of the caller's own account; an id it does not return was
+ * deleted or is not the account's. Undefined when Atlas cannot be read: the teammates'
+ * decisions then apply by their exact elements only.
+ */
+export async function readTeamLearnings(
+  auth: Auth,
+  ids: string[],
+): Promise<Map<string, TeamLearning> | undefined> {
+  const wanted = [...new Set(ids)].slice(0, TEAM_READ_MAX);
+  if (wanted.length === 0) return new Map();
+  try {
+    const resp = await apiClient.post({
+      url: memoryUrl(TEAM_READ_PATH),
+      headers: await headers(auth),
+      body: { product: FP_PRODUCT, agent: FP_AGENT, ids: wanted },
+      timeout: ATLAS_TIMEOUT_MS,
+      raise_error: false,
+    });
+    if (!resp.ok || !Array.isArray(resp.data?.items)) return undefined;
+    const asked = new Set(wanted);
+    return new Map(
+      (resp.data.items as Record<string, unknown>[])
+        .filter((item) => asked.has(String(item.id)))
+        .map((item) => [
+          String(item.id),
+          {
+            ...asLearning(item),
+            ...(item.userId != null ? { userId: String(item.userId) } : {}),
+          },
+        ]),
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 export async function reviseLearnings(

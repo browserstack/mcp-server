@@ -12,6 +12,8 @@ import {
   listLearnings,
   NOTES_MAX,
   placeLearning,
+  type Placement,
+  readTeamLearnings,
   reviseLearnings,
   TEXT_MAX,
   TITLE_MAX,
@@ -20,6 +22,7 @@ import {
 import {
   accessibilityAuthHeader,
   type FpGroup,
+  isTeammates,
   MAX_HOSTS,
 } from "./fp-memory.js";
 
@@ -218,6 +221,68 @@ async function learningUsage(
   return { usage };
 }
 
+/** Teammates' learnings on a rule and sites, for the memory agent to check a new one against. */
+interface TeamContext {
+  ids: string[];
+  savedBy: Map<string, string[]>;
+}
+
+/**
+ * Group memory: teammates' learnings on this rule and these sites (the accessibility API's own
+ * read, capped), so the memory agent can say when the user's learning contradicts one. Undefined
+ * without group memory, or when the read fails: the accessibility API still checks the element.
+ */
+async function teamContext(
+  auth: Auth,
+  ruleCode: string,
+  hosts: string[],
+): Promise<TeamContext | undefined> {
+  const params = new URLSearchParams({ ruleCodes: ruleCode, limit: "100" });
+  if (hosts.length) params.set("hosts", hosts.slice(0, MAX_HOSTS).join(","));
+  const resp = await a11y("get", `/memory?${params}`, auth);
+  const data = resp.body?.data;
+  if (resp.status !== 200 || data?.groupMemory !== true) return undefined;
+  const savedBy = new Map<string, string[]>();
+  for (const group of (data.groups ?? []) as FpGroup[]) {
+    if (!group.learningId || group.savedByYou || !isTeammates(group)) continue;
+    savedBy.set(group.learningId, group.savedBy ?? []);
+  }
+  return { ids: [...savedBy.keys()], savedBy };
+}
+
+/** The ids in overrides that name one of these teammates' learnings: the memory agent's part. */
+function teamOverrides(
+  body: Record<string, unknown>,
+  team?: TeamContext,
+): string[] {
+  if (!team || !Array.isArray(body.overrides)) return [];
+  return body.overrides.map(String).filter((id) => team.savedBy.has(id));
+}
+
+/**
+ * The memory agent found the learning contradicts teammates' learnings: the save waits for the
+ * user, who may go against them (overrides). 409, as the accessibility API answers a conflict.
+ */
+function teamConflict(
+  placement: Extract<Placement, { kind: "ask" }>,
+  team: TeamContext | undefined,
+): InvokeResult | undefined {
+  const ids = (placement.conflictsWith ?? []).filter((id) =>
+    team?.savedBy.has(id),
+  );
+  if (!ids.length) return undefined;
+  return refused(
+    409,
+    `Memory agent: ${placement.question} This learning contradicts teammates' learnings (conflicts). Tell the user who decided what. If they still want theirs, save again with overrides naming those learning ids: the teammates' decisions are then hidden from them on this rule and these sites. Nothing was saved.`,
+    {
+      conflicts: ids.map((learningId) => ({
+        learningId,
+        savedBy: team?.savedBy.get(learningId),
+      })),
+    },
+  );
+}
+
 /** The entry as the memory agent sees it: what the learning is being saved for. */
 /** A host as the accessibility API stores it: lowercased, without port; a bare host is kept. */
 function siteOf(value: string): string {
@@ -335,12 +400,23 @@ export const submit: LocalHandler = async (args, auth) => {
       );
     const { usage, failed } = await learningUsage(auth);
     if (!usage) return passThrough(failed!);
+    const entry = entryFor(body);
+    const team = await teamContext(auth, String(entry.ruleCode), [
+      String(entry.site),
+      ...(entry.sites as string[]),
+    ]);
     let placement = await placeLearning(auth, {
       learning,
       notes,
       source: "stated",
-      entry: entryFor(body),
+      entry,
       usage,
+      ...(team?.ids.length
+        ? {
+            teammateLearningIds: team.ids,
+            overrides: teamOverrides(body, team),
+          }
+        : {}),
     });
     // Atlas's answer is a model's: link only one of the user's own FP learnings, and widen the
     // entry only onto sites that learning's entries already cover (the accessibility API then
@@ -356,9 +432,12 @@ export const submit: LocalHandler = async (args, auth) => {
         };
     }
     if (placement.kind === "ask")
-      return refused(
-        422,
-        `Memory agent: ${placement.question} Ask the user, then resubmit with their answer in learningNotes.`,
+      return (
+        teamConflict(placement, team) ??
+        refused(
+          422,
+          `Memory agent: ${placement.question} Ask the user, then resubmit with their answer in learningNotes.`,
+        )
       );
     if (placement.kind === "refused")
       return refused(
@@ -518,25 +597,35 @@ export const submit: LocalHandler = async (args, auth) => {
   });
 };
 
+/**
+ * team: teammates' learnings with group memory (null when Atlas could not read them); undefined
+ * without it, when a teammate's learning is in their memory only.
+ */
 function withLearnings(
   groups: FpGroup[],
   learnings: FpLearning[] | undefined,
+  team?: Map<string, FpLearning> | null,
 ): Record<string, unknown>[] {
   const byId = new Map((learnings ?? []).map((l) => [l.id, l]));
   return groups.map((group) => {
     // The caller's Atlas memory holds only their own learnings: never label a teammate's
     // group with the caller's text, even when the ids match.
-    const learning =
-      group.learningId && group.savedByYou
+    const learning = !group.learningId
+      ? undefined
+      : group.savedByYou
         ? byId.get(group.learningId)
-        : undefined;
+        : team?.get(group.learningId);
     return {
       ...group,
       ...(learning ? { title: learning.title, learning: learning.text } : {}),
       ...(group.learningId && !learning
         ? {
             learningMissing: !group.savedByYou
-              ? "a teammate's learning: it is in their memory, not readable here"
+              ? team === undefined
+                ? "a teammate's learning: it is in their memory, not readable here"
+                : team === null
+                  ? "a teammate's learning that could not be read"
+                  : "deleted: only its exact elements apply"
               : learnings
                 ? "deleted: only its exact elements apply"
                 : "could not be read",
@@ -556,15 +645,86 @@ function hostsOf(query: Record<string, unknown>): string | undefined {
   return raw.length ? raw.slice(0, MAX_HOSTS).join(",") : undefined;
 }
 
+const LEARNINGS_FULL_ON_CONFIRM =
+  "The user's learnings are full. Reuse one (learningId), or make room with revise_fp_learnings, then confirm again; or confirm without learning to keep it for its own element only.";
+
+/**
+ * The memory agent places the learning a person approved for a pending entry, as for a save: one
+ * of their learnings reused or merged, or stored as written, and checked against teammates'
+ * learnings (group memory). Empty when it cannot (the entry or the person's usage unread, the
+ * agent not there): the learning is then stored as written. The entry's sites never change here.
+ */
+async function placeForConfirm(
+  auth: Auth,
+  id: string,
+  learning: { title: string; text: string },
+  body: Record<string, unknown>,
+): Promise<{ refusal?: InvokeResult; item?: FpLearning; action?: string }> {
+  const read = await a11y("get", `/feedback/${encodeURIComponent(id)}`, auth);
+  const saved = read.body?.data as Record<string, unknown> | undefined;
+  if (read.status !== 200 || !saved) return {};
+  const { usage } = await learningUsage(auth);
+  if (!usage) return {};
+  const entry = entryFor({
+    ...saved,
+    userStatement: text(body.userStatement) || saved.userStatement,
+  });
+  const team = await teamContext(
+    auth,
+    String(entry.ruleCode),
+    [String(entry.site), ...(entry.sites as string[])].filter(Boolean),
+  );
+  const placement = await placeLearning(auth, {
+    learning,
+    notes: text(body.learningNotes).slice(0, NOTES_MAX),
+    source: "stated",
+    entry,
+    usage,
+    ...(team?.ids.length
+      ? { teammateLearningIds: team.ids, overrides: teamOverrides(body, team) }
+      : {}),
+  });
+  if (placement.kind === "ask")
+    return {
+      refusal:
+        teamConflict(placement, team) ??
+        refused(
+          422,
+          `Memory agent: ${placement.question} Ask the person, then confirm again with their answer in learningNotes.`,
+        ),
+    };
+  if (placement.kind === "refused")
+    return {
+      refusal: refused(
+        422,
+        `The learning was refused: ${placement.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data, and confirm again.`,
+      ),
+    };
+  if (placement.kind === "none")
+    return { refusal: refused(409, LEARNINGS_FULL_ON_CONFIRM) };
+  if (placement.kind !== "placed") return {};
+  if (placement.action !== "add") {
+    // A model's answer: link only one of the person's own learnings.
+    const own = (await listLearnings(auth))?.some(
+      (l) => l.id === placement.item.id,
+    );
+    if (!own) return {};
+  }
+  return { item: placement.item, action: placement.action };
+}
+
 /**
  * A person confirms an entry an agent saved with no person present. Its learning (the pending
- * one, or the person's corrected one) is written to the person's Atlas memory and linked, so
- * the entry is theirs in full; without one it applies to its own element only.
+ * one, or the person's corrected one) is placed in the person's Atlas memory by the memory agent
+ * (or stored as written when it cannot be) and linked, so the entry is theirs in full; without
+ * one it applies to its own element only. With group memory, a confirmation that contradicts
+ * teammates' decisions waits for the person (overrides), as a save does.
  */
 export const confirm: LocalHandler = async (args, auth) => {
   const id = text(args.path_params?.id);
   const body = (args.body ?? {}) as Record<string, unknown>;
   let created: FpLearning | undefined;
+  let placedAction: string | undefined;
   let learningId = text(body.learningId) || undefined;
   // Sent with the id: the accessibility API checks that a learning backing another rule names it.
   let learningTitle: string | undefined;
@@ -587,33 +747,61 @@ export const confirm: LocalHandler = async (args, auth) => {
         `learningId ${learningId} is not one of the person's false-positive learnings; list them with get_fp_learnings.`,
       );
   }
-  if (body.learning !== undefined) {
-    const learning = checkedLearning(body.learning);
-    if (typeof learning === "string") return refused(422, learning);
+  const asWritten = async (learning: { title: string; text: string }) => {
     const write = await createLearning(auth, { ...learning, source: "stated" });
     if (!write.ok || !write.item)
       return refused(
         write.status === 409 ? 409 : 503,
         write.status === 409
-          ? `The user's learnings are full. Reuse one (learningId), or make room with revise_fp_learnings, then confirm again; or confirm without learning to keep it for its own element only.`
+          ? LEARNINGS_FULL_ON_CONFIRM
           : `The learning could not be saved to the user's BrowserStack AI memory (${write.message ?? `HTTP ${write.status}`}). Confirm without learning to keep it for its own element only.`,
       );
     created = write.item;
     learningId = created.id;
     learningTitle = created.title;
+    placedAction = "add";
+    return undefined;
+  };
+  let approved: { title: string; text: string } | undefined;
+  if (body.learning !== undefined) {
+    const learning = checkedLearning(body.learning);
+    if (typeof learning === "string") return refused(422, learning);
+    approved = learning;
+    const placed = await placeForConfirm(auth, id, learning, body);
+    if (placed.refusal) return placed.refusal;
+    if (placed.item) {
+      learningId = placed.item.id;
+      learningTitle = placed.item.title;
+      placedAction = placed.action;
+      if (placed.action === "add") created = placed.item;
+    } else {
+      const refusal = await asWritten(learning);
+      if (refusal) return refusal;
+    }
   }
-  const resp = await a11y(
-    "post",
-    `/feedback/${encodeURIComponent(id)}/confirm`,
-    auth,
-    {
+  const post = () =>
+    a11y("post", `/feedback/${encodeURIComponent(id)}/confirm`, auth, {
       ...(text(body.userStatement)
         ? { userStatement: text(body.userStatement) }
         : {}),
       ...(learningId ? { learningId } : {}),
       ...(learningId && learningTitle ? { learningTitle } : {}),
-    },
-  );
+      ...(Array.isArray(body.overrides) && body.overrides.length
+        ? { overrides: body.overrides }
+        : {}),
+    });
+  let resp = await post();
+  // The accessibility API re-checks the link (verdict, rule, site group) and may refuse a learning
+  // the memory agent reused or merged: store the approved text as written and confirm once more.
+  if (
+    resp.status === 422 &&
+    approved &&
+    (placedAction === "reuse" || placedAction === "merge")
+  ) {
+    const refusal = await asWritten(approved);
+    if (refusal) return refusal;
+    resp = await post();
+  }
   if (resp.status === NO_ANSWER) {
     // It may have been confirmed: keep the learning, and have the retry link it, never a twin.
     if (created)
@@ -627,7 +815,16 @@ export const confirm: LocalHandler = async (args, auth) => {
   }
   if ((resp.status < 200 || resp.status >= 300) && created)
     await deleteLearning(auth, created.id);
-  return answer(resp.status, resp.body);
+  const ok = resp.status >= 200 && resp.status < 300;
+  if (!ok || !resp.body?.data || !placedAction || !learningId)
+    return answer(resp.status, resp.body);
+  return answer(resp.status, {
+    ...resp.body,
+    data: {
+      ...resp.body.data,
+      learning: { action: placedAction, id: learningId, title: learningTitle },
+    },
+  });
 };
 
 /** Read the memory with each learning's own words. */
@@ -646,12 +843,27 @@ export const read: LocalHandler = async (args, auth) => {
   if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
     return passThrough(resp);
   const groups = resp.body.data.groups as FpGroup[];
-  const learnings = groups.some((g) => g.learningId)
-    ? await listLearnings(auth)
-    : [];
+  const teamIds = groups
+    .filter((g) => g.learningId && !g.savedByYou)
+    .map((g) => g.learningId as string);
+  const [learnings, team] = await Promise.all([
+    groups.some((g) => g.learningId && g.savedByYou)
+      ? listLearnings(auth)
+      : Promise.resolve([] as FpLearning[]),
+    resp.body.data.groupMemory === true && teamIds.length
+      ? readTeamLearnings(auth, teamIds)
+      : Promise.resolve(undefined),
+  ]);
   return answer(200, {
     ...resp.body,
-    data: { ...resp.body.data, groups: withLearnings(groups, learnings) },
+    data: {
+      ...resp.body.data,
+      groups: withLearnings(
+        groups,
+        learnings,
+        resp.body.data.groupMemory === true ? (team ?? null) : undefined,
+      ),
+    },
   });
 };
 

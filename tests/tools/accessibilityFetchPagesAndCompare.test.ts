@@ -318,7 +318,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 503\).*Try again/);
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 503\), so the run before run 5520318 is not known and nothing was compared\. Try again/);
     expect(text(result)).not.toMatch(/first run/);
     // Left to the failed page's status, so not tagged as the caller's.
     expect(m.markCallerFault).not.toHaveBeenCalled();
@@ -331,10 +331,20 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/run list of scan 7310042 answered HTTP 404: the scan was not found, or is not visible to this account.*Check the scanId/);
+    expect(text(result)).toMatch(/run list of scan 7310042 answered HTTP 404: the scan was not found, or is not visible to this account, so the run before run 5520318 is not known and nothing was compared\. Check the scanId/);
     expect(text(result)).not.toMatch(/Try again/);
     // The 404 itself files it as the caller's; no mark is needed.
     expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("points a run list refused for this account (403) at the scanId too", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 403 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/answered HTTP 403: the scan was not found, or is not visible to this account.*Check the scanId/);
+    expect(text(result)).not.toMatch(/Try again/);
   });
 
   it("points a run list refused for its credentials at the credentials, not the scanId", async () => {

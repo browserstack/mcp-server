@@ -854,6 +854,17 @@ describe("AccessibilityReportFetcher scan run history", () => {
     await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 500 });
   });
 
+  it("ends the run list at a page that says it has more but names no next page, or has no pagination", async () => {
+    get.mockResolvedValueOnce(
+      ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z" }], pagination: { hasNext: true, nextPage: null } }),
+    );
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+
+    get.mockResolvedValueOnce(ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z" }] }));
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it("reads a 2xx run list page with no data as unreadable, with its status, rather than throwing", async () => {
     get.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, data: null } });
 

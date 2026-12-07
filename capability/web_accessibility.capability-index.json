@@ -8051,6 +8051,9 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "alreadySaved": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -8114,6 +8117,9 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "alreadySaved": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -8628,7 +8634,81 @@
           "data.summary",
           "data.question",
           "data.note"
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Revised, or a question for the user: data.changes lists what was applied.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "op": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "sites": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "entries": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$response": "Unauthorized"
+          },
+          "403": {
+            "$response": "FpMemoryDisabled"
+          },
+          "404": {
+            "description": "The learning is not one of the user's."
+          },
+          "422": {
+            "description": "The revision was refused: the reason says why."
+          },
+          "502": {
+            "description": "The memory agent's answer could not be applied."
+          },
+          "503": {
+            "description": "The user's BrowserStack AI memory could not be read or written; retry."
+          }
+        }
       },
       {
         "name": "get_custom_dashboard_conformance_summary",

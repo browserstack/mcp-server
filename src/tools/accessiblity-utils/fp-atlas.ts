@@ -210,11 +210,12 @@ export interface PlaceRequest {
   entry: Record<string, unknown>;
   usage: LearningUsage[];
   /**
-   * Group memory: teammates' learnings on this rule and these sites. Atlas reads them (same
-   * account only) and answers ask, naming them in conflictsWith, when this learning says the
-   * opposite about the same elements. Read-only: they are never reused, merged or changed.
+   * Group memory: teammates' learnings on this rule and these sites, with who saved them (the
+   * accessibility API knows names; Atlas does not). Atlas reads their text by id (same account
+   * only) and answers ask, naming them in conflictsWith, when this learning says the opposite
+   * about the same elements. Read-only: they are never reused, merged or changed.
    */
-  teammateLearningIds?: string[];
+  teammates?: { id: string; savedBy?: string }[];
   /** Of those, the ones the user chose to go against: not asked about again. */
   overrides?: string[];
 }

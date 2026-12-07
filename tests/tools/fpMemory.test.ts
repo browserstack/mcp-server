@@ -728,7 +728,11 @@ describe("group memory", () => {
       status: 200,
       data: {
         success: true,
-        data: { groups: [group(), teammate()], groupMemory: true, moreTeamByRule: { "role-required": 2 } },
+        data: {
+          groups: [group(), teammate()],
+          groupMemory: true,
+          moreTeamByRule: { "role-required": 2 },
+        },
       },
     });
     listLearnings.mockResolvedValue([LEARNING]);
@@ -749,7 +753,9 @@ describe("group memory", () => {
     expect(view.records[0]).not.toHaveProperty("saved_fp");
     expect(view.lead.join(" ")).toContain("marked teammate_fp");
     expect(view.notes).toContain(FP_TEAM_NOTE);
-    const shown = view.notes.find((n) => n.includes("False-positive learnings for this report"))!;
+    const shown = view.notes.find((n) =>
+      n.includes("False-positive learnings for this report"),
+    )!;
     expect(shown).toContain(THEIRS.text);
     expect(shown).toContain("Dev B");
   });
@@ -781,13 +787,19 @@ describe("group memory", () => {
 
   it("leaves out a teammate's decision that went against the user's own, and where the user overrode one", () => {
     const against = applyMemory(
-      withTeam([teammate({ disagreesWithYou: [{ learningId: "mem_header" }] })]),
+      withTeam([
+        teammate({ disagreesWithYou: [{ learningId: "mem_header" }] }),
+      ]),
       [issue()],
       PAGE,
     );
     expect(against.records[0]).not.toHaveProperty("teammate_fp");
 
-    const hidden = applyMemory(withTeam([teammate({ hiddenOn: [SITE] })]), [issue()], PAGE);
+    const hidden = applyMemory(
+      withTeam([teammate({ hiddenOn: [SITE] })]),
+      [issue()],
+      PAGE,
+    );
     expect(hidden.records[0]).not.toHaveProperty("teammate_fp");
   });
 

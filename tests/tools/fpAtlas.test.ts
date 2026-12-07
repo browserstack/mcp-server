@@ -168,8 +168,14 @@ describe("group memory", () => {
 
     const sent = api.post.mock.calls[0][0];
     expect(sent.url).toBe("https://atlas.test/api/memory/fp-learnings/read");
-    expect(sent.body).toEqual({ product: "a11y", agent: "fp-review", ids: ["mem_b", "mem_c"] });
-    expect([...team!.entries()]).toEqual([["mem_b", { id: "mem_b", title: "t", text: "x", userId: "102" }]]);
+    expect(sent.body).toEqual({
+      product: "a11y",
+      agent: "fp-review",
+      ids: ["mem_b", "mem_c"],
+    });
+    expect([...team!.entries()]).toEqual([
+      ["mem_b", { id: "mem_b", title: "t", text: "x", userId: "102" }],
+    ]);
   });
 
   it("asks nothing for no ids, and is undefined when Atlas cannot be read", async () => {
@@ -184,7 +190,11 @@ describe("group memory", () => {
 
   it("sends teammates' learnings to place, and reads the ones an ask contradicts", async () => {
     api.post.mockResolvedValue(
-      reply(200, { action: "ask", question: "Dev B says these are real?", conflictsWith: ["mem_b", 7] }),
+      reply(200, {
+        action: "ask",
+        question: "Dev B says these are real?",
+        conflictsWith: ["mem_b", 7],
+      }),
     );
 
     const placed = await placeLearning(AUTH, {
@@ -193,11 +203,18 @@ describe("group memory", () => {
       source: "stated",
       entry: {},
       usage: [],
-      teammateLearningIds: ["mem_b"],
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
       overrides: [],
     });
 
-    expect(api.post.mock.calls[0][0].body).toMatchObject({ teammateLearningIds: ["mem_b"], overrides: [] });
-    expect(placed).toEqual({ kind: "ask", question: "Dev B says these are real?", conflictsWith: ["mem_b"] });
+    expect(api.post.mock.calls[0][0].body).toMatchObject({
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
+      overrides: [],
+    });
+    expect(placed).toEqual({
+      kind: "ask",
+      question: "Dev B says these are real?",
+      conflictsWith: ["mem_b"],
+    });
   });
 });

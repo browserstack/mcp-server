@@ -259,6 +259,21 @@ function teamOverrides(
   return body.overrides.map(String).filter((id) => team.savedBy.has(id));
 }
 
+/** What the memory agent gets about teammates: their learnings, and the ones overridden. */
+function teamFields(
+  body: Record<string, unknown>,
+  team?: TeamContext,
+): { teammates?: { id: string; savedBy?: string }[]; overrides?: string[] } {
+  if (!team?.ids.length) return {};
+  return {
+    teammates: team.ids.map((id) => {
+      const by = team.savedBy.get(id)?.join(", ");
+      return by ? { id, savedBy: by } : { id };
+    }),
+    overrides: teamOverrides(body, team),
+  };
+}
+
 /**
  * The memory agent found the learning contradicts teammates' learnings: the save waits for the
  * user, who may go against them (overrides). 409, as the accessibility API answers a conflict.
@@ -411,12 +426,7 @@ export const submit: LocalHandler = async (args, auth) => {
       source: "stated",
       entry,
       usage,
-      ...(team?.ids.length
-        ? {
-            teammateLearningIds: team.ids,
-            overrides: teamOverrides(body, team),
-          }
-        : {}),
+      ...teamFields(body, team),
     });
     // Atlas's answer is a model's: link only one of the user's own FP learnings, and widen the
     // entry only onto sites that learning's entries already cover (the accessibility API then
@@ -680,9 +690,7 @@ async function placeForConfirm(
     source: "stated",
     entry,
     usage,
-    ...(team?.ids.length
-      ? { teammateLearningIds: team.ids, overrides: teamOverrides(body, team) }
-      : {}),
+    ...teamFields(body, team),
   });
   if (placement.kind === "ask")
     return {

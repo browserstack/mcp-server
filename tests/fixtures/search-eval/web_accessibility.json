@@ -4,7 +4,7 @@
   "cases": [
     {
       "group": "fp-memory",
-      "q": "the false positive I flagged earlier still shows up, confirm it is not a real issue",
+      "q": "a CI agent saved a false positive pending review, confirm it as mine",
       "name": "confirm_false_positive_feedback",
       "maxRank": 1
     },

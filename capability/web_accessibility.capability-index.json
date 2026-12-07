@@ -8513,10 +8513,13 @@
           "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
           "Read-only: the memory agent places new learnings on save; change saved ones with revise_fp_learnings.",
           "A learning stays with its usedOnSites; when the user says a pattern holds on another site of the same company too, say so in learningNotes when saving there.",
-          "Learnings are the user's own; no one else reads them."
+          "Learnings are the user's own; no one else reads them.",
+          "data.usagePartial or data.usageUnknown: the usage shown may be incomplete or missing, so a site not listed or a zero count does not prove a learning is unused there."
         ],
         "returns": [
-          "data.items"
+          "data.items",
+          "data.usagePartial",
+          "data.usageUnknown"
         ],
         "responses": {
           "200": {
@@ -8558,9 +8561,21 @@
                           },
                           "entries": {
                             "type": "integer"
+                          },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         }
                       }
+                    },
+                    "usagePartial": {
+                      "type": "string"
+                    },
+                    "usageUnknown": {
+                      "type": "string"
                     }
                   }
                 }
@@ -8635,11 +8650,13 @@
           "data.changes",
           "data.summary",
           "data.question",
-          "data.note"
+          "data.note",
+          "data.ignored",
+          "data.unfinished"
         ],
         "responses": {
           "200": {
-            "description": "Revised, or a question for the user: data.changes lists what was applied.",
+            "description": "Revised, or a question for the user: data.changes lists what was applied. success is false when part of it was not finished: data.unfinished names it (for a forgotten learning, the delete is applied and detachError says its entries were not detached), so report that part separately.",
             "schema": {
               "type": "object",
               "properties": {
@@ -8673,7 +8690,37 @@
                             }
                           },
                           "entries": {
+                            "type": "object",
+                            "description": "For addSites/removeSites: the result of the change in the user's saved decisions, or error if it was not applied.",
+                            "properties": {
+                              "learningId": {
+                                "type": "string"
+                              },
+                              "entriesChanged": {
+                                "type": "integer"
+                              },
+                              "entriesRevoked": {
+                                "type": "integer"
+                              },
+                              "duplicatesRevoked": {
+                                "type": "integer"
+                              },
+                              "sites": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "error": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "detachedEntries": {
                             "type": "integer"
+                          },
+                          "detachError": {
+                            "type": "string"
                           }
                         }
                       }
@@ -8685,6 +8732,12 @@
                       "type": "string"
                     },
                     "note": {
+                      "type": "string"
+                    },
+                    "ignored": {
+                      "type": "string"
+                    },
+                    "unfinished": {
                       "type": "string"
                     }
                   }

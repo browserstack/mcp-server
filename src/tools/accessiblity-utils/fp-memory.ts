@@ -55,8 +55,13 @@ const STALE_SHOWN = 10;
 export const LATER_CHARACTERS = 10_000;
 const LATER_SNIPPET_CHARACTERS = 120;
 
-/** The accessibility API hashes the same prefix (FalsePositiveMemoryV2Service.snippet_hash). */
-const SNIPPET_HASHED = 200;
+/**
+ * An exact match hashes the part of an issue's HTML the answer shows: an agent saves a copy of
+ * that part, and all of it tells apart elements that differ only after their first characters.
+ * Keep it equal to report-parser.ts SNIPPET_CHARACTERS. The accessibility API hashes the same
+ * part (FalsePositiveMemoryV2Service.snippet_hash).
+ */
+const SNIPPET_HASHED = 400;
 const ANSWER_ELLIPSIS = /… \(\d+ more characters in the CSV\)$/;
 const PAGE_LEVEL_TAGS = new Set(["html", "body"]);
 const ALL_SITES = "all my sites";
@@ -117,15 +122,18 @@ export function accessibilityAuthHeader(auth: Auth): string {
 
 /** The issue's snippet, normalized and hashed as the accessibility API does at save. */
 export function snippetHash(snippet: string | undefined): string | undefined {
-  const text = (snippet ?? "")
+  // Cut before spaces collapse, as the answer cuts, so a copy with its spacing changed matches.
+  let shown = (snippet ?? "")
     .replace(ANSWER_ELLIPSIS, "")
+    .replace(/…$/, "")
+    .slice(0, SNIPPET_HASHED);
+  // Never half an emoji: the API cuts whole characters.
+  if (/[\uD800-\uDBFF]$/.test(shown)) shown = shown.slice(0, -1);
+  const text = shown
     .replace(/[ \t\n\r\f\v]+/g, " ")
     .replace(/^[ \t\n\r\f\v\0]+|[ \t\n\r\f\v\0]+$/g, "");
   if (!text) return undefined;
-  return createHash("sha256")
-    .update(Array.from(text).slice(0, SNIPPET_HASHED).join(""))
-    .digest("hex")
-    .slice(0, 16);
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 function tagOf(snippet: string | undefined): string | undefined {

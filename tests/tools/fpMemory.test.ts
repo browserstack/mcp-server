@@ -66,7 +66,9 @@ function group(extra: Partial<FpGroup> = {}): FpGroup {
     );
   const pages = [
     ...(built.examples ?? []).flatMap((e) => ("path" in e ? [e.path] : [])),
-    ...(built.element?.pageUrl ? [new URL(built.element.pageUrl).pathname] : []),
+    ...(built.element?.pageUrl
+      ? [new URL(built.element.pageUrl).pathname]
+      : []),
   ];
   if (built.snippetHashes && pages.length && !("snippetHashPages" in extra))
     built.snippetHashPages = Object.fromEntries(
@@ -112,8 +114,51 @@ describe("snippetHash", () => {
     expect(
       snippetHash('<img src="/logo.svg">… (120 more characters in the CSV)'),
     ).toBe("35a6e768bb744e5a");
-    expect(snippetHash("<div>" + "é".repeat(300))).toBe("86743cfe54d26c0b");
+    expect(snippetHash("<div>" + "é".repeat(300))).toBe("6a88844cb0fe9aef");
+    // Cut in UTF-16 units, as the answer cuts: an emoji takes two.
+    expect(snippetHash("<div>" + "\u{1F600}".repeat(300))).toBe(
+      "dea6354ab57b4180",
+    );
+    expect(
+      snippetHash(
+        '<button class="' + "px-4 ".repeat(60) + '">' + "x".repeat(300),
+      ),
+    ).toBe("014a08396f2491a2");
     expect(snippetHash("  ")).toBeUndefined();
+  });
+
+  it("hashes the part of the HTML the answer shows, so the agent's copy of it matches the whole", () => {
+    const full =
+      '<button class="' +
+      "inline-flex  items-center\n ".repeat(20) +
+      '">' +
+      "x".repeat(300);
+    const shown = full.slice(0, 400);
+    const whole = snippetHash(full);
+
+    expect(
+      snippetHash(
+        `${shown}… (${full.length - 400} more characters in the CSV)`,
+      ),
+    ).toBe(whole);
+    expect(snippetHash(`${shown}…`)).toBe(whole);
+    expect(snippetHash(shown.replace(/\s+/g, " "))).toBe(whole);
+  });
+
+  it("tells apart elements that differ only after their first 200 characters", () => {
+    const classes =
+      "inline-flex items-center rounded-md px-4 py-2 text-sm font-medium ".repeat(
+        4,
+      );
+    expect(
+      snippetHash(
+        `<button class="${classes}" data-action="save">Save</button>`,
+      ),
+    ).not.toBe(
+      snippetHash(
+        `<button class="${classes}" data-action="delete">Delete</button>`,
+      ),
+    );
   });
 });
 
@@ -265,7 +310,13 @@ describe("applyMemory", () => {
     const at = (html: string, url: string) =>
       applyMemory(
         memory([saved], { learnings: new Map() }),
-        [issue({ issue_type: "bypass", HTML_snippet: html, affected_page: url })],
+        [
+          issue({
+            issue_type: "bypass",
+            HTML_snippet: html,
+            affected_page: url,
+          }),
+        ],
         url,
       ).records[0];
     expect(at(de, `https://${SITE}/de`)).toMatchObject({

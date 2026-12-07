@@ -166,7 +166,8 @@ export function samePage(url: string): string {
 /**
  * How much of an issue's HTML snippet a page hands out. A snippet can be an element's whole
  * markup (thousands of characters for a container), which took most of a page by itself;
- * its opening tag, which says which element it is, comes first.
+ * its opening tag, which says which element it is, comes first. FP memory's exact match hashes
+ * this same part (fp-memory.ts SNIPPET_HASHED): change both together.
  */
 const SNIPPET_CHARACTERS = 400;
 

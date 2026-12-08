@@ -20,7 +20,19 @@ import dotenv from "dotenv";
 export function loadEnv(env: NodeJS.ProcessEnv = process.env): void {
   const configPath = env.DOTENV_CONFIG_PATH?.trim();
   if (configPath) {
-    dotenv.config({ path: configPath, processEnv: env, quiet: true });
+    const result = dotenv.config({
+      path: configPath,
+      processEnv: env,
+      quiet: true,
+    });
+    if (result.error) {
+      // Surface an unreadable file on stderr so the operator is not left chasing
+      // the later "… is required" error. Never stdout: that is the stdio
+      // transport's JSON-RPC channel.
+      console.error(
+        `DOTENV_CONFIG_PATH=${configPath} could not be read: ${result.error.message}`,
+      );
+    }
   }
 }
 

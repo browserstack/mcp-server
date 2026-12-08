@@ -64,4 +64,27 @@ describe("loadEnv", () => {
     }
     expect(logCallCount).toBe(0);
   });
+
+  it("warns on stderr, not stdout, when the configured file cannot be read", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-loadenv-"));
+    const missing = path.join(dir, "does-not-exist.env");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    let logCallCount: number;
+    let errArgs: unknown[][];
+    try {
+      const env: NodeJS.ProcessEnv = { DOTENV_CONFIG_PATH: missing };
+      loadEnv(env);
+      // Capture before mockRestore(), which clears the recorded calls.
+      logCallCount = log.mock.calls.length;
+      errArgs = err.mock.calls;
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(logCallCount).toBe(0);
+    expect(errArgs).toHaveLength(1);
+    expect(String(errArgs[0][0])).toContain(missing);
+  });
 });

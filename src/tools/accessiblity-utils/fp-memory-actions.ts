@@ -189,17 +189,25 @@ type Usage = LearningUsage[] & { partial?: boolean };
  * so entries saved without one never crowd them out. `partial` marks a read the API cut short:
  * what is listed is right, but more may exist.
  */
-async function learningUsage(
-  auth: Auth,
-): Promise<{ usage?: Usage; failed?: { status: number; body: any } }> {
+async function learningUsage(auth: Auth): Promise<{
+  usage?: Usage;
+  /** Each learning's entry ids, kept out of usage: usage is sent to the memory agent. */
+  entryIdsOf?: Map<string, string[]>;
+  failed?: { status: number; body: any };
+}> {
   const resp = await a11y("get", "/memory?limit=100&learned=true", auth);
   if (resp.status !== 200 || !Array.isArray(resp.body?.data?.groups))
     return { failed: resp };
   const data = resp.body.data;
   const groups: FpGroup[] = data.groups;
   const byId = new Map<string, LearningUsage>();
+  const entryIdsOf = new Map<string, string[]>();
   for (const group of groups) {
     if (!group.learningId) continue;
+    entryIdsOf.set(group.learningId, [
+      ...(entryIdsOf.get(group.learningId) ?? []),
+      ...(Array.isArray(group.entryIds) ? group.entryIds : []),
+    ]);
     const usage = byId.get(group.learningId) ?? {
       learningId: group.learningId,
       rules: [],
@@ -218,7 +226,7 @@ async function learningUsage(
   const usage: Usage = [...byId.values()];
   if (data.truncated === true || Object.keys(data.moreByRule ?? {}).length)
     usage.partial = true;
-  return { usage };
+  return { usage, entryIdsOf };
 }
 
 /** Teammates' learnings on a rule and sites, for the memory agent to check a new one against. */
@@ -1124,7 +1132,7 @@ export const revise: LocalHandler = async (args, auth) => {
     learning = checked;
   }
   const learningId = text(body.learningId) || undefined;
-  const { usage, failed } = await learningUsage(auth);
+  const { usage, entryIdsOf, failed } = await learningUsage(auth);
   if (!usage) return passThrough(failed!);
   // Read before the memory agent runs: a learning it forgets is gone from Atlas afterwards,
   // and its entries still need detaching.
@@ -1175,11 +1183,16 @@ export const revise: LocalHandler = async (args, auth) => {
       error: null,
     });
   }
-  if (!revision.changes.length && !revision.question)
+  if (!revision.changes.length && !revision.question) {
+    // Saved decisions without a learning (a confirmed_real one, say) are not the memory agent's.
+    const named = [...new Set(brief.match(/\bfp_[A-Za-z0-9]+/g) ?? [])];
     return refused(
       502,
-      "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words.",
+      named.length
+        ? `The memory agent made no change, so the user's learnings are unchanged. To remove the saved decisions ${named.join(", ")}, revoke each with revoke_false_positive_feedback.`
+        : "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words. To remove a saved decision that is not a learning (confirmed_real, say), revoke it with revoke_false_positive_feedback.",
     );
+  }
   // As on save, the memory agent's answer is a model's: act only on the user's own FP
   // learnings, and add only hosts of the same company as the sites a learning is used on.
   const ignored: string[] = [];
@@ -1251,10 +1264,41 @@ export const revise: LocalHandler = async (args, auth) => {
             note: "Entries that used a forgotten learning now apply to their own element only; revoke them too if they no longer hold.",
           }
         : {}),
+      ...undoHint(changes, entryIdsOf),
     },
     error: null,
   });
 };
+
+/** Most entry ids named in revise's teammates note. */
+const UNDO_IDS_SHOWN = 20;
+
+/**
+ * Forgetting a learning, or taking a site off it, keeps hidden any teammates' decisions its
+ * entries went against (group memory): say so, and how to show them again, so the agent does
+ * not tell the user they apply again.
+ */
+function undoHint(
+  changes: Record<string, unknown>[],
+  entryIdsOf: Map<string, string[]> | undefined,
+): { teammates?: string } {
+  const ids = [
+    ...new Set(
+      changes
+        .filter((c) => c.op === "delete" || c.op === "removeSites")
+        .flatMap((c) => entryIdsOf?.get(String(c.id)) ?? []),
+    ),
+  ];
+  if (!ids.length) return {};
+  const shown = ids.slice(0, UNDO_IDS_SHOWN).join(", ");
+  const more =
+    ids.length > UNDO_IDS_SHOWN
+      ? ` (and ${ids.length - UNDO_IDS_SHOWN} more)`
+      : "";
+  return {
+    teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too): ${shown}${more}.`,
+  };
+}
 
 /** web_accessibility capabilities this server runs itself, by name. */
 export const FP_LOCAL_HANDLERS: Record<string, LocalHandler> = {

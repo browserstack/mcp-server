@@ -1224,6 +1224,93 @@ describe("the learnings", () => {
     expect((result.http_response.body as any).error[0]).toContain(
       "learnings are unchanged",
     );
+    expect((result.http_response.body as any).error[0]).toContain(
+      "revoke_false_positive_feedback",
+    );
+  });
+
+  it("points a request about saved decisions by id to the revoke tool when the memory agent changes nothing", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [] });
+
+    const result = await revise(
+      {
+        body: {
+          brief:
+            "The user wants fp_abc12 and fp_def34 removed, fp_abc12 first.",
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(502);
+    expect((result.http_response.body as any).error[0]).toContain(
+      "saved decisions fp_abc12, fp_def34, revoke each with revoke_false_positive_feedback",
+    );
+  });
+
+  it("says teammates' decisions stay hidden after a forget or a site taken off, and names the entries to revoke", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [
+            { ...GROUPS[0], entryIds: ["fp_a1", "fp_a2"] },
+            {
+              learningId: "mem_b",
+              ruleCode: "aria-allowed-attr",
+              verdict: "false_positive",
+              sites: ["www.shop.example"],
+              entryCount: 1,
+              entryIds: ["fp_b1"],
+            },
+          ],
+        },
+      }),
+    );
+    forgetInAtlas("mem_b");
+    reviseInAtlas({
+      kind: "done",
+      changes: [
+        { op: "removeSites", id: "mem_a", sites: ["www.shop.example"] },
+        { op: "delete", id: "mem_b" },
+      ],
+    });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 1 } }),
+    );
+
+    const result = await revise(
+      { body: { brief: "Forget the header one and take the shop off." } },
+      AUTH,
+    );
+
+    const data = (result.http_response.body as any).data;
+    expect(data.teammates).toContain("Do not say they apply again");
+    expect(data.teammates).toContain("restoreTeammates: true");
+    expect(data.teammates).toContain("fp_a1, fp_a2, fp_b1");
+    expect(atlas.reviseLearnings.mock.calls[0][1].usage[0]).not.toHaveProperty(
+      "entryIds",
+    );
+  });
+
+  it("adds no teammates note when only a learning's text changes", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "done",
+      changes: [
+        { op: "update", id: "mem_a", title: "t", text: "x. Not FP: y" },
+      ],
+    });
+
+    const result = await revise(
+      { body: { brief: "The user reworded the header learning." } },
+      AUTH,
+    );
+
+    expect((result.http_response.body as any).data.teammates).toBeUndefined();
   });
 
   it("detaches a deleted learning's entries a batch per call until none remain", async () => {

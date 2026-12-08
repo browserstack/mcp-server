@@ -768,7 +768,65 @@ function claimingSentences(summary: string | undefined): string {
     .join(" ");
 }
 
+/**
+ * The product that serves `product`'s request for a term in `text`, per `serves_for`.
+ *
+ * `context` is read for the terms only, never for product names: the user's quote can name
+ * Test Management while the agent's query is the part that says "dashboard".
+ */
+function servedBy(
+  products: Record<string, ProductIndex>,
+  product: string,
+  text: string,
+): { product: string; term: string } | undefined {
+  const said = ` ${terms(text).map(singular).join(" ")} `;
+  // The product keeps a longer phrase of its own: tm's "dashboard analytics" is tm's.
+  const kept = (products[product]?.routing_terms ?? [])
+    .map((word) => terms(word).map(singular).join(" "))
+    .filter((key) => key && said.includes(` ${key} `));
+  for (const [server, index] of Object.entries(products))
+    for (const rule of index.serves_for ?? []) {
+      if (rule.product !== product) continue;
+      for (const term of rule.terms) {
+        const key = terms(term).map(singular).join(" ");
+        if (!key || !said.includes(` ${key} `)) continue;
+        if (kept.some((own) => ` ${own} `.includes(` ${key} `))) continue;
+        return { product: server, term: key };
+      }
+    }
+  return undefined;
+}
+
 export function ambiguousProducts(
+  products: Record<string, ProductIndex>,
+  query: string | undefined,
+  context?: string,
+): ProductAmbiguity {
+  const found = ambiguousProductsByWords(products, query);
+  const text = `${query ?? ""} ${context ?? ""}`;
+  if (found.settled) {
+    const server = servedBy(products, found.settled, text);
+    return server
+      ? { ...found, settled: server.product, because: [server.term] }
+      : found;
+  }
+  if (found.products.length > 1) {
+    const handed = new Set(
+      found.products.map((p) => servedBy(products, p, text)?.product ?? p),
+    );
+    if (handed.size === 1)
+      return {
+        products: [],
+        terms: [],
+        settled: [...handed][0],
+        because: found.terms,
+      };
+    return { ...found, products: [...handed].sort() };
+  }
+  return found;
+}
+
+function ambiguousProductsByWords(
   products: Record<string, ProductIndex>,
   query: string | undefined,
 ): ProductAmbiguity {
@@ -1158,6 +1216,7 @@ export interface ProductAnchor {
 export function productAnchors(
   products: Record<string, ProductIndex>,
   text: string | undefined,
+  context?: string,
 ): ProductAnchor {
   const none: ProductAnchor = { products: [], terms: [] };
   if (terms(text).length === 0) return none;
@@ -1234,6 +1293,18 @@ export function productAnchors(
     )
       continue;
     claim(product, key);
+  }
+
+  // A product the words named whose request another product serves is that product's.
+  for (const product of [...found.keys()]) {
+    const server = servedBy(
+      products,
+      product,
+      `${text ?? ""} ${context ?? ""}`,
+    );
+    if (!server) continue;
+    found.delete(product);
+    claim(server.product, server.term);
   }
 
   return {

@@ -19,6 +19,16 @@
       "triage",
       "build summary"
     ],
+    "serves_for": [
+      {
+        "product": "tm",
+        "terms": [
+          "dashboard",
+          "dashboard view",
+          "dashboard widget"
+        ]
+      }
+    ],
     "summary": "BrowserStack Test Reporting & Analytics (TRA, aka Test Observability): ingest, investigate and report on automated test runs. A build groups the test runs of one CI/SDK execution; each run carries status, logs, errors, hooks and AI root-cause analysis. Everything is scoped to a project. Read builds and runs; filter and search them; manage dashboards, custom views and saved reports; configure quality gates, webhooks, notifications, CI triggers and integrations; and read stability, performance, flakiness and unique-error analytics. Tests are REPORTED here, not executed here - execution happens in your runner or another BrowserStack product and is pushed in via the SDK. Access-key auth reaches only the /ext/v1 external API; everything else needs a session or service credential. Each run records its result on the browser, device, OS and environment it ran on, under the app version and the build tags it was pushed with, and a failure can be linked to an issue. Saved reports can be scheduled. Destructive capabilities need explicit human approval.",
     "auth": {
       "type": "oauth2"
@@ -7167,20 +7177,8 @@
           {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED even though this listing does not use the project to filter results \u2014 the controller resolves a project before every handler and 400s with 'One of `project_id`, `project_name` or `project_identifier` is required' when none is given."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of project_id / project_name / project_identifier."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of project_id / project_name / project_identifier."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           },
           {
             "name": "source",
@@ -7253,20 +7251,8 @@
           {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED: it both resolves the project and is the resource the DASHBOARD_CREATE permission check runs against."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of project_id / project_name / project_identifier."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of project_id / project_name / project_identifier."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "body": [
@@ -7417,20 +7403,8 @@
           {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED (controller-wide project resolver)."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "returns": [
@@ -7480,22 +7454,21 @@
         ],
         "query": [
           {
+            "name": "source",
+            "type": "string",
+            "required": false,
+            "default": "TO",
+            "values": [
+              "TO",
+              "TCM"
+            ],
+            "description": "TO = Test Observability, TCM = Test Management. Decides which kind of id `project_id` is."
+          },
+          {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED: it resolves the project and drives the DASHBOARD_UPDATE permission check."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "body": [
@@ -7576,22 +7549,21 @@
         ],
         "query": [
           {
+            "name": "source",
+            "type": "string",
+            "required": false,
+            "default": "TO",
+            "values": [
+              "TO",
+              "TCM"
+            ],
+            "description": "TO = Test Observability, TCM = Test Management. Decides which kind of id `project_id` is."
+          },
+          {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED: it resolves the project and drives the DASHBOARD_CREATE permission check."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "body": [
@@ -7643,22 +7615,21 @@
         "intent": "List the catalogue of widget types that can be added to a dashboard view (the 'add widget' palette) with their display names.",
         "query": [
           {
+            "name": "source",
+            "type": "string",
+            "required": false,
+            "default": "TO",
+            "values": [
+              "TO",
+              "TCM"
+            ],
+            "description": "TO = Test Observability, TCM = Test Management. Decides which kind of id `project_id` is."
+          },
+          {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED by the controller-wide resolver even though this static catalogue does not use it."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "returns": [
@@ -7713,22 +7684,21 @@
         ],
         "query": [
           {
+            "name": "source",
+            "type": "string",
+            "required": false,
+            "default": "TO",
+            "values": [
+              "TO",
+              "TCM"
+            ],
+            "description": "TO = Test Observability, TCM = Test Management. Decides which kind of id `project_id` is."
+          },
+          {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED (controller-wide resolver); the custom fields returned are this project's."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "returns": [
@@ -7805,20 +7775,8 @@
           {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED. The resolved project OVERWRITES whatever `filters.projects` is in the body."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "body": [
@@ -7958,7 +7916,7 @@
           "POST but READ-ONLY (@ReadOnly) \u2014 it fetches filter values and changes nothing.",
           "The value set is chosen by `filterKey`, and `widgetKey` must also be present (both are @NotNull); the two are separate fields and the server dispatches on filterKey.",
           "Pagination params are `page` and `per_page` (default 30), NOT `p`/`count`. `data` is a map keyed by bucket (`suggested`, `others`), each a list of value structs - the same shape as search_widget_filter_values. `fullList` and `info` can be null; continue with suggestedAfterKey / othersAfterKey.",
-          "`filters.projects` is always replaced by the project from the query params, so passing project ids in the body is ignored \u2014 set the project via project_id/project_name/project_identifier.",
+          "`filters.projects` is always replaced by the project from the query params, so passing project ids in the body is ignored \u2014 set the project via project_id.",
           "A public-link token may be supplied via the `Public-Link-Token` (or the observability public-link-token) header to run in shared read-only dashboard mode.",
           "With source=TCM the request is forced to include both manual and automated runs."
         ]
@@ -7972,22 +7930,21 @@
         "intent": "Validate a widget's saved test-case filter values against the current project and report which are no longer valid \u2014 so stale filter chips (a deleted tag, priority, status, type or linked requirement) can be flagged or dropped.",
         "query": [
           {
+            "name": "source",
+            "type": "string",
+            "required": false,
+            "default": "TO",
+            "values": [
+              "TO",
+              "TCM"
+            ],
+            "description": "TO = Test Observability, TCM = Test Management. Decides which kind of id `project_id` is."
+          },
+          {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED; the saved filter values are validated against this project."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           }
         ],
         "body": [
@@ -8133,27 +8090,8 @@
           {
             "name": "project_id",
             "type": "integer",
-            "required": false,
-            "description": "One of project_id / project_name / project_identifier is REQUIRED on this route. The resolved project id is injected into the widget's filters automatically (the TestHub project id for ClickHouse-powered widgets, the observability project id otherwise) \u2014 do not pass project ids in the body."
-          },
-          {
-            "name": "project_name",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "project_identifier",
-            "type": "string",
-            "required": false,
-            "description": "Alternative project selector. Supply exactly one of the three."
-          },
-          {
-            "name": "isThProject",
-            "type": "boolean",
-            "required": false,
-            "default": false,
-            "description": "Treat the supplied project identifier as a TestHub project id."
+            "required": true,
+            "description": "Numeric project id, matched to `source`: TCM takes the TM project id (`id` from TM list_projects); TO takes the TRA project id."
           },
           {
             "name": "lowerBound",
@@ -8242,7 +8180,7 @@
         "guidance": [
           "POST but READ-ONLY (@ReadOnly, routed to a read replica) \u2014 it computes and returns widget data and persists nothing.",
           "The response SHAPE depends entirely on `widgetType` (the handler returns an untyped object built per widget) \u2014 inspect it per widget type rather than assuming a fixed schema.",
-          "Unlike the other dashboard routes, BOTH `source` and a project identifier are mandatory here; omitting either 400s from the request binders.",
+          "Unlike the other dashboard routes, BOTH `source` and `project_id` are mandatory here; omitting either 400s from the request binders.",
           "The path `dashboardId` is not read \u2014 the widget is defined by the request body and `widgetType`. Do not rely on it selecting a saved widget.",
           "Do not put project ids in `globalFilters.projects`; the resolved project (TestHub id for ClickHouse-powered widgets, observability id otherwise) is injected automatically and overrides the body.",
           "FLAKINESS, ALWAYS_FAILING and NEW_FAILURES widgets are plan-gated \u2014 a group without the feature gets FEATURE_INACCESSIBLE, not empty data."
@@ -31209,13 +31147,14 @@
           "update_dashboard_view"
         ],
         "key_facts": [
+          "Test Management's dashboards are these views with source=TCM: build them here for a Test Management project, with its TM project id as project_id. They cover manual and automated runs.",
           "There are three built-in dashboards: the default TCM dashboard, the default TO dashboard (shown as 'testing trends'), and 'automation-trend'. None of the three can be renamed, edited, cloned into, or deleted; an attempt to update or delete one is refused, and the built-ins never appear as normal editable views.",
           "A dashboard is addressed by its UUID everywhere. Only when reading a single dashboard may you also use the aliases `default` and `automation-trend` in place of the UUID; every write needs the raw UUID.",
           "Opening a built-in default dashboard forces its date range to the last 30 days, ignoring whatever range was stored, and injects the current filter values into its widgets.",
           "Reading a single dashboard records it in your 'recently viewed' dashboards list (the same list the home page shows); there is no read that avoids leaving that trace. The trace is skipped for super-users unless they are in group 2.",
           "Dashboards keep no version history: an overwritten name, filter set, or widget layout cannot be restored to a previous revision, and a delete is permanent.",
           "Dashboard names must be unique within the project; creating or cloning with a name already in use is rejected.",
-          "Every operation on this entity must name a project (by id, name, or identifier). The named project both scopes the dashboard and is the resource the create/update/delete/clone permission check runs against, even for calls that otherwise ignore the project.",
+          "Every operation on this entity must name the project by numeric `project_id` with the matching `source` (TCM: TM project id; TO: TRA project id). The project scopes the dashboard and is what the create/update/delete/clone permission check runs against, even for calls that otherwise ignore it.",
           "Visibility is governed by the numeric `level` field on the dashboard; the default level is 2 (group / shared).",
           "Custom (private/group) dashboards are only visible to their owner and their group; a UUID that belongs to someone else's private dashboard reads as not-found rather than forbidden.",
           "A dashboard name is limited to 1-100 characters."

@@ -568,6 +568,16 @@ export interface ProductIndex {
    */
   routing_terms?: string[];
   /**
+   * Features another product's users reach inside that product but this product serves.
+   *
+   * Test Management's dashboards are built and stored by Test Reporting & Analytics, so a
+   * user who says "a dashboard in Test Management" names tm and means tra. Routing read the
+   * product name as the answer and put a choice between the two to a user who owns only
+   * one of them. Each entry says: a request that lands on `product` and carries one of
+   * `terms` belongs here instead. Like `routing_terms`, it is vocabulary only.
+   */
+  serves_for?: { product: string; terms: string[] }[];
+  /**
    * How to authenticate to this product. Absent means the historical default: the caller's
    * credentials as `Api-Token: {username}:{access_key}`, which is what every shipped index
    * relies on today.

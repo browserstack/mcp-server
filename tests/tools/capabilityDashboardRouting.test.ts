@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import {
+  ambiguousProducts,
+  productAnchors,
+} from "../../src/tools/capability-registry/search.js";
+import type { ProductIndex } from "../../src/tools/capability-registry/types.js";
+
+const products: Record<string, ProductIndex> = {};
+for (const file of readdirSync("capability"))
+  if (file.endsWith(".capability-index.json")) {
+    const name = file.replace(".capability-index.json", "");
+    products[name] = JSON.parse(readFileSync(`capability/${file}`, "utf8"))[
+      name
+    ] as ProductIndex;
+  }
+
+describe("Test Management dashboards route to tra", () => {
+  it.each([
+    "create a dashboard in Test Management",
+    "create a TM dashboard for my project",
+    "create a test management dashboard",
+    "build a release readiness dashboard for my TM project",
+  ])("'%s' anchors tra alone", (words) => {
+    expect(productAnchors(products, words).products).toEqual(["tra"]);
+  });
+
+  it("the product name quoted alone hands off when the query asks for a dashboard", () => {
+    expect(
+      productAnchors(products, "Test Management", "create dashboard view")
+        .products,
+    ).toEqual(["tra"]);
+    expect(
+      ambiguousProducts(products, "Test Management", "create dashboard view")
+        .settled,
+    ).toBe("tra");
+  });
+
+  it("leaves other Test Management requests with tm", () => {
+    expect(
+      productAnchors(products, "show my test management test runs").products,
+    ).toEqual(["tm"]);
+    expect(
+      ambiguousProducts(products, "Test Management", "list test runs").settled,
+    ).toBe("tm");
+  });
+
+  it("keeps tm's own dashboard analytics with tm", () => {
+    expect(
+      ambiguousProducts(
+        products,
+        "export the test management project dashboard analytics",
+      ).settled,
+    ).toBe("tm");
+  });
+});
+
+describe("dashboard views name the project by numeric id", () => {
+  const views = (products.tra.capabilities ?? []).filter((capability) =>
+    capability.path.startsWith("/api/v1/dashboards/views"),
+  );
+
+  it("covers the dashboard view capabilities", () => {
+    expect(views.length).toBeGreaterThan(0);
+  });
+
+  it.each(views.map((capability) => [capability.name, capability]))(
+    "%s takes a required project_id and source, nothing else",
+    (_name, capability) => {
+      const query =
+        (capability as { query?: { name: string; required?: boolean }[] })
+          .query ?? [];
+      const names = query.map((param) => param.name);
+      expect(names).toContain("source");
+      expect(query.find((param) => param.name === "project_id")?.required).toBe(
+        true,
+      );
+      for (const dropped of [
+        "project_name",
+        "project_identifier",
+        "isThProject",
+      ])
+        expect(names).not.toContain(dropped);
+    },
+  );
+});

@@ -842,6 +842,46 @@ describe("group memory", () => {
     expect(own.notes.join(" ")).not.toContain('"reason"');
   });
 
+  it("reads no teammates' learnings without group memory", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { success: true, data: { groups: [group(), teammate()] } },
+    });
+    listLearnings.mockResolvedValue([LEARNING]);
+
+    await memoryForReport(AUTH, ["role-required"], [SITE]);
+
+    expect(readTeamLearnings).not.toHaveBeenCalled();
+  });
+
+  it("lets the user's own pattern win over a teammate's decision on the same issue", () => {
+    const real = teammate({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      entryIds: ["fp_c"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+    });
+    const view = applyMemory(withTeam([group(), real]), [issue()], PAGE);
+    expect(view.records[0]).toMatchObject({ saved_fp: ["mem_header"] });
+    expect(view.records[0]).not.toHaveProperty("teammate_said_real");
+    expect(view.notes).not.toContain(FP_TEAM_NOTE);
+  });
+
+  it("points at a teammate's decision that matches only a later page", () => {
+    const view = applyMemory(withTeam([teammate()]), [], PAGE, [
+      { cursor: 2, records: [issue()] },
+    ]);
+    expect(view.laterMarked).toBe(0);
+    expect(view.later[0]).toContain('"teammate_fp":["mem_b"]');
+    expect(view.later[0]).toContain("keep them and ask the user");
+    expect(view.lead.join(" ")).toContain("1 issue on later pages");
+    expect(view.lead.join(" ")).toContain("marked teammate_fp");
+    expect(view.lead.join(" ")).not.toContain("Saved false positives apply");
+    expect(view.notes).toContain(FP_TEAM_NOTE);
+  });
+
   it("says when more teammates' decisions exist than are shown", () => {
     const view = applyMemory(
       memory([], { moreTeamByRule: { "role-required": 4 } }),

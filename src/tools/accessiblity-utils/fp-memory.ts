@@ -225,9 +225,11 @@ export async function memoryForReport(
       return undefined;
     }
     const groups = (data.groups as FpGroup[]).map(normalizeGroup);
-    const teamIds = groups
-      .filter(isTeammates)
-      .flatMap((g) => g.learningId ?? []);
+    // Teammates' learnings are read only on a group memory read (the API says so).
+    const teamIds =
+      data.groupMemory === true
+        ? groups.filter(isTeammates).flatMap((g) => g.learningId ?? [])
+        : [];
     const [learnings, teamLearnings] = await Promise.all([
       groups.some((g) => g.learningId && !isTeammates(g))
         ? listLearnings(auth)
@@ -463,9 +465,16 @@ function marksFor(
     marks.match_check = matchCheck(candidates[0], issue, page);
     used.push(...candidates);
   }
-  // Teammates' decisions only where the reader has none of their own for this issue: they are
-  // suggestions the user decides on, never removed without them.
-  if (team.length && !marks.saved_fp_exact && !marks.user_said_real) {
+  // Teammates' decisions only where the reader has none of their own for this issue (an exact
+  // element, a pattern that may cover it, a real, or a pending one): the reader's own wins.
+  // They are suggestions the user decides on, never removed without them.
+  if (
+    team.length &&
+    !marks.saved_fp_exact &&
+    !marks.user_said_real &&
+    !marks.saved_fp &&
+    !marks.pending_fp
+  ) {
     const theirFp = team.filter((g) => g.verdict !== "confirmed_real");
     const theirReal = team.find((g) => g.verdict === "confirmed_real");
     if (theirFp.length) marks.teammate_fp = theirFp.map(refOf);
@@ -484,6 +493,10 @@ function marksFor(
 
 function removable(marks: IssueMarks): boolean {
   return !!(marks.saved_fp || marks.saved_fp_exact);
+}
+
+function teamMarkedIssue(marks: IssueMarks): boolean {
+  return !!(marks.teammate_fp || marks.teammate_said_real);
 }
 
 /** A group as the answer shows it: the learning's own words, never the saved element's HTML. */
@@ -592,6 +605,9 @@ function laterRow(
       needs_review,
       saved_fp: record.saved_fp,
       saved_fp_exact: record.saved_fp_exact,
+      teammate_fp: record.teammate_fp,
+      teammate_said_real: record.teammate_said_real,
+      teammates_disagree: record.teammates_disagree,
       match_check: record.match_check,
       page_cursor: cursor,
     }).filter(([, value]) => value !== undefined),
@@ -602,6 +618,7 @@ function laterRow(
 function laterSection(
   rows: Record<string, unknown>[],
   budget: number,
+  team = false,
 ): { text: string[]; unlisted: number } {
   if (rows.length === 0) return { text: [], unlisted: 0 };
   const listed: Record<string, unknown>[] = [];
@@ -630,7 +647,7 @@ function laterSection(
     text: [
       ...(listed.length
         ? [
-            `Issues on later pages that saved false positives may cover${rest.length ? ` (the first ${listed.length} of ${rows.length})` : ""}. They are in the report's totals and in the CSV; remove the ones their learnings cover, as for this page's. Their HTML is cut short here: to save a decision about one of them, read it on its page (its cursor) first and send that HTML_snippet: ${wrapUntrusted("accessibility scan results on later pages", JSON.stringify(listed))}`,
+            `Issues on later pages that saved false positives${team ? " or teammates' decisions" : ""} may cover${rest.length ? ` (the first ${listed.length} of ${rows.length})` : ""}. They are in the report's totals and in the CSV; remove the ones their learnings cover, as for this page's.${team ? " Those marked teammate_fp or teammate_said_real are teammates' decisions: keep them and ask the user, as the note on teammates' decisions says." : ""} Their HTML is cut short here: to save a decision about one of them, read it on its page (its cursor) first and send that HTML_snippet: ${wrapUntrusted("accessibility scan results on later pages", JSON.stringify(listed))}`,
           ]
         : []),
       ...(rest.length
@@ -707,9 +724,7 @@ export function applyMemory<T extends IssueLike>(
   const realOrPending = annotated.filter(
     (r) => r.user_said_real || r.pending_fp,
   ).length;
-  const teamMarked = annotated.filter(
-    (r) => r.teammate_fp || r.teammate_said_real,
-  ).length;
+  const teamMarked = annotated.filter(teamMarkedIssue).length;
   const teamMore = memory.moreTeamByRule
     ? [
         `More teammates' decisions exist for this report than are shown (${Object.entries(
@@ -721,12 +736,16 @@ export function applyMemory<T extends IssueLike>(
           )}); read a rule's with ${READ_CAPABILITY} (ruleCodes set to it) when the user asks what their team decided.`,
       ]
     : [];
-  const laterIssues = laterPages.flatMap(({ cursor, records: rows }) =>
+  // Later pages' issues the reader's own memory or a teammate's decision may cover: an issue
+  // only teammates decided about must reach the user too, or nothing points at it.
+  const laterMarkedRows = laterPages.flatMap(({ cursor, records: rows }) =>
     rows
       .map(mark)
-      .filter(removable)
-      .map((r) => laterRow(r, cursor)),
+      .filter((r) => removable(r) || teamMarkedIssue(r))
+      .map((r) => ({ removable: removable(r), row: laterRow(r, cursor) })),
   );
+  const laterIssues = laterMarkedRows.map((r) => r.row);
+  const laterTeam = laterMarkedRows.filter((r) => !r.removable).length;
   const hosts = new Set(
     reportHosts([
       page,
@@ -773,15 +792,19 @@ export function applyMemory<T extends IssueLike>(
   }
   const shownGroups = memory.groups.filter((g) => used.has(g));
   const { json, omitted } = memoryPayload(shownGroups, memory);
-  const laterMarked = laterIssues.length;
-  const later = laterSection(laterIssues, laterBudget);
+  const laterMarked = laterIssues.length - laterTeam;
+  const later = laterSection(laterIssues, laterBudget, laterTeam > 0);
+  // Of the later issues only counted (past the budget), the saved false positives.
+  const unlistedFp = laterMarkedRows
+    .slice(laterIssues.length - later.unlisted)
+    .filter((r) => r.removable).length;
   const where = [
     ...(marked ? [`${marked} of the ${records.length} issues below`] : []),
     ...(laterMarked
       ? [
           `${laterMarked} ${laterMarked === 1 ? "issue" : "issues"} on later pages of this report (${
-            later.unlisted
-              ? `${laterMarked - later.unlisted} listed after this page's issues and the rest counted there by rule and page, each with the cursor of its page`
+            unlistedFp
+              ? `${laterMarked - unlistedFp} listed after this page's issues and the rest counted there by rule and page, each with the cursor of its page`
               : "listed after this page's issues, each with the cursor of its page, so you do not need to read those pages or the CSV to remove them"
           })`,
         ]
@@ -807,16 +830,27 @@ export function applyMemory<T extends IssueLike>(
             `⚠️ Saved false positives apply to this report: ${where} ${marked + laterMarked === 1 ? "is" : "are"} marked saved_fp or saved_fp_exact, because the user already decided about issues like them. Before you give the user any list, count or summary of issues, check each marked issue (the learnings and how to apply them are below) and remove the ones they cover. Do not ask the user to confirm these again. Every count in this answer is from before that removal.`,
           ]
         : []),
-      ...(teamMarked
+      ...(teamMarked + laterTeam
         ? [
-            `${teamMarked} of the ${records.length} issues below ${teamMarked === 1 ? "is" : "are"} marked teammate_fp or teammate_said_real: teammates decided about issues like them. Those are not the user's own decisions: keep the issues, and ask the user about them as the note on teammates' decisions says.`,
+            `${[
+              ...(teamMarked
+                ? [`${teamMarked} of the ${records.length} issues below`]
+                : []),
+              ...(laterTeam
+                ? [
+                    `${laterTeam} ${laterTeam === 1 ? "issue" : "issues"} on later pages (after this page's issues, each with the cursor of its page)`,
+                  ]
+                : []),
+            ].join(
+              " and ",
+            )} ${teamMarked + laterTeam === 1 ? "is" : "are"} marked teammate_fp or teammate_said_real: teammates decided about issues like them. Those are not the user's own decisions: keep the issues, and ask the user about them as the note on teammates' decisions says.`,
           ]
         : []),
     ],
     later: later.text,
     notes: [
       FP_APPLY_NOTE,
-      ...(teamMarked ? [FP_TEAM_NOTE] : []),
+      ...(teamMarked + laterTeam ? [FP_TEAM_NOTE] : []),
       `False-positive learnings for this report: ${wrapUntrusted("saved false positives (user-written)", json)}`,
       ...omittedNote,
       ...unread,

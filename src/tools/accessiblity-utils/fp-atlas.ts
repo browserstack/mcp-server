@@ -335,21 +335,36 @@ export interface TeamLearning extends FpLearning {
   userId?: string;
 }
 
-/** The most teammates' learnings one read asks for (the accessibility API returns at most 15). */
+/** The most teammates' learnings one call asks for; a read with more asks in batches. */
 export const TEAM_READ_MAX = 50;
 
 /**
  * Teammates' FP learnings by id (group memory), for a report or a save that shows or checks
  * them. Atlas returns only learnings of the caller's own account; an id it does not return was
- * deleted or is not the account's. Undefined when Atlas cannot be read: the teammates'
- * decisions then apply by their exact elements only.
+ * deleted or is not the account's. More than TEAM_READ_MAX ids are read in batches, so every id
+ * asked about is answered. Undefined when Atlas cannot be read: the teammates' decisions then
+ * apply by their exact elements only.
  */
 export async function readTeamLearnings(
   auth: Auth,
   ids: string[],
 ): Promise<Map<string, TeamLearning> | undefined> {
-  const wanted = [...new Set(ids)].slice(0, TEAM_READ_MAX);
+  const wanted = [...new Set(ids)];
   if (wanted.length === 0) return new Map();
+  const batches: string[][] = [];
+  for (let i = 0; i < wanted.length; i += TEAM_READ_MAX)
+    batches.push(wanted.slice(i, i + TEAM_READ_MAX));
+  const read = await Promise.all(
+    batches.map((batch) => teamBatch(auth, batch)),
+  );
+  if (read.some((items) => items === undefined)) return undefined;
+  return new Map(read.flatMap((items) => [...items!]));
+}
+
+async function teamBatch(
+  auth: Auth,
+  wanted: string[],
+): Promise<Map<string, TeamLearning> | undefined> {
   try {
     const resp = await apiClient.post({
       url: memoryUrl(TEAM_READ_PATH),

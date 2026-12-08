@@ -178,6 +178,33 @@ describe("group memory", () => {
     ]);
   });
 
+  it("reads more than TEAM_READ_MAX ids in batches, so none is taken for deleted", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
+    api.post.mockImplementation(async ({ body }) => ({
+      status: 200,
+      ok: true,
+      data: {
+        items: body.ids.map((id: string) => ({ id, title: "t", text: "x" })),
+      },
+    }));
+
+    const team = await readTeamLearnings(AUTH, ids);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post.mock.calls[0][0].body.ids).toHaveLength(50);
+    expect(api.post.mock.calls[1][0].body.ids).toHaveLength(10);
+    expect(team!.size).toBe(60);
+  });
+
+  it("is undefined when one batch cannot be read", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
+    api.post
+      .mockResolvedValueOnce({ status: 200, ok: true, data: { items: [] } })
+      .mockResolvedValueOnce({ status: 503, ok: false, data: {} });
+
+    expect(await readTeamLearnings(AUTH, ids)).toBeUndefined();
+  });
+
   it("asks nothing for no ids, and is undefined when Atlas cannot be read", async () => {
     expect(await readTeamLearnings(AUTH, [])).toEqual(new Map());
     expect(api.post).not.toHaveBeenCalled();

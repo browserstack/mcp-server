@@ -7959,7 +7959,8 @@
           {
             "name": "overrides",
             "type": "array",
-            "description": "Teammates' decision or learning ids from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
+            "maxItems": 20,
+            "description": "Teammates' decision or learning ids (strings) from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
           },
           {
             "name": "product",
@@ -8510,7 +8511,8 @@
           {
             "name": "overrides",
             "type": "array",
-            "description": "Teammates' decision or learning ids from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
+            "maxItems": 20,
+            "description": "Teammates' decision or learning ids (strings) from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
           }
         ],
         "intent": "Confirm, as a person, an entry an agent saved with no person present (pending review): it becomes theirs and is applied.",

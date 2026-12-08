@@ -974,6 +974,36 @@ export const read: LocalHandler = async (args, auth) => {
   });
 };
 
+/** The API detaches a bounded batch per call; enough calls for the most entries a user can hold. */
+const MAX_DETACH_CALLS = 10;
+
+/**
+ * Detach a deleted learning's entries, a batch per call, until none use it. An entry left
+ * linked is harmless meanwhile: a read treats a learning Atlas no longer has as element-only.
+ */
+async function detachAll(
+  auth: Auth,
+  learningId: string,
+): Promise<{ entries: number; error?: unknown }> {
+  let entries = 0;
+  for (let call = 0; call < MAX_DETACH_CALLS; call++) {
+    const resp = await a11y(
+      "post",
+      `/learnings/${encodeURIComponent(learningId)}/detach`,
+      auth,
+    );
+    if (resp.status !== 200)
+      return { entries, error: resp.body?.error ?? `HTTP ${resp.status}` };
+    entries += Number(resp.body?.data?.detachedEntries) || 0;
+    // An API without remainingEntries detached them all in one call.
+    if (!(Number(resp.body?.data?.remainingEntries) > 0)) return { entries };
+  }
+  return {
+    entries,
+    error: `entries still use it after ${MAX_DETACH_CALLS} batches`,
+  };
+}
+
 /**
  * Revoke an entry, and delete its learning when no other entry of the user uses it.
  * restoreTeammates: also show again the teammates' decisions it went against (group memory).
@@ -1185,22 +1215,15 @@ export const revise: LocalHandler = async (args, auth) => {
       changes.push({ ...change, entries });
     } else if (change.op === "delete") {
       // The learning is already gone from Atlas; its entries still need detaching.
-      const detached = await a11y(
-        "post",
-        `/learnings/${encodeURIComponent(change.id)}/detach`,
-        auth,
-      );
-      if (detached.status !== 200) {
+      const detached = await detachAll(auth, change.id);
+      if (detached.error !== undefined) {
         unfinished.push(`detaching the entries of ${change.id}`);
         changes.push({
           ...change,
-          detachError: detached.body?.error ?? `HTTP ${detached.status}`,
+          ...(detached.entries ? { detachedEntries: detached.entries } : {}),
+          detachError: detached.error,
         });
-      } else
-        changes.push({
-          ...change,
-          detachedEntries: detached.body?.data?.detachedEntries ?? 0,
-        });
+      } else changes.push({ ...change, detachedEntries: detached.entries });
     } else changes.push({ ...change });
   }
   if (unfinished.length)

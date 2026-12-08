@@ -78,6 +78,36 @@ describe("Test Management dashboards route to tra", () => {
     ).toBe("tm");
   });
 
+  it("a two-part request moves only the search whose query asks for the dashboard", () => {
+    const request =
+      "create a test run in test management and a dashboard for it";
+    expect(
+      ambiguousProducts(products, request, "create test run").settled,
+    ).toBe("tm");
+    expect(
+      ambiguousProducts(products, request, "create dashboard view").settled,
+    ).toBe("tra");
+    expect(
+      productAnchors(products, request, "create test run").products,
+    ).toContain("tm");
+  });
+
+  it("without the search's own query, a two-part request is judged whole (known limit)", () => {
+    expect(
+      ambiguousProducts(
+        products,
+        "create a test run in test management and a dashboard for it",
+      ).settled,
+    ).toBe("tra");
+  });
+
+  it.each([
+    "list dashboards in test management",
+    "show my test management dashboards",
+  ])("asking for many dashboards goes to tra: '%s'", (words) => {
+    expect(ambiguousProducts(products, words).settled).toBe("tra");
+  });
+
   it("the user's 'Test Management' with a dashboard read in the query stays tm", () => {
     const query = "export project dashboard automation stats";
     expect(productAnchors(products, "Test Management", query).products).toEqual(

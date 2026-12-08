@@ -7528,7 +7528,7 @@
         "guidance": [
           "NO UNDO: dashboards keep no version history, so an overwritten name, filter set or widget layout is gone for good \u2014 read the current dashboard first if you need to preserve anything.",
           "The three built-in dashboards (default TCM, default TO/testing-trends, automation-trend) cannot be updated \u2014 the call returns 400 'Cannot update default dashboard'.",
-          "The body replaces the fields it carries; send the full intended state (e.g. the complete widgets array) rather than a partial patch.",
+          "The body replaces the dashboard's state, and a field left out can be reset: an update carrying only `name` changed `level`. Read the dashboard first and send the full intended state, including `level`, `filters` and the complete `widgets` array.",
           "The path takes a raw UUID only. Unlike the read, `default` / `automation-trend` are not accepted here."
         ]
       },

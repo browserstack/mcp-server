@@ -821,27 +821,37 @@ function clausesOf(text: string | undefined): string[] {
 /**
  * Whether `product`'s own capabilities that carry `term` serve this clause.
  *
- * Decided by the product's index, not by a word list. A read of the thing ("show the Test
- * Management dashboard") is the product's own when it has reads that carry the term.
- * Anything else is kept only when the rest of the clause, without the term and the
- * product's names, fits one of those capabilities and the fit is not weak: "download the
- * dashboard" or "automation stats" do, "build a dashboard for my release" does not.
+ * Decided by the product's index, not by a word list. Asking for many of the thing ("list my
+ * Test Management dashboards") needs a capability that lists it, which tm's one project
+ * dashboard does not have. A read of the thing ("show the Test Management dashboard") is the
+ * product's own when it has reads that carry the term. Anything else is kept only when the
+ * rest of the clause, without the term and the product's names, fits one of those
+ * capabilities and the fit is not weak: "download the dashboard" or "automation stats" do,
+ * "build a dashboard for my release" does not.
  */
 function ownServes(
-  products: Record<string, ProductIndex>,
+  index: ProductIndex,
   product: string,
+  names: string[],
   term: string,
   clause: string,
 ): boolean {
-  const index = products[product];
-  if (!index) return false;
   const carries = index.capabilities.filter((capability) =>
     ` ${fold(identityText(capability))} `.includes(` ${term} `),
   );
   if (carries.length === 0) return false;
+  const noun = term.split(" ").pop() ?? term;
+  const many = terms(clause).some(
+    (word) => word !== noun && singular(word) === noun,
+  );
+  const lists = carries.some(
+    (capability) =>
+      isCollection(capability) &&
+      fold(identityText(capability)).split(" ").pop() === noun,
+  );
+  if (many && !lists) return false;
   let rest = ` ${fold(clause)} `;
-  for (const key of [term, ...(productNames(products).get(product) ?? [])])
-    rest = rest.split(` ${key} `).join(" ");
+  for (const key of [term, ...names]) rest = rest.split(` ${key} `).join(" ");
   if (terms(rest).length === 0) return true;
   const mode = modeHint(rest);
   if (mode === "read")
@@ -857,9 +867,11 @@ function ownServes(
 /**
  * The product that serves `product`'s request for a term, per `serves_for`.
  *
- * The term is looked for in the user's `text` first, then in `context`: the user's quote can
- * name Test Management while the agent's query is the part that says "dashboard". Only the
- * clause carrying the term is judged, so a verb aimed at something else does not move it.
+ * `context` is the search's own query: what this one call is for. When it is given and does
+ * not ask about the term, the call is for another part of the request ("create a test run in
+ * Test Management and a dashboard for it" searched as "create test run"), and nothing moves.
+ * The clause judged is the user's own when `text` carries the term, else the query's; only
+ * that clause counts, so a verb aimed at something else does not move it.
  */
 function servedBy(
   products: Record<string, ProductIndex>,
@@ -867,15 +879,23 @@ function servedBy(
   text: string | undefined,
   context?: string,
 ): { product: string; term: string } | undefined {
-  const clauses = [...clausesOf(text), ...clausesOf(context)];
-  for (const [server, index] of Object.entries(products))
-    for (const rule of index.serves_for ?? []) {
+  const index = products[product];
+  if (!index) return undefined;
+  const said = clausesOf(text);
+  const asked = clausesOf(context);
+  let names: string[] | undefined;
+  for (const [server, serving] of Object.entries(products))
+    for (const rule of serving.serves_for ?? []) {
       if (rule.product !== product) continue;
       for (const term of rule.terms) {
         const key = fold(term);
         if (!key) continue;
-        const clause = clauses.find((c) => ` ${fold(c)} `.includes(` ${key} `));
-        if (!clause || ownServes(products, product, key, clause)) continue;
+        const carries = (c: string) => ` ${fold(c)} `.includes(` ${key} `);
+        if (context?.trim() && !asked.some(carries)) continue;
+        const clause = said.find(carries) ?? asked.find(carries);
+        if (!clause) continue;
+        names ??= productNames(products).get(product) ?? [];
+        if (ownServes(index, product, names, key, clause)) continue;
         return { product: server, term: key };
       }
     }
@@ -1200,6 +1220,7 @@ export function searchCapabilities(
   const searched = Object.entries(products).filter(
     ([name]) => !options.product || name === options.product,
   );
+  const among = options.among && new Set(options.among);
   const aliasesByProduct: Record<string, Record<string, string[]>> = {};
   for (const [name, bundle] of searched) {
     const aliases: Record<string, string[]> = {};
@@ -1240,7 +1261,7 @@ export function searchCapabilities(
     for (const capability of bundle.capabilities) {
       if (options.entity && capability.entity !== options.entity) continue;
       if (options.mode && capability.mode !== options.mode) continue;
-      if (options.among && !options.among.includes(capability)) continue;
+      if (among && !among.has(capability)) continue;
       const { matched, ranked } = score(
         capability,
         wanted,

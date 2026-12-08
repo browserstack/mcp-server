@@ -1295,6 +1295,32 @@ describe("the learnings", () => {
     );
   });
 
+  it("keeps the teammates note when the usage read was cut short, saying the list may be incomplete", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [{ ...GROUPS[0], entryIds: ["fp_a1"] }],
+          truncated: true,
+        },
+      }),
+    );
+    forgetInAtlas("mem_b");
+    reviseInAtlas({ kind: "done", changes: [{ op: "delete", id: "mem_b" }] });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 1 } }),
+    );
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    const note = (result.http_response.body as any).data.teammates;
+    expect(note).toContain("Do not say they apply again");
+    expect(note).toContain("find them with get_false_positive_memory");
+  });
+
   it("adds no teammates note when only a learning's text changes", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);

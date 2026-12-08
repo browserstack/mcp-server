@@ -1264,7 +1264,7 @@ export const revise: LocalHandler = async (args, auth) => {
             note: "Entries that used a forgotten learning now apply to their own element only; revoke them too if they no longer hold.",
           }
         : {}),
-      ...undoHint(changes, entryIdsOf),
+      ...undoHint(changes, entryIdsOf, usage.partial === true),
     },
     error: null,
   });
@@ -1281,22 +1281,27 @@ const UNDO_IDS_SHOWN = 20;
 function undoHint(
   changes: Record<string, unknown>[],
   entryIdsOf: Map<string, string[]> | undefined,
+  partial: boolean,
 ): { teammates?: string } {
+  const undone = changes.filter(
+    (c) => c.op === "delete" || c.op === "removeSites",
+  );
+  if (!undone.length) return {};
   const ids = [
-    ...new Set(
-      changes
-        .filter((c) => c.op === "delete" || c.op === "removeSites")
-        .flatMap((c) => entryIdsOf?.get(String(c.id)) ?? []),
-    ),
+    ...new Set(undone.flatMap((c) => entryIdsOf?.get(String(c.id)) ?? [])),
   ];
-  if (!ids.length) return {};
+  // A cut-short read may miss some (or all) of their entries: say so rather than stay silent.
+  if (!ids.length && !partial) return {};
   const shown = ids.slice(0, UNDO_IDS_SHOWN).join(", ");
   const more =
     ids.length > UNDO_IDS_SHOWN
       ? ` (and ${ids.length - UNDO_IDS_SHOWN} more)`
       : "";
+  const which = ids.length
+    ? `: ${shown}${more}${partial ? ". This list may be incomplete; find the rest with get_false_positive_memory" : ""}`
+    : "; find them with get_false_positive_memory";
   return {
-    teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too): ${shown}${more}.`,
+    teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too)${which}.`,
   };
 }
 

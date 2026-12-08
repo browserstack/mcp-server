@@ -768,34 +768,114 @@ function claimingSentences(summary: string | undefined): string {
     .join(" ");
 }
 
+const fold = (text: string | undefined): string =>
+  terms(text).map(singular).join(" ");
+
+/** The names a user types for each product: its key and the names its summary leads with. */
+function productNames(
+  products: Record<string, ProductIndex>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [product, index] of Object.entries(products)) {
+    const names = [
+      product,
+      ...(index.summary ?? "").split(":")[0].split(/[(),]/),
+    ];
+    // "aka Test Observability" is the product's other name with a connective in front
+    // of it; the user types the name, not the connective.
+    const keys = names
+      .map((name) =>
+        fold(name.replace(/^\s*(browserstack|aka|formerly)\s+/i, "")),
+      )
+      .filter((key) => key.length >= 2);
+    out.set(product, [...new Set(keys)]);
+  }
+  return out;
+}
+
 /**
- * The product that serves `product`'s request for a term in `text`, per `serves_for`.
+ * The request split where a new instruction starts: at punctuation, and at a verb the
+ * scorer reads intent from once an earlier verb has opened the clause. "add test results to
+ * the run, then show the dashboard" is two asks, and only the one that names the dashboard
+ * says what is wanted of it; "test case count trend" is one, as no verb came before `count`.
+ */
+function clausesOf(text: string | undefined): string[] {
+  const clauses: string[] = [];
+  for (const sentence of (text ?? "").split(/[.,;:!?]+/)) {
+    let current: string[] = [];
+    let opened = false;
+    for (const word of sentence.split(/\s+/).filter(Boolean)) {
+      const verb = Boolean(fold(word) && modeHint(word));
+      if (verb && opened) {
+        clauses.push(current.join(" "));
+        current = [];
+      }
+      opened ||= verb;
+      current.push(word);
+    }
+    if (current.length) clauses.push(current.join(" "));
+  }
+  return clauses;
+}
+
+/**
+ * Whether `product`'s own capabilities that carry `term` serve this clause.
  *
- * `context` is read for the terms only, never for product names: the user's quote can name
- * Test Management while the agent's query is the part that says "dashboard".
+ * Decided by the product's index, not by a word list. A read of the thing ("show the Test
+ * Management dashboard") is the product's own when it has reads that carry the term.
+ * Anything else is kept only when the rest of the clause, without the term and the
+ * product's names, fits one of those capabilities and the fit is not weak: "download the
+ * dashboard" or "automation stats" do, "build a dashboard for my release" does not.
+ */
+function ownServes(
+  products: Record<string, ProductIndex>,
+  product: string,
+  term: string,
+  clause: string,
+): boolean {
+  const index = products[product];
+  if (!index) return false;
+  const carries = index.capabilities.filter((capability) =>
+    ` ${fold(identityText(capability))} `.includes(` ${term} `),
+  );
+  if (carries.length === 0) return false;
+  let rest = ` ${fold(clause)} `;
+  for (const key of [term, ...(productNames(products).get(product) ?? [])])
+    rest = rest.split(` ${key} `).join(" ");
+  if (terms(rest).length === 0) return true;
+  const mode = modeHint(rest);
+  if (mode === "read")
+    return carries.some((capability) => capability.mode === "read");
+  const found = searchCapabilities({ [product]: index }, rest, {
+    ...(mode ? { mode } : {}),
+    among: carries,
+    limit: 1,
+  });
+  return !found.weak && found.hits.length > 0;
+}
+
+/**
+ * The product that serves `product`'s request for a term, per `serves_for`.
+ *
+ * The term is looked for in the user's `text` first, then in `context`: the user's quote can
+ * name Test Management while the agent's query is the part that says "dashboard". Only the
+ * clause carrying the term is judged, so a verb aimed at something else does not move it.
  */
 function servedBy(
   products: Record<string, ProductIndex>,
   product: string,
-  text: string,
+  text: string | undefined,
+  context?: string,
 ): { product: string; term: string } | undefined {
-  const said = ` ${terms(text).map(singular).join(" ")} `;
-  // The product keeps a longer phrase of its own: tm's "dashboard analytics" is tm's.
-  const kept = (products[product]?.routing_terms ?? [])
-    .map((word) => terms(word).map(singular).join(" "))
-    .filter((key) => key && said.includes(` ${key} `));
+  const clauses = [...clausesOf(text), ...clausesOf(context)];
   for (const [server, index] of Object.entries(products))
     for (const rule of index.serves_for ?? []) {
       if (rule.product !== product) continue;
-      if (
-        rule.actions &&
-        !rule.actions.some((action) => said.includes(` ${singular(action)} `))
-      )
-        continue;
       for (const term of rule.terms) {
-        const key = terms(term).map(singular).join(" ");
-        if (!key || !said.includes(` ${key} `)) continue;
-        if (kept.some((own) => ` ${own} `.includes(` ${key} `))) continue;
+        const key = fold(term);
+        if (!key) continue;
+        const clause = clauses.find((c) => ` ${fold(c)} `.includes(` ${key} `));
+        if (!clause || ownServes(products, product, key, clause)) continue;
         return { product: server, term: key };
       }
     }
@@ -808,16 +888,17 @@ export function ambiguousProducts(
   context?: string,
 ): ProductAmbiguity {
   const found = ambiguousProductsByWords(products, query);
-  const text = `${query ?? ""} ${context ?? ""}`;
   if (found.settled) {
-    const server = servedBy(products, found.settled, text);
+    const server = servedBy(products, found.settled, query, context);
     return server
       ? { ...found, settled: server.product, because: [server.term] }
       : found;
   }
   if (found.products.length > 1) {
     const handed = new Set(
-      found.products.map((p) => servedBy(products, p, text)?.product ?? p),
+      found.products.map(
+        (p) => servedBy(products, p, query, context)?.product ?? p,
+      ),
     );
     if (handed.size === 1)
       return {
@@ -1056,6 +1137,8 @@ export function searchCapabilities(
     mode?: Mode;
     limit?: number;
     offset?: number;
+    /** Only these capabilities can be hits; word rarity is still measured on them all. */
+    among?: Capability[];
   } = {},
 ): SearchResult {
   const limit = options.limit && options.limit > 0 ? options.limit : 8;
@@ -1157,6 +1240,7 @@ export function searchCapabilities(
     for (const capability of bundle.capabilities) {
       if (options.entity && capability.entity !== options.entity) continue;
       if (options.mode && capability.mode !== options.mode) continue;
+      if (options.among && !options.among.includes(capability)) continue;
       const { matched, ranked } = score(
         capability,
         wanted,
@@ -1226,7 +1310,6 @@ export function productAnchors(
   const none: ProductAnchor = { products: [], terms: [] };
   if (terms(text).length === 0) return none;
 
-  const fold = (s: string): string => terms(s).map(singular).join(" ");
   const hosts = productHosts(products);
   const said = ` ${[fold(withOwnHosts(text, hosts)), ...impliedTerms(text, hosts)].join(" ")} `;
   const found = new Map<string, Set<string>>();
@@ -1239,19 +1322,8 @@ export function productAnchors(
   // The product's own name and key, as a user would type them. `summary` is prose, not a
   // name, so only the leading clause before ':' is used — "BrowserStack Test Management",
   // "BrowserStack Test Reporting & Analytics (TRA, aka Test Observability)".
-  for (const [product, index] of Object.entries(products)) {
-    const names = [
-      product,
-      ...(index.summary ?? "").split(":")[0].split(/[(),]/),
-    ];
-    for (const name of names) {
-      // "aka Test Observability" is the product's other name with a connective in front
-      // of it; the user types the name, not the connective.
-      const key = fold(name.replace(/^\s*(browserstack|aka|formerly)\s+/i, ""));
-      if (key.length < 2) continue;
-      if (said.includes(` ${key} `)) claim(product, key);
-    }
-  }
+  for (const [product, keys] of productNames(products))
+    for (const key of keys) if (said.includes(` ${key} `)) claim(product, key);
 
   // Vocabulary only one product claims. Shared words settle nothing and are skipped —
   // that is exactly what `ambiguousProducts` flagged in the first place.
@@ -1302,11 +1374,7 @@ export function productAnchors(
 
   // A product the words named whose request another product serves is that product's.
   for (const product of [...found.keys()]) {
-    const server = servedBy(
-      products,
-      product,
-      `${text ?? ""} ${context ?? ""}`,
-    );
+    const server = servedBy(products, product, text, context);
     if (!server) continue;
     found.delete(product);
     claim(server.product, server.term);

@@ -21,6 +21,10 @@ describe("Test Management dashboards route to tra", () => {
     "create a TM dashboard for my project",
     "create a test management dashboard",
     "build a release readiness dashboard for my TM project",
+    "I'm building a Test Management dashboard for my release",
+    "set up a Test Management dashboard",
+    "I need a Test Management dashboard showing pass rate per release",
+    "creating a TM dashboard",
   ])("'%s' anchors tra alone", (words) => {
     expect(productAnchors(products, words).products).toEqual(["tra"]);
   });
@@ -54,14 +58,34 @@ describe("Test Management dashboards route to tra", () => {
     expect(ambiguousProducts(products, words).settled).toBe("tm");
   });
 
+  it.each([
+    "add test results to the run, then show the Test Management dashboard",
+    "show the Test Management dashboard",
+  ])(
+    "a verb aimed at something else leaves tm's dashboard with tm: '%s'",
+    (words) => {
+      expect(ambiguousProducts(products, words).settled).toBe("tm");
+    },
+  );
+
+  it("the agent's query reads tm's dashboard: the user's 'Test Management' stays tm", () => {
+    expect(
+      ambiguousProducts(
+        products,
+        "Test Management",
+        "update test run status and show dashboard",
+      ).settled,
+    ).toBe("tm");
+  });
+
   it("the user's 'Test Management' with a dashboard read in the query stays tm", () => {
     const query = "export project dashboard automation stats";
-    expect(
-      productAnchors(products, "Test Management", query).products,
-    ).toEqual(["tm"]);
-    expect(
-      ambiguousProducts(products, "Test Management", query).settled,
-    ).toBe("tm");
+    expect(productAnchors(products, "Test Management", query).products).toEqual(
+      ["tm"],
+    );
+    expect(ambiguousProducts(products, "Test Management", query).settled).toBe(
+      "tm",
+    );
   });
 
   it("keeps tm's own dashboard analytics with tm", () => {

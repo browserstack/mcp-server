@@ -576,10 +576,11 @@ export interface ProductIndex {
    * one of them. Each entry says: a request that lands on `product` and carries one of
    * `terms` belongs here instead. Like `routing_terms`, it is vocabulary only.
    *
-   * `actions`, when given, must also appear: tm has its own project dashboard, so "download
-   * the Test Management dashboard" stays tm, and only building or changing one moves.
+   * The product keeps a request its own capabilities for the term serve: tm has a project
+   * dashboard, so "download the Test Management dashboard" stays tm. That is judged from
+   * the product's index, not listed here.
    */
-  serves_for?: { product: string; terms: string[]; actions?: string[] }[];
+  serves_for?: { product: string; terms: string[] }[];
   /**
    * How to authenticate to this product. Absent means the historical default: the caller's
    * credentials as `Api-Token: {username}:{access_key}`, which is what every shipped index

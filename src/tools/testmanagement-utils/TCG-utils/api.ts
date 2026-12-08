@@ -497,6 +497,47 @@ export async function projectIdentifierToId(
   throw new CallerError(`Project with identifier ${projectId} not found.`);
 }
 
+/** A Test Management project as its search lists it. */
+export interface ProjectMatch {
+  id: number;
+  identifier: string;
+  name: string;
+}
+
+/** Pages read at most: a search for a name rarely fills one page of 30. */
+const MAX_PROJECT_PAGES = 10;
+
+/**
+ * The projects Test Management's search returns for `query` (a part of the name, case
+ * ignored), every page up to MAX_PROJECT_PAGES.
+ */
+export async function searchProjects(
+  query: string,
+  config: BrowserStackConfig,
+): Promise<ProjectMatch[]> {
+  const tmBaseUrl = await getTMBaseURL(config);
+  const found: ProjectMatch[] = [];
+  for (let page = 1; page <= MAX_PROJECT_PAGES; page++) {
+    const response = await apiClient.get({
+      url: `${tmBaseUrl}/api/v1/projects/?q=${encodeURIComponent(query)}&page=${page}`,
+      headers: {
+        "API-TOKEN": getBrowserStackAuth(config),
+        accept: "application/json, text/plain, */*",
+      },
+    });
+    if (response.data?.success !== true) {
+      throw new Error(
+        `Failed to search projects: ${response.statusText || response.status}`,
+      );
+    }
+    for (const p of response.data.projects ?? []) {
+      found.push({ id: p.id, identifier: p.identifier, name: p.name });
+    }
+    if (!response.data.info?.next) break;
+  }
+  return found;
+}
+
 export async function testCaseIdentifierToDetails(
   projectId: string,
   testCaseIdentifier: string,

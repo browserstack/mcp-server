@@ -44,7 +44,7 @@ import { z } from "zod";
 import appConfig from "../../config.js";
 import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
-import { projectIdentifierToId } from "../testmanagement-utils/TCG-utils/api.js";
+import { resolveProjectId } from "./project.js";
 import logger from "../../logger.js";
 import {
   AskError,
@@ -896,7 +896,7 @@ export function addAskBrowserStackAITool(
         let projectId: string | undefined;
         if (via.project) {
           try {
-            projectId = await numericProjectId(via.project, config);
+            projectId = await resolveProjectId(via.project, config);
           } catch (error) {
             return render(
               errorResult(
@@ -1082,12 +1082,13 @@ export function addAskBrowserStackAITool(
       agentToolDescription(product),
       {
         agent: z.enum(handles).describe(agentParamDescription(agents)),
-        project_id: z
+        project: z
           .string()
           .trim()
-          .regex(/^(PR-\d+|\d+)$/i)
+          .min(1)
+          .max(255)
           .optional()
-          .describe("Test Management project the agent works in: PR-… or id"),
+          .describe("Test Management project: name, PR-… or id"),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
         decision: RUN_TYPES.decision.describe(
@@ -1095,13 +1096,13 @@ export function addAskBrowserStackAITool(
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, project_id, ...args }, extra) => {
+      ({ agent, project, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
-          ...(project_id ? { project: project_id } : {}),
+          ...(project ? { project } : {}),
         });
       },
     );
@@ -1124,19 +1125,6 @@ function isFinishedAnswer(result: CallToolResult): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * The numeric id BrowserStack AI reads a project by: a numeric id as given, a `PR-…`
- * identifier looked up in Test Management.
- */
-async function numericProjectId(
-  project: string,
-  config: BrowserStackConfig | undefined,
-): Promise<string> {
-  if (/^\d+$/.test(project)) return project;
-  if (!config) throw new Error(`Cannot look up project ${project} here.`);
-  return String(await projectIdentifierToId(project.toUpperCase(), config));
 }
 
 /** The tool-adder the server factory calls. */

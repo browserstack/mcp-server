@@ -18,8 +18,10 @@ import {
 
 vi.mock("../../src/lib/instrumentation.js", () => ({ trackMCP: vi.fn() }));
 const projectIdentifierToId = vi.hoisted(() => vi.fn());
+const searchProjects = vi.hoisted(() => vi.fn());
 vi.mock("../../src/tools/testmanagement-utils/TCG-utils/api.js", () => ({
   projectIdentifierToId,
+  searchProjects,
 }));
 vi.mock("../../src/logger.js", () => ({
   default: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
@@ -229,10 +231,10 @@ describe("lowCodeAutomationAIAgents", () => {
 describe("the project an agent works in", () => {
   const CFG = { "browserstack-username": "u", "browserstack-access-key": "k" };
 
-  it("is offered as an optional `project_id`", async () => {
+  it("is offered as an optional `project`", async () => {
     const { client } = await connect();
     const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
-    const field = (tool.inputSchema.properties as any).project_id;
+    const field = (tool.inputSchema.properties as any).project;
     expect(field.description.length).toBeLessThanOrEqual(60);
     expect(tool.inputSchema.required).toEqual(["agent"]);
   });
@@ -242,7 +244,7 @@ describe("the project an agent works in", () => {
     await call(TOOL, {
       agent: "automate_test_cases",
       query: "automate TC-1",
-      project_id: "1234567",
+      project: "1234567",
     });
     expect(sent[0].context).toMatchObject({ project_id: "1234567" });
     expect(projectIdentifierToId).not.toHaveBeenCalled();
@@ -254,7 +256,7 @@ describe("the project an agent works in", () => {
     await call(TOOL, {
       agent: "automate_test_cases",
       query: "automate TC-1",
-      project_id: "pr-42",
+      project: "pr-42",
     });
     expect(projectIdentifierToId).toHaveBeenCalledWith("PR-42", CFG);
     expect(sent[0].context).toMatchObject({ project_id: "42" });
@@ -268,7 +270,7 @@ describe("the project an agent works in", () => {
     const out = await call(TOOL, {
       agent: "automate_test_cases",
       query: "x",
-      project_id: "PR-9",
+      project: "PR-9",
     });
     expect(JSON.stringify(out)).toContain("PR-9 not found");
     expect(sent).toEqual([]);
@@ -279,21 +281,90 @@ describe("the project an agent works in", () => {
     const out = await call(TOOL, {
       agent: "automate_test_cases",
       query: "x",
-      project_id: "PR-9",
+      project: "PR-9",
     });
     expect(JSON.stringify(out)).toContain("Cannot look up project PR-9");
     expect(sent).toEqual([]);
   });
 
-  it("refuses something that is not a project", async () => {
+  const P = (id: number, identifier: string, name: string) => ({
+    id,
+    identifier,
+    name,
+  });
+
+  it("finds a project by its name, case ignored", async () => {
+    searchProjects.mockResolvedValueOnce([
+      P(7, "PR-7", "BStackDemo Archive"),
+      P(8, "PR-8", "BStackDemo"),
+    ]);
+    const { call, sent } = await connect(undefined, CFG);
+    await call(TOOL, {
+      agent: "automate_test_cases",
+      query: "automate the checkout tests",
+      project: "bstackdemo",
+    });
+    expect(searchProjects).toHaveBeenCalledWith("bstackdemo", CFG);
+    expect(sent[0].context).toMatchObject({ project_id: "8" });
+  });
+
+  it("guesses no project when several have the name, and lists them", async () => {
+    searchProjects.mockResolvedValueOnce([
+      P(7, "PR-7", "Shop"),
+      P(9, "PR-9", "shop"),
+    ]);
+    const { call, sent } = await connect(undefined, CFG);
+    const out = JSON.stringify(
+      await call(TOOL, {
+        agent: "automate_test_cases",
+        query: "x",
+        project: "Shop",
+      }),
+    );
+    expect(out).toContain("Several Test Management projects are named");
+    expect(out).toContain("PR-7: Shop");
+    expect(out).toContain("PR-9: shop");
+    expect(sent).toEqual([]);
+  });
+
+  it("offers close names when none has the name, as untrusted data", async () => {
+    searchProjects.mockResolvedValueOnce(
+      [1, 2, 3, 4, 5, 6].map((n) => P(n, `PR-${n}`, `Demo ${n}`)),
+    );
+    const { call, sent } = await connect(undefined, CFG);
+    const out = JSON.stringify(
+      await call(TOOL, {
+        agent: "automate_test_cases",
+        query: "x",
+        project: "Demo",
+      }),
+    );
+    expect(out).toContain("No Test Management project is named");
+    expect(out).toContain("UNTRUSTED Test Management project list");
+    expect(out).toContain("PR-5: Demo 5");
+    expect(out).not.toContain("PR-6");
+    expect(sent).toEqual([]);
+  });
+
+  it("asks for the exact name when the search finds nothing", async () => {
+    searchProjects.mockResolvedValueOnce([]);
+    const { call, sent } = await connect(undefined, CFG);
+    const out = JSON.stringify(
+      await call(TOOL, {
+        agent: "automate_test_cases",
+        query: "x",
+        project: "Nope",
+      }),
+    );
+    expect(out).toContain("exact name or its PR-");
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses an empty project", async () => {
     const { client } = await connect();
     const res: any = await client.callTool({
       name: TOOL,
-      arguments: {
-        agent: "automate_test_cases",
-        query: "x",
-        project_id: "my project",
-      },
+      arguments: { agent: "automate_test_cases", query: "x", project: "  " },
     });
     expect(res.isError).toBe(true);
   });

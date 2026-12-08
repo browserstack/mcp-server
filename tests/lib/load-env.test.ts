@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -43,23 +43,25 @@ describe("loadEnv", () => {
     expect(env.BS_LOADENV_MARKER).toBeUndefined();
   });
 
-  it("writes nothing to stdout when loading a file", () => {
+  it("prints nothing when loading a file", () => {
+    // dotenv emits its load banner through console.log, so the stdout channel the
+    // stdio transport relies on must stay silent. Spy on console.log (the path the
+    // banner actually takes) rather than process.stdout.write, which the test
+    // runner intercepts before the banner reaches it. Capture the call count
+    // before mockRestore(), which clears the recorded calls.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-loadenv-"));
     const file = path.join(dir, "settings.env");
     fs.writeFileSync(file, "BS_LOADENV_MARKER=from-explicit-path\n");
-    const originalWrite = process.stdout.write.bind(process.stdout);
-    let written = "";
-    process.stdout.write = ((chunk: unknown): boolean => {
-      written += String(chunk);
-      return true;
-    }) as typeof process.stdout.write;
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let logCallCount: number;
     try {
       const env: NodeJS.ProcessEnv = { DOTENV_CONFIG_PATH: file };
       loadEnv(env);
+      logCallCount = log.mock.calls.length;
     } finally {
-      process.stdout.write = originalWrite;
+      log.mockRestore();
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    expect(written).toBe("");
+    expect(logCallCount).toBe(0);
   });
 });

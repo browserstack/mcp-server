@@ -283,6 +283,17 @@ export interface ScanRun {
   issues?: number;
 }
 
+/** What a scan's run list says about the run before one of its runs. */
+export type PreviousScanRun =
+  | { kind: "found"; run: ScanRun }
+  | { kind: "first" }
+  | { kind: "notInList" }
+  /**
+   * The list was not read to its end. `status` is the HTTP status of the page that could
+   * not be read; absent, the list ran past the page limit with every page read.
+   */
+  | { kind: "unreadable"; status?: number };
+
 /** What the dashboard counts between a run and the run before it. */
 export interface RunChanges {
   newIssues: number;
@@ -1165,22 +1176,28 @@ export class AccessibilityReportFetcher {
   /**
    * A scan's runs, newest first, and whether the whole list was read: a list cut short at
    * the page limit, or by a page that could not be read, may not hold a run that is the scan's.
+   * `failedStatus` is the status of the page that could not be read, if one could not.
    */
   async scanRuns(
     scanId: string,
-  ): Promise<{ runs: ScanRun[]; complete: boolean }> {
+  ): Promise<{ runs: ScanRun[]; complete: boolean; failedStatus?: number }> {
     // The runs come a page at a time.
     const runs: ScanRun[] = [];
     const base = `${apiBase()}/website-scanner/v1/scans/${encodeURIComponent(scanId)}/scan_runs`;
     let nextPage: string | undefined;
     let complete = false;
+    let failedStatus: number | undefined;
     for (let page = 0; page < MAX_SCAN_RUN_PAGES; page++) {
-      const data = await this.getData(
+      const { status, data } = await this.getAnswer(
         nextPage ? `${base}?nextPage=${encodeURIComponent(nextPage)}` : base,
       );
-      runs.push(...(data?.scanRuns ?? []));
-      if (!data?.pagination?.hasNext || !data.pagination.nextPage) {
-        complete = data !== undefined;
+      if (data == null) {
+        failedStatus = status;
+        break;
+      }
+      runs.push(...(data.scanRuns ?? []));
+      if (!data.pagination?.hasNext || !data.pagination.nextPage) {
+        complete = true;
         break;
       }
       nextPage = data.pagination.nextPage;
@@ -1188,17 +1205,26 @@ export class AccessibilityReportFetcher {
     return {
       runs: runs.sort((a, b) => b.scanDate.localeCompare(a.scanDate)),
       complete,
+      failedStatus,
     };
   }
 
-  /** The run before `scanRunId` in its scan's history, or undefined for the first run. */
+  /**
+   * The run before `scanRunId` in its scan's history. A run is the scan's first only when the
+   * whole list was read and it is the oldest there; a list cut short may hold the earlier run
+   * (or the run itself) on a page that was not read. The list comes newest first, so a run
+   * found with one after it has its previous run in the pages that were read.
+   */
   async previousScanRun(
     scanId: string,
     scanRunId: string,
-  ): Promise<ScanRun | undefined> {
-    const { runs } = await this.scanRuns(scanId);
+  ): Promise<PreviousScanRun> {
+    const { runs, complete, failedStatus } = await this.scanRuns(scanId);
     const at = runs.findIndex((run) => String(run.id) === scanRunId);
-    return at >= 0 ? runs[at + 1] : undefined;
+    if (at >= 0 && at + 1 < runs.length)
+      return { kind: "found", run: runs[at + 1] };
+    if (!complete) return { kind: "unreadable", status: failedStatus };
+    return at < 0 ? { kind: "notInList" } : { kind: "first" };
   }
 
   /** The dashboard's new / retained / resolved counts against the run before this one. */
@@ -1265,6 +1291,26 @@ export class AccessibilityReportFetcher {
   }
 
   /**
+   * A Website Scanner run's status read: the HTTP status it answered (0 when it got no
+   * answer) and the run's status when it gave one. The HTTP status tells a run the scan
+   * does not have (404) from a read that failed.
+   */
+  async scanRunStatus(
+    scanId: string,
+    scanRunId: string,
+  ): Promise<{ httpStatus: number; status?: string }> {
+    const q = encodeURIComponent;
+    try {
+      const { status, data } = await this.getAnswer(
+        `${apiBase()}/website-scanner/v1/scans/${q(scanId)}/scan_runs/${q(scanRunId)}/status`,
+      );
+      return { httpStatus: status, status: data?.status };
+    } catch {
+      return { httpStatus: 0 };
+    }
+  }
+
+  /**
    * Where the report is in its processing, as the report's own status reads it: `completed`,
    * or `queued` / `running` / `processing` / `finalizing` while issues are still being added
    * (an app build reads `running` / `rule_processing` until its rules have run). Undefined
@@ -1272,15 +1318,11 @@ export class AccessibilityReportFetcher {
    * from its project's build list (newest first), found by id.
    */
   async reportStatus(source: IssueSource): Promise<string | undefined> {
-    const q = encodeURIComponent;
     try {
       switch (source.kind) {
         case "scan":
-          return (
-            await this.getData(
-              `${apiBase()}/website-scanner/v1/scans/${q(source.scanId)}/scan_runs/${q(source.scanRunId)}/status`,
-            )
-          )?.status;
+          return (await this.scanRunStatus(source.scanId, source.scanRunId))
+            .status;
         case "scanBuild":
           // A run's status is read by its scan's ids, which a build id does not give.
           return undefined;
@@ -1592,11 +1634,18 @@ export class AccessibilityReportFetcher {
 
   /** The `data` of a successful API response, or undefined. */
   private async getData(url: string): Promise<any> {
+    return (await this.getAnswer(url)).data;
+  }
+
+  /** An API response's status, and its `data` when it succeeded. */
+  private async getAnswer(
+    url: string,
+  ): Promise<{ status: number; data?: any }> {
     const resp = await apiClient.get({
       url,
       headers: this.authHeaders(),
       raise_error: false,
     });
-    return resp.ok ? resp.data?.data : undefined;
+    return { status: resp.status, data: resp.ok ? resp.data?.data : undefined };
   }
 }

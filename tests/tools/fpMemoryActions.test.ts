@@ -801,6 +801,86 @@ describe("revoke", () => {
 });
 
 describe("confirm", () => {
+  const ENTRY = reply(200, {
+    success: true,
+    data: {
+      id: "fp_7",
+      ruleCode: "role-required",
+      verdict: "false_positive",
+      scope: "component_family",
+      pageUrl: "https://www.shop.example/de",
+      site: "www.shop.example",
+      htmlSnippet: "<acme-header-button>",
+      userStatement: "agent: no person reviewed it",
+      status: "pending_review",
+    },
+  });
+  // The entry and the person's usage are read; the memory agent is not there.
+  beforeEach(() => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("/feedback/") ? ENTRY : memoryReply(),
+    );
+    atlas.placeLearning.mockResolvedValue({ kind: "unavailable", status: 404 });
+  });
+
+  it("refuses with a retry when the entry or the person's usage cannot be read, storing nothing", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("/feedback/") ? ENTRY : reply(500, { success: false }),
+    );
+    const usage = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+    expect(usage.http_response.status).toBe(503);
+    expect(JSON.stringify(usage.http_response.body)).toContain("Retry");
+
+    api.get.mockRejectedValue(new Error("timeout of 15000ms exceeded"));
+    const entry = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+    expect(entry.http_response.status).toBe(503);
+
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("says what a merge changed when the confirmation then fails, keeping the learning", async () => {
+    const mergedText = "acme- header buttons: role in the shadow root";
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: LEARNING.title, text: mergedText },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post.mockResolvedValue(
+      reply(409, {
+        success: false,
+        data: { conflicts: [{ id: "fp_b", savedBy: "Dev B" }] },
+        error: ["contradicts"],
+      }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(409);
+    const data = (result.http_response.body as any).data;
+    expect(data.conflicts).toHaveLength(1);
+    expect(data.learning).toMatchObject({
+      action: "merge",
+      id: "mem_a",
+      text: mergedText,
+    });
+    expect(data.warnings[0]).toContain("that change stays");
+    expect(data.warnings.join(" ")).toContain("no 'Not FP:' clause");
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
   it("writes the approved learning to the confirming person's memory and links it", async () => {
     atlas.createLearning.mockResolvedValue({
       ok: true,

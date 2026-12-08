@@ -700,8 +700,10 @@ const LEARNINGS_FULL_ON_CONFIRM =
 /**
  * The memory agent places the learning a person approved for a pending entry, as for a save: one
  * of their learnings reused or merged, or stored as written, and checked against teammates'
- * learnings (group memory). Empty when it cannot (the entry or the person's usage unread, the
- * agent not there): the learning is then stored as written. The entry's sites never change here.
+ * learnings (group memory). A failed read of the entry or of the person's usage is refused (a
+ * retry for an unanswered or failed read), so the check against teammates' is never skipped.
+ * Empty when the agent is not there: the learning is then stored as written. The entry's sites
+ * never change here.
  */
 async function placeForConfirm(
   auth: Auth,
@@ -711,12 +713,12 @@ async function placeForConfirm(
 ): Promise<{ refusal?: InvokeResult; item?: FpLearning; action?: string }> {
   const read = await a11y("get", `/feedback/${encodeURIComponent(id)}`, auth);
   const saved = read.body?.data as Record<string, unknown> | undefined;
-  if (read.status !== 200 || !saved) return {};
+  if (read.status !== 200 || !saved) return { refusal: passThrough(read) };
   const entry = entryFor({
     ...saved,
     userStatement: text(body.userStatement) || saved.userStatement,
   });
-  const [{ usage }, team] = await Promise.all([
+  const [{ usage, failed }, team] = await Promise.all([
     learningUsage(auth),
     teamContext(
       auth,
@@ -724,7 +726,7 @@ async function placeForConfirm(
       [String(entry.site), ...(entry.sites as string[])].filter(Boolean),
     ),
   ]);
-  if (!usage) return {};
+  if (!usage) return { refusal: passThrough(failed!) };
   const placement = await placeLearning(auth, {
     learning,
     notes: text(body.learningNotes).slice(0, NOTES_MAX),
@@ -809,6 +811,10 @@ export const confirm: LocalHandler = async (args, auth) => {
     learningTitle = item.title;
     placed = { action, id: item.id, title: item.title };
   };
+  // A merge the memory agent applied in Atlas: it stays whatever happens to the confirmation.
+  let merged: { id: string; title?: string; text?: string } | undefined;
+  const mergeNotice = (m: NonNullable<typeof merged>, what: string) =>
+    `The memory agent updated the person's learning '${String(m.title)}' (${m.id}) ${what}; it now reads: ${String(m.text)}. Tell them; they can change it with revise_fp_learnings.`;
   let approved: { title: string; text: string } | undefined;
   if (body.learning !== undefined) {
     const learning = checkedLearning(body.learning);
@@ -820,6 +826,7 @@ export const confirm: LocalHandler = async (args, auth) => {
       const action = fromAgent.action ?? "add";
       link(fromAgent.item, action, action === "add");
       placed = { ...placed!, text: fromAgent.item.text };
+      if (action === "merge") merged = placed;
       if (action === "merge" && !NOT_FP.test(fromAgent.item.text))
         warnings.push(MERGED_WITHOUT_NOT_FP);
     } else {
@@ -846,6 +853,18 @@ export const confirm: LocalHandler = async (args, auth) => {
       ...(learningId && learningTitle ? { learningTitle } : {}),
       ...(overrides.length ? { overrides } : {}),
     });
+  const mergedOnFailure = () => ({
+    learning: { action: "merge", ...merged! },
+    warnings: [
+      mergeNotice(
+        merged!,
+        "before this confirmation failed, and that change stays",
+      ),
+      ...(warnings.includes(MERGED_WITHOUT_NOT_FP)
+        ? [MERGED_WITHOUT_NOT_FP]
+        : []),
+    ],
+  });
   let resp = await post();
   // The accessibility API re-checks the link (verdict, rule, site group) and may refuse a learning
   // the memory agent reused or merged: store the approved text as written and confirm once more,
@@ -862,7 +881,10 @@ export const confirm: LocalHandler = async (args, auth) => {
     if (at >= 0) warnings.splice(at, 1);
     if (refusedLearning.action === "merge")
       warnings.push(
-        `The memory agent updated the person's learning '${String(refusedLearning.title)}' (${refusedLearning.id}) before this decision was confirmed under another one; it now reads: ${String(refusedLearning.text)}. Tell them; they can change it with revise_fp_learnings.`,
+        mergeNotice(
+          refusedLearning,
+          "before this decision was confirmed under another one",
+        ),
       );
     // The approved text may be the very learning just refused: never link it again.
     if (stored.item && stored.item.id !== refusedLearning.id) {
@@ -887,10 +909,17 @@ export const confirm: LocalHandler = async (args, auth) => {
     return refused(
       503,
       `The accessibility API did not answer, so whether ${id} was confirmed is unknown. Confirm again${created ? ` with learningId ${created.id} (the learning was saved), not learning` : ""}.`,
+      merged ? mergedOnFailure() : null,
     );
   }
   const ok = resp.status >= 200 && resp.status < 300;
   if (!ok && created) await deleteLearning(auth, created.id);
+  // A failed confirmation still says what the merge changed: the person's learning stays changed.
+  if (!ok && merged)
+    return answer(resp.status, {
+      ...(resp.body ?? { success: false, error: [] }),
+      data: { ...(resp.body?.data ?? {}), ...mergedOnFailure() },
+    });
   if (!ok || !resp.body?.data || (!placed && !warnings.length))
     return answer(resp.status, resp.body);
   return answer(resp.status, {

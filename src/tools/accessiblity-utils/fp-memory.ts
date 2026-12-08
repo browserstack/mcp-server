@@ -630,6 +630,13 @@ function laterSection(
     length += add;
   }
   const rest = rows.slice(listed.length);
+  // Of those only counted, the issues only teammates decided about: never removed without the user.
+  const restTeam = rest.filter(
+    (r) =>
+      !r.saved_fp &&
+      !r.saved_fp_exact &&
+      (r.teammate_fp || r.teammate_said_real),
+  ).length;
   const where = new Map<string, Map<number, number>>();
   for (const row of rest) {
     const byPage = where.get(String(row.issue_type)) ?? new Map();
@@ -652,7 +659,7 @@ function laterSection(
         : []),
       ...(rest.length
         ? [
-            `${rest.length} ${listed.length ? "more " : ""}marked issues on later pages are too many to list here: ${counted}. Read those pages with their cursors (their issues come marked there) and remove the ones the learnings cover; the CSV does not mark them.`,
+            `${rest.length} ${listed.length ? "more " : ""}marked issues on later pages are too many to list here: ${counted}. Read those pages with their cursors (their issues come marked there) and remove the ones the learnings cover; the CSV does not mark them.${restTeam ? ` ${restTeam} of them only teammates decided about (marked teammate_fp or teammate_said_real on their page): keep those and ask the user, as the note on teammates' decisions says.` : ""}`,
           ]
         : []),
     ],
@@ -795,9 +802,11 @@ export function applyMemory<T extends IssueLike>(
   const laterMarked = laterIssues.length - laterTeam;
   const later = laterSection(laterIssues, laterBudget, laterTeam > 0);
   // Of the later issues only counted (past the budget), the saved false positives.
-  const unlistedFp = laterMarkedRows
-    .slice(laterIssues.length - later.unlisted)
-    .filter((r) => r.removable).length;
+  const unlistedRows = laterMarkedRows.slice(
+    laterIssues.length - later.unlisted,
+  );
+  const unlistedFp = unlistedRows.filter((r) => r.removable).length;
+  const unlistedTeam = unlistedRows.length - unlistedFp;
   const where = [
     ...(marked ? [`${marked} of the ${records.length} issues below`] : []),
     ...(laterMarked
@@ -823,7 +832,8 @@ export function applyMemory<T extends IssueLike>(
     records: annotated,
     marked,
     laterMarked,
-    laterUnlisted: later.unlisted,
+    // The saved false positives only counted: what the CSV line says to read later pages for.
+    laterUnlisted: unlistedFp,
     lead: [
       ...(where
         ? [
@@ -838,7 +848,11 @@ export function applyMemory<T extends IssueLike>(
                 : []),
               ...(laterTeam
                 ? [
-                    `${laterTeam} ${laterTeam === 1 ? "issue" : "issues"} on later pages (after this page's issues, each with the cursor of its page)`,
+                    `${laterTeam} ${laterTeam === 1 ? "issue" : "issues"} on later pages (${
+                      unlistedTeam
+                        ? `${laterTeam - unlistedTeam} listed after this page's issues and the rest counted there by rule and page, each with the cursor of its page`
+                        : "after this page's issues, each with the cursor of its page"
+                    })`,
                   ]
                 : []),
             ].join(

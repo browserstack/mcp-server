@@ -835,7 +835,13 @@ describe("group memory", () => {
     expect(view.notes.join(" ")).toContain("It opens a flyout on mobile");
 
     const own = applyMemory(
-      withTeam([teammate({ savedByYou: true, savedBy: undefined, userStatement: "mine" })]),
+      withTeam([
+        teammate({
+          savedByYou: true,
+          savedBy: undefined,
+          userStatement: "mine",
+        }),
+      ]),
       [issue()],
       PAGE,
     );
@@ -880,6 +886,36 @@ describe("group memory", () => {
     expect(view.lead.join(" ")).toContain("marked teammate_fp");
     expect(view.lead.join(" ")).not.toContain("Saved false positives apply");
     expect(view.notes).toContain(FP_TEAM_NOTE);
+  });
+
+  it("keeps teammate-only issues that are only counted, and counts saved ones apart", () => {
+    const FOOTER = "<acme-footer-link>";
+    const own = group({
+      learningId: undefined,
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+    });
+    const theirs = teammate({
+      learningId: undefined,
+      entryIds: ["fp_t"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(FOOTER)!],
+    });
+    const view = applyMemory(
+      withTeam([own, theirs]),
+      [],
+      PAGE,
+      [{ cursor: 2, records: [issue(), issue({ HTML_snippet: FOOTER })] }],
+      0,
+    );
+    expect(view.laterMarked).toBe(1);
+    expect(view.laterUnlisted).toBe(1);
+    expect(view.later.join(" ")).toContain(
+      "1 of them only teammates decided about",
+    );
+    expect(view.lead.join(" ")).toContain(
+      "1 issue on later pages (0 listed after this page's issues and the rest counted there",
+    );
   });
 
   it("says when more teammates' decisions exist than are shown", () => {

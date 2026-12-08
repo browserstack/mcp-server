@@ -108,6 +108,8 @@ export interface FpGroup {
   pendingLearning?: { title: string; text: string };
   /** Group memory: hosts where the reader overrode this teammate's decision. */
   hiddenOn?: string[];
+  /** Group memory: a teammate's reason, in their words. */
+  userStatement?: string;
   /** Group memory: a teammate's decision that went against the reader's own; never applied. */
   disagreesWithYou?: { learningId?: string; entryId?: string }[];
   /** Group memory: teammates disagree about these elements; each side names the other. */
@@ -521,6 +523,8 @@ function shownGroup(group: FpGroup, memory: FpMemory): Record<string, unknown> {
       entry_ids: group.entryIds.slice(0, IDS_SHOWN),
       saved_by_you: group.savedByYou,
       saved_by: group.savedBy,
+      // A teammate's reason, in their words: a decision saved without a learning has no other.
+      reason: isTeammates(group) ? group.userStatement : undefined,
       pending_review: group.pendingReview || undefined,
       source: group.sources,
       conflicts_with: group.conflictsWith,

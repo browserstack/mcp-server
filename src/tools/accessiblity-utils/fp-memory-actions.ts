@@ -288,7 +288,7 @@ function teamConflict(
   if (!ids.length) return undefined;
   return refused(
     409,
-    `Memory agent: ${placement.question} This learning contradicts teammates' learnings (conflicts). Tell the user who decided what. If they still want theirs, save again with overrides naming those learning ids: the teammates' decisions are then hidden from them on this rule and these sites. Nothing was saved.`,
+    `Memory agent: ${placement.question} This learning contradicts teammates' learnings (conflicts). Nothing was saved. Tell the user who decided what, and ask whether to keep theirs. Only after they say so in this conversation, save again with overrides naming those learning ids: the teammates' decisions are then hidden from them on this rule and these sites.`,
     {
       conflicts: ids.map((learningId) => ({
         learningId,

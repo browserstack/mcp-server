@@ -7982,7 +7982,7 @@
           "Propose the scope the user's reason supports and wait for them to confirm it before saving.",
           "Send learning (and learningNotes) for every decision except confirmed_real. The memory agent decides whether it is new, already stored (reuse) or merged into one of the user's learnings; data.learning says which. Tell the user.",
           "A 422 starting 'Memory agent:' is a question for the user: ask it, then resubmit with their answer in learningNotes.",
-          "A 409 with data.conflicts: teammates decided the opposite. Tell the user who decided what; save again with overrides naming them only if the user still wants theirs.",
+          "A 409 with data.conflicts: teammates decided the opposite and nothing was saved. Tell the user who decided what and ask; save again with overrides only after the user says to keep theirs.",
           "With no person present (CI, a bot) use source agent_only: the entry waits for a person to confirm it.",
           "data.alreadySaved: the user already saved this decision, so no new entry was made; data.learning still says whether the memory agent reused or merged a learning for it.",
           "Read warnings in the reply (no 'Not FP:' clause, saved without a learning) and tell the user."
@@ -8296,6 +8296,10 @@
                             "items": {
                               "type": "object"
                             }
+                          },
+                          "userStatement": {
+                            "type": "string",
+                            "description": "Group memory: a teammate's reason, in their words."
                           }
                         }
                       }
@@ -8512,7 +8516,7 @@
         "intent": "Confirm, as a person, an entry an agent saved with no person present (pending review): it becomes theirs and is applied.",
         "guidance": [
           "Show the person the pending learning first; send it only as they approved it. Without a learning the entry applies to its own element only.",
-          "The memory agent places the approved learning as for a save (data.learning says how). A 409 with data.conflicts: teammates decided the opposite; ask the person, and confirm again with overrides only if they still want it."
+          "The memory agent places the approved learning as for a save (data.learning says how). A 409 with data.conflicts: teammates decided the opposite; ask the person, and confirm again with overrides only after they say to keep it."
         ],
         "returns": [
           "data.id",

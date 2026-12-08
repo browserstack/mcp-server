@@ -821,6 +821,27 @@ describe("group memory", () => {
     });
   });
 
+  it("shows a teammate's reason, never the user's own", () => {
+    const real = teammate({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      entryIds: ["fp_c"],
+      savedBy: ["Dev C"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+      userStatement: "It opens a flyout on mobile",
+    });
+    const view = applyMemory(withTeam([real]), [issue()], PAGE);
+    expect(view.notes.join(" ")).toContain("It opens a flyout on mobile");
+
+    const own = applyMemory(
+      withTeam([teammate({ savedByYou: true, savedBy: undefined, userStatement: "mine" })]),
+      [issue()],
+      PAGE,
+    );
+    expect(own.notes.join(" ")).not.toContain('"reason"');
+  });
+
   it("says when more teammates' decisions exist than are shown", () => {
     const view = applyMemory(
       memory([], { moreTeamByRule: { "role-required": 4 } }),

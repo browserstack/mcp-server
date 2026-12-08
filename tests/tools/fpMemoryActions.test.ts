@@ -1122,6 +1122,64 @@ describe("the learnings", () => {
     );
   });
 
+  it("detaches a deleted learning's entries a batch per call until none remain", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    forgetInAtlas("mem_b");
+    reviseInAtlas({ kind: "done", changes: [{ op: "delete", id: "mem_b" }] });
+    api.post
+      .mockResolvedValueOnce(
+        reply(200, {
+          success: true,
+          data: { detachedEntries: 500, remainingEntries: 120 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        reply(200, {
+          success: true,
+          data: { detachedEntries: 120, remainingEntries: 0 },
+        }),
+      );
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    const body = result.http_response.body as any;
+    expect(body.data.changes[0]).toMatchObject({
+      op: "delete",
+      id: "mem_b",
+      detachedEntries: 620,
+    });
+    expect(body.data.unfinished).toBeUndefined();
+  });
+
+  it("stops detaching after ten batches and says what is left unfinished", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    forgetInAtlas("mem_b");
+    reviseInAtlas({ kind: "done", changes: [{ op: "delete", id: "mem_b" }] });
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { detachedEntries: 500, remainingEntries: 1 },
+      }),
+    );
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    expect(api.post).toHaveBeenCalledTimes(10);
+    const body = result.http_response.body as any;
+    expect(body.data.changes[0]).toMatchObject({
+      detachedEntries: 5000,
+      detachError: "entries still use it after 10 batches",
+    });
+    expect(body.data.unfinished).toContain("detaching the entries of mem_b");
+  });
+
   it("reports a detach that failed after the learning was deleted, as unfinished", async () => {
     api.get.mockResolvedValue(memoryReply());
     forgetInAtlas("mem_b");

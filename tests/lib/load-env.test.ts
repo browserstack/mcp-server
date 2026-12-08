@@ -42,4 +42,24 @@ describe("loadEnv", () => {
     expect(() => loadEnv(env)).not.toThrow();
     expect(env.BS_LOADENV_MARKER).toBeUndefined();
   });
+
+  it("writes nothing to stdout when loading a file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-loadenv-"));
+    const file = path.join(dir, "settings.env");
+    fs.writeFileSync(file, "BS_LOADENV_MARKER=from-explicit-path\n");
+    const originalWrite = process.stdout.write.bind(process.stdout);
+    let written = "";
+    process.stdout.write = ((chunk: unknown): boolean => {
+      written += String(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+    try {
+      const env: NodeJS.ProcessEnv = { DOTENV_CONFIG_PATH: file };
+      loadEnv(env);
+    } finally {
+      process.stdout.write = originalWrite;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(written).toBe("");
+  });
 });

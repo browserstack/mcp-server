@@ -12,11 +12,15 @@ import dotenv from "dotenv";
  *
  * This runs as an import side effect (see `index.ts`) so that it completes before any
  * module reads `process.env` at evaluation time (e.g. `config.ts`).
+ *
+ * `quiet: true` keeps dotenv from writing its load banner to stdout: the stdio
+ * transport uses stdout as the JSON-RPC channel, so any non-protocol line emitted
+ * before the handshake would corrupt it.
  */
 export function loadEnv(env: NodeJS.ProcessEnv = process.env): void {
   const configPath = env.DOTENV_CONFIG_PATH?.trim();
   if (configPath) {
-    dotenv.config({ path: configPath, processEnv: env });
+    dotenv.config({ path: configPath, processEnv: env, quiet: true });
   }
 }
 

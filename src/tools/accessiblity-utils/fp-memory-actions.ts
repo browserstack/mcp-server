@@ -875,14 +875,20 @@ export const read: LocalHandler = async (args, auth) => {
   });
 };
 
-/** Revoke an entry, and delete its learning when no other entry of the user uses it. */
+/**
+ * Revoke an entry, and delete its learning when no other entry of the user uses it.
+ * restoreTeammates: also show again the teammates' decisions it went against (group memory).
+ */
 export const revoke: LocalHandler = async (args, auth) => {
   const id = text(args.path_params?.id);
   const resp = await a11y(
     "post",
     `/feedback/${encodeURIComponent(id)}/revoke`,
     auth,
-    { reason: args.body?.reason },
+    {
+      reason: args.body?.reason,
+      restoreTeammates: args.body?.restoreTeammates === true || undefined,
+    },
   );
   if (resp.status === NO_ANSWER)
     return refused(

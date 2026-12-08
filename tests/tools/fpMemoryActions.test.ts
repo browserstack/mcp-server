@@ -713,6 +713,29 @@ describe("revoke", () => {
     expect((result.http_response.body as any).data.learningDeleted).toBe(true);
   });
 
+  it("passes restoreTeammates, to show teammates' decisions again", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { id: "fp_1", status: "revoked", overridesRemoved: 1 },
+      }),
+    );
+
+    const result = await revoke(
+      {
+        path_params: { id: "fp_1" },
+        body: { reason: "Dev B was right after all", restoreTeammates: true },
+      },
+      AUTH,
+    );
+
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      reason: "Dev B was right after all",
+      restoreTeammates: true,
+    });
+    expect((result.http_response.body as any).data.overridesRemoved).toBe(1);
+  });
+
   it("keeps a learning that another save linked again after the revoke", async () => {
     api.post.mockResolvedValue(
       reply(200, {

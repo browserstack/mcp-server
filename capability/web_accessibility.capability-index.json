@@ -8367,19 +8367,27 @@
             "required": true,
             "minLength": 10,
             "description": "Why it no longer holds, in the user's words."
+          },
+          {
+            "name": "restoreTeammates",
+            "type": "boolean",
+            "description": "True: show again the teammates' decisions this entry went against."
           }
         ],
         "intent": "Remove a saved decision the user no longer agrees with, so the issues it covered show again in later reports.",
         "guidance": [
           "Only the user who saved an entry can revoke it (a 403 names them); a teammate who disagrees saves their own confirmed_real entry.",
           "Anyone on the account may revoke an entry pending review.",
-          "learningDeleted: no other entry used its learning, so it was removed from the user's memory too."
+          "learningDeleted: no other entry used its learning, so it was removed from the user's memory too.",
+          "Group memory: overridesKept says the teammates' decisions this entry went against stay hidden from the user. Ask whether to show them again; if yes, revoke the same id again with restoreTeammates (it works on an entry already revoked)."
         ],
         "returns": [
           "data.id",
           "data.status",
           "data.learningOrphaned",
-          "data.learningDeleted"
+          "data.learningDeleted",
+          "data.overridesKept",
+          "data.overridesRemoved"
         ],
         "responses": {
           "200": {
@@ -8407,6 +8415,18 @@
                     },
                     "learningDeleted": {
                       "type": "boolean"
+                    },
+                    "overridesKept": {
+                      "type": "integer"
+                    },
+                    "overridesRemoved": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   }
                 }
@@ -8414,7 +8434,7 @@
             }
           },
           "404": {
-            "description": "No live entry with this id in the account."
+            "description": "No live entry with this id in the account (with restoreTeammates: nor one of the user's own revoked entries)."
           },
           "422": {
             "description": "No reason, or one too short to say why."

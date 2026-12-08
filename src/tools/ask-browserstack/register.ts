@@ -44,6 +44,7 @@ import { z } from "zod";
 import appConfig from "../../config.js";
 import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
+import { projectIdentifierToId } from "../testmanagement-utils/TCG-utils/api.js";
 import logger from "../../logger.js";
 import {
   AskError,
@@ -66,7 +67,6 @@ import {
 import {
   agentHandle,
   agentParamDescription,
-  agentProductTitle,
   agentToolDescription,
   agentToolName,
 } from "../capability-registry/agents.js";
@@ -186,17 +186,19 @@ const DESCRIPTION =
 /**
  * askBrowserStackAI's description, sending agent work to the products' agent tools: a
  * client that reads "BrowserStack AI" here would otherwise start an agent through it.
+ *
+ * One sentence for every product, not one each: each tool's name already says its
+ * product, and this description is grandfathered over the ceiling at a length it may
+ * not grow past (toolDescriptionBudget.test.ts).
  */
 function askDescription(agentProducts: string[]): string {
-  return (
-    DESCRIPTION +
-    agentProducts
-      .map(
-        (product) =>
-          ` To run a ${agentProductTitle(product)} agent, use ${agentToolName(product)}.`,
-      )
-      .join("")
-  );
+  const tools = agentProducts.map(agentToolName);
+  if (tools.length === 0) return DESCRIPTION;
+  const list =
+    tools.length === 1
+      ? tools[0]
+      : `${tools.slice(0, -1).join(", ")} or ${tools[tools.length - 1]}`;
+  return `${DESCRIPTION} To run an agent, use ${list}.`;
 }
 
 const FILES_NEED_SIZES =
@@ -657,7 +659,7 @@ const ASK_PARAMS = {
   product: z
     .enum(PRODUCTS)
     .describe(
-      "Product: tm (Test Management), a11y (Accessibility), tra (Test Reporting & Analytics).",
+      "Product: tm (Test Management), a11y (Accessibility), tra (Test Reporting & Analytics), lca (Low Code Automation).",
     ),
   // OPTIONAL, because a resume does not carry one. `next_step` tells the model to
   // call again "with exactly these params" — `product`, `run_id`, `perm_id`,
@@ -888,8 +890,24 @@ export function addAskBrowserStackAITool(
       }
       const body: AgentRequest = { task: query, product };
       if (conversation_id) body.conversation_id = conversation_id;
-      // The agent the caller named starts, as an @agent mention does in chat.
-      if (via) Object.assign(body, agentMention(query, via.agent));
+      // The agent the caller named starts, as an @agent mention does in chat, in the
+      // project the caller named (the page's project, in chat).
+      if (via) {
+        let projectId: string | undefined;
+        if (via.project) {
+          try {
+            projectId = await numericProjectId(via.project, config);
+          } catch (error) {
+            return render(
+              errorResult(
+                error instanceof Error ? error.message : String(error),
+                approvals,
+              ),
+            );
+          }
+        }
+        Object.assign(body, agentMention(query, via.agent, projectId));
+      }
 
       const wantsFiles = Boolean(files?.length || attachment_ids?.length);
       // Files belong to a conversation, which needs the approval relay.
@@ -1064,6 +1082,12 @@ export function addAskBrowserStackAITool(
       agentToolDescription(product),
       {
         agent: z.enum(handles).describe(agentParamDescription(agents)),
+        project_id: z
+          .string()
+          .trim()
+          .regex(/^(PR-\d+|\d+)$/i)
+          .optional()
+          .describe("Test Management project the agent works in: PR-… or id"),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
         decision: RUN_TYPES.decision.describe(
@@ -1071,12 +1095,13 @@ export function addAskBrowserStackAITool(
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, ...args }, extra) => {
+      ({ agent, project_id, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
+          ...(project_id ? { project: project_id } : {}),
         });
       },
     );
@@ -1099,6 +1124,19 @@ function isFinishedAnswer(result: CallToolResult): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The numeric id BrowserStack AI reads a project by: a numeric id as given, a `PR-…`
+ * identifier looked up in Test Management.
+ */
+async function numericProjectId(
+  project: string,
+  config: BrowserStackConfig | undefined,
+): Promise<string> {
+  if (/^\d+$/.test(project)) return project;
+  if (!config) throw new Error(`Cannot look up project ${project} here.`);
+  return String(await projectIdentifierToId(project.toUpperCase(), config));
 }
 
 /** The tool-adder the server factory calls. */

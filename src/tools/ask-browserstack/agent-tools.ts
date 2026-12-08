@@ -22,21 +22,26 @@ export interface AgentVia {
   agent: AgentDoc;
   /** What the tool takes as `agent` for it, carried back on every `next_step`. */
   handle: string;
+  /** The project the caller named (`PR-…` or its numeric id), for a new turn. */
+  project?: string;
 }
 
 /**
  * The request fields that start `agent`: the mention BrowserStack AI acts on, and the task
  * led by `@<name>` as a chat message is, so the model reads the same request either way.
+ * `projectId` (numeric) is the project the run works in, as the page's project is in chat.
  */
 export function agentMention(
   query: string,
   agent: AgentDoc,
+  projectId?: string,
 ): Pick<AgentRequest, "task" | "context"> {
   const tag = `@${agent.name}`;
   const task = query.trimStart().startsWith(tag) ? query : `${tag} ${query}`;
   return {
     task,
     context: {
+      ...(projectId ? { project_id: projectId } : {}),
       mentions: [
         {
           type: "agent",
@@ -75,7 +80,11 @@ export function viaAgentTool(payload: AskResult, via: AgentVia): AskResult {
 export function indexedAgents(product: string): AgentDoc[] {
   try {
     const { registry } = sharedRegistry(indexPaths(), { announce: false });
-    return agentsOf(registry.index.products[product]);
+    // An agent-only product (no capabilities published here, e.g. lca) is kept out of
+    // `index.products` so listProducts and searchCapability never offer it.
+    return agentsOf(
+      registry.index.products[product] ?? registry.agentProducts[product],
+    );
   } catch {
     return [];
   }

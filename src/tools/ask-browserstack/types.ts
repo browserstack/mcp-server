@@ -10,7 +10,7 @@
 // Dropping a product means this list, the `product` describe text in register.ts, and any
 // handoff in tool-handoff.ts that sends the model here with that product — the two a11y ones
 // do — or those handoffs become instructions to make a call the schema rejects.
-export const PRODUCTS = ["tm", "a11y", "tra"] as const;
+export const PRODUCTS = ["tm", "a11y", "tra", "lca"] as const;
 export type Product = (typeof PRODUCTS)[number];
 
 /** CONTRACT §2 — what Atlas emits on the run's stream when its gate needs a human. */
@@ -119,7 +119,7 @@ export interface AgentRequest {
    * What the turn refers to. An `agent` mention starts that agent, as an `@agent` does in
    * chat; read by BrowserStack AI only on contract 3 and later.
    */
-  context?: { mentions: AgentMention[] };
+  context?: { mentions: AgentMention[]; project_id?: string };
 }
 
 /** An `@agent` mention: `id` is the agent's name in BrowserStack AI. */

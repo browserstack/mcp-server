@@ -111,7 +111,7 @@ describe("the user_words gate", () => {
       /const subject = user_words\?\.trim\(\) \? user_words : query;/,
     );
     expect(src).toMatch(
-      /ambiguousProducts\(registry\.index\.products, subject\)/,
+      /ambiguousProducts\(\s*registry\.index\.products,\s*subject,/,
     );
     expect(ambiguousProducts).toBeTypeOf("function");
   });

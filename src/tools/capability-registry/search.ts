@@ -787,6 +787,11 @@ function servedBy(
   for (const [server, index] of Object.entries(products))
     for (const rule of index.serves_for ?? []) {
       if (rule.product !== product) continue;
+      if (
+        rule.actions &&
+        !rule.actions.some((action) => said.includes(` ${singular(action)} `))
+      )
+        continue;
       for (const term of rule.terms) {
         const key = terms(term).map(singular).join(" ");
         if (!key || !said.includes(` ${key} `)) continue;

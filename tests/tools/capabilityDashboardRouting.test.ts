@@ -45,6 +45,25 @@ describe("Test Management dashboards route to tra", () => {
     ).toBe("tm");
   });
 
+  it.each([
+    "show automation stats on my Test Management project dashboard",
+    "download the test management dashboard",
+    "test case count trend from the Test Management dashboard",
+  ])("reading tm's project dashboard stays tm: '%s'", (words) => {
+    expect(productAnchors(products, words).products).toContain("tm");
+    expect(ambiguousProducts(products, words).settled).toBe("tm");
+  });
+
+  it("the user's 'Test Management' with a dashboard read in the query stays tm", () => {
+    const query = "export project dashboard automation stats";
+    expect(
+      productAnchors(products, "Test Management", query).products,
+    ).toEqual(["tm"]);
+    expect(
+      ambiguousProducts(products, "Test Management", query).settled,
+    ).toBe("tm");
+  });
+
   it("keeps tm's own dashboard analytics with tm", () => {
     expect(
       ambiguousProducts(

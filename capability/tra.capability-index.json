@@ -23,9 +23,29 @@
       {
         "product": "tm",
         "terms": [
-          "dashboard",
           "dashboard view",
-          "dashboard widget"
+          "dashboard widget",
+          "new dashboard"
+        ]
+      },
+      {
+        "product": "tm",
+        "terms": [
+          "dashboard"
+        ],
+        "actions": [
+          "create",
+          "build",
+          "make",
+          "add",
+          "edit",
+          "update",
+          "rename",
+          "clone",
+          "duplicate",
+          "customize",
+          "configure",
+          "design"
         ]
       }
     ],

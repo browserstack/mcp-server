@@ -721,13 +721,21 @@ export function addCapabilityRegistryTools(
         // user's text is the one input the caller cannot rewrite without quoting something
         // different, and `productAnchors` checks what it quotes against this index.
         const subject = user_words?.trim() ? user_words : query;
-        const ambiguity = ambiguousProducts(registry.index.products, subject);
+        const ambiguity = ambiguousProducts(
+          registry.index.products,
+          subject,
+          query,
+        );
         // ALWAYS, NOT ONLY UNDER THE FLAG. With the self-reported flag gone, quoting the
         // user is the only way past a clash, so the check that reads the quote has to run
         // on both paths — otherwise the default path refuses with no way out at all. The
         // flag now governs the stricter refusals (a blank request, a clash still open),
         // not whether the user's own words count.
-        const anchor = productAnchors(registry.index.products, user_words);
+        const anchor = productAnchors(
+          registry.index.products,
+          user_words,
+          query,
+        );
         // WHAT THE ROUTING STEP CONCLUDED, READ BACK OFF THE CALLER. The token is signed
         // here and verified by recomputation, so the server keeps no note between the two
         // calls — and the caller cannot write one, edit the product inside it, or hold one

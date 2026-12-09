@@ -119,7 +119,12 @@ export interface AgentRequest {
    * What the turn refers to. An `agent` mention starts that agent, as an `@agent` does in
    * chat; read by BrowserStack AI only on contract 3 and later.
    */
-  context?: { mentions: AgentMention[]; project_id?: string };
+  context?: {
+    mentions: AgentMention[];
+    project_id?: string;
+    folder_id?: string;
+    entities?: { type: string; id: string; title?: string }[];
+  };
 }
 
 /** An `@agent` mention: `id` is the agent's name in BrowserStack AI. */

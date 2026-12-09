@@ -45,7 +45,14 @@ import appConfig from "../../config.js";
 import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { resolveProjectId } from "./project.js";
+import {
+  FolderRef,
+  LCA_SAVE_SLOT,
+  lcaFolderAnswer,
+  resolveFolder,
+} from "./folders.js";
 import logger from "../../logger.js";
+import { CallerError } from "../../lib/error.js";
 import {
   AskError,
   ELICITATION_TIMEOUT_MS,
@@ -105,6 +112,7 @@ import {
   conversationResult,
   conversationUrl,
   fetchGetTransport,
+  questionSlots,
   settleAfterAnswer,
   settleRun,
   stillOn,
@@ -834,12 +842,63 @@ export function addAskBrowserStackAITool(
           settleOpts,
         );
 
+      // A question drawn as LCA's folder picker takes the picker's answer, not text: the
+      // folder the user named is looked up in the run's project. Read only when there is
+      // text to turn and a project to look it up in; a lookup that cannot run sends the
+      // text as it was.
+      const withPickerAnswers = async (
+        conversation: string,
+        askId: string,
+        given: AskArgs["answers"],
+        agentVia: AgentVia | undefined,
+      ): Promise<Record<string, unknown> | undefined> => {
+        if (!given || !agentVia?.project || !config) return given;
+        if (!Object.values(given).some((v) => typeof v === "string")) {
+          return given;
+        }
+        let slots: Record<string, string> = {};
+        try {
+          const now = await getTransport(
+            conversationUrl(url, conversation, product),
+            headers,
+          );
+          slots = questionSlots(now.body, askId);
+        } catch {
+          return given;
+        }
+        const out: Record<string, unknown> = { ...given };
+        for (const [qid, slot] of Object.entries(slots)) {
+          const text = given[qid];
+          if (slot !== LCA_SAVE_SLOT || typeof text !== "string") continue;
+          try {
+            const projectId = await resolveProjectId(agentVia.project, config);
+            out[qid] = await lcaFolderAnswer(text, projectId, config);
+          } catch (error) {
+            if (error instanceof CallerError) throw error;
+            logger.warn(
+              "askBrowserStackAI: LCA folder lookup failed; sending the answer as text",
+            );
+          }
+        }
+        return out;
+      };
+
       // ANSWERING an agent's questions: `run_id` is the conversation.
       if (run_id && perm_id && perm_id.startsWith(RUN_QUESTION_PREFIX)) {
+        let values: Record<string, unknown> | undefined = answers;
+        try {
+          values = await withPickerAnswers(run_id, perm_id, answers, via);
+        } catch (error) {
+          // The folder named could not be told apart: the user is asked, nothing is sent.
+          if (error instanceof CallerError) {
+            return render(errorResult(error.message, approvals));
+          }
+          throw error;
+        }
         const reply = await deferredTransport(answerUrl(url, run_id), headers, {
           ask_id: perm_id,
           product,
-          values: answers,
+          values,
         } as never);
         // Taken but not yet used: read on. Anything else (a refusal, the next question,
         // the finished run) is the answer's own outcome and goes back as it is.
@@ -944,19 +1003,31 @@ export function addAskBrowserStackAITool(
       // project the caller named (the page's project, in chat).
       if (via) {
         let projectId: string | undefined;
-        if (via.project) {
-          try {
-            projectId = await resolveProjectId(via.project, config);
-          } catch (error) {
-            return render(
-              errorResult(
-                error instanceof Error ? error.message : String(error),
-                approvals,
-              ),
-            );
-          }
+        let folder: FolderRef | undefined;
+        if (via.folder && !via.project) {
+          return render(
+            errorResult(
+              "A folder is looked up in a project: pass `project` with `folder`. Nothing was started.",
+              approvals,
+            ),
+          );
         }
-        Object.assign(body, agentMention(query, via.agent, projectId));
+        try {
+          if (via.project) {
+            projectId = await resolveProjectId(via.project, config);
+          }
+          if (via.folder && projectId) {
+            folder = await resolveFolder(via.folder, projectId, config);
+          }
+        } catch (error) {
+          return render(
+            errorResult(
+              error instanceof Error ? error.message : String(error),
+              approvals,
+            ),
+          );
+        }
+        Object.assign(body, agentMention(query, via.agent, projectId, folder));
       }
 
       const wantsFiles = Boolean(files?.length || attachment_ids?.length);
@@ -1139,6 +1210,18 @@ export function addAskBrowserStackAITool(
           .max(255)
           .optional()
           .describe("Test Management project: name, PR-… or id"),
+        // Only LCA's agent picks cases from the folder the user is in.
+        ...(product === "lca"
+          ? {
+              folder: z
+                .string()
+                .trim()
+                .min(1)
+                .max(255)
+                .optional()
+                .describe("Test Management folder: name, path or id"),
+            }
+          : {}),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
         decision: RUN_TYPES.decision.describe(
@@ -1146,13 +1229,14 @@ export function addAskBrowserStackAITool(
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, project, ...args }, extra) => {
+      ({ agent, project, folder, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
           ...(project ? { project } : {}),
+          ...(folder ? { folder } : {}),
         });
       },
     );

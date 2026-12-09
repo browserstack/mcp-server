@@ -61,6 +61,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 interface RunQuestion {
   id: string;
   prompt: string;
+  /** Where the product draws its own control for the answer, e.g. a folder picker. */
+  slot?: string;
   options?: { value: string; label: string }[];
   multi?: boolean;
 }
@@ -79,6 +81,7 @@ function questionsOf(
     .map((q) => ({
       id: String(q.id),
       prompt: String(q.prompt || q.id),
+      ...(typeof q.slot === "string" && q.slot ? { slot: q.slot } : {}),
       multi: Boolean(q.multi),
       options: Array.isArray(q.options)
         ? q.options
@@ -180,6 +183,18 @@ export function waitingOn(body: unknown): string {
     return String(asRecord(asks[0]).perm_id ?? "");
   }
   return "";
+}
+
+/** The slot of each question on the sheet `askId`, by question id; `{}` when it is not open. */
+export function questionSlots(
+  body: unknown,
+  askId: string,
+): Record<string, string> {
+  const sheet = questionsOf(body);
+  if (!sheet || sheet.askId !== askId) return {};
+  return Object.fromEntries(
+    sheet.questions.filter((q) => q.slot).map((q) => [q.id, q.slot as string]),
+  );
 }
 
 /**

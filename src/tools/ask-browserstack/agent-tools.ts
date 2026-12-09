@@ -22,8 +22,10 @@ export interface AgentVia {
   agent: AgentDoc;
   /** What the tool takes as `agent` for it, carried back on every `next_step`. */
   handle: string;
-  /** The project the caller named (`PR-…` or its numeric id), for a new turn. */
+  /** The project the caller named (`PR-…`, a name or its numeric id). */
   project?: string;
+  /** The Test Management folder the caller named, for a new turn. */
+  folder?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export function agentMention(
   query: string,
   agent: AgentDoc,
   projectId?: string,
+  folder?: { id: string; title: string },
 ): Pick<AgentRequest, "task" | "context"> {
   const tag = `@${agent.name}`;
   const task = query.trimStart().startsWith(tag) ? query : `${tag} ${query}`;
@@ -42,6 +45,21 @@ export function agentMention(
     task,
     context: {
       ...(projectId ? { project_id: projectId } : {}),
+      // The folder the user is in, as chat's page sends it: the flat id and the
+      // project → folder hierarchy, whose leaf the agent reads.
+      ...(projectId && folder
+        ? {
+            folder_id: folder.id,
+            entities: [
+              { type: "project", id: projectId },
+              {
+                type: "folder",
+                id: folder.id,
+                ...(folder.title ? { title: folder.title } : {}),
+              },
+            ],
+          }
+        : {}),
       mentions: [
         {
           type: "agent",
@@ -68,7 +86,13 @@ export function viaAgentTool(payload: AskResult, via: AgentVia): AskResult {
     next_step: {
       instruction: step.instruction.replace(/askBrowserStackAI/g, via.tool),
       call: via.tool,
-      params: { agent: via.handle, ...params },
+      // The project rides along, so a later answer can be read in it (the folder a
+      // save goes to is looked up there).
+      params: {
+        agent: via.handle,
+        ...(via.project ? { project: via.project } : {}),
+        ...params,
+      },
     },
   };
 }

@@ -161,7 +161,7 @@ describe("lowCodeAutomationAIAgents", () => {
     const agent = (tool.inputSchema.properties as any).agent;
     expect(agent.enum).toEqual(["automate_test_cases", "explore_website"]);
     expect(agent.description).toContain(
-      "- automate_test_cases: test cases (picked, a folder, IDs or a CSV) into LCA tests",
+      "- automate_test_cases: existing test cases (picked, a folder, IDs or a CSV) into LCA tests",
     );
     expect(tool.inputSchema.required).toEqual(["agent"]);
     expect(tool.inputSchema.properties).not.toHaveProperty("product");

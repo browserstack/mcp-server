@@ -1485,9 +1485,7 @@ describe("the learnings", () => {
 
   it("removes sites directly, and says when the change was not finished", async () => {
     api.get.mockResolvedValue(memoryReply());
-    api.post.mockResolvedValue(
-      reply(500, { success: false, error: ["boom"] }),
-    );
+    api.post.mockResolvedValue(reply(500, { success: false, error: ["boom"] }));
 
     const result = await revise(
       {
@@ -1507,6 +1505,46 @@ describe("the learnings", () => {
     const body = result.http_response.body as any;
     expect(body.success).toBe(false);
     expect(body.data.unfinished).toContain("removeSites on mem_a");
+    expect(body.data.summary).toBe("No site was changed.");
+  });
+
+  it("does not call a learning unused when the saved decisions were read only in part", async () => {
+    api.get.mockResolvedValue(
+      reply(200, { success: true, data: { groups: GROUPS, truncated: true } }),
+    );
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says it no longer holds on www.",
+          learningId: "mem_zzz",
+          removeSites: ["www.shop.example"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(409);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("refuses a site that is not a host instead of revising the learning's text", async () => {
+    api.get.mockResolvedValue(memoryReply());
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says it no longer holds there.",
+          learningId: "mem_a",
+          removeSites: ["not a host"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(422);
+    expect(atlas.reviseLearnings).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("refuses a site change without learningId, with a new text, on both lists, or for a learning the user does not use", async () => {
@@ -1514,7 +1552,9 @@ describe("the learnings", () => {
     const status = async (body: Record<string, unknown>) =>
       (
         await revise(
-          { body: { brief: "The user says it holds on the shop too.", ...body } },
+          {
+            body: { brief: "The user says it holds on the shop too.", ...body },
+          },
           AUTH,
         )
       ).http_response.status;
@@ -1534,16 +1574,15 @@ describe("the learnings", () => {
         removeSites: ["shop.example"],
       }),
     ).toBe(422);
-    expect(await status({ learningId: "mem_a", addSites: "shop.example" })).toBe(
-      422,
-    );
+    expect(
+      await status({ learningId: "mem_a", addSites: "shop.example" }),
+    ).toBe(422);
     expect(
       await status({ learningId: "mem_zzz", addSites: ["shop.example"] }),
     ).toBe(404);
     expect(api.post).not.toHaveBeenCalled();
     expect(atlas.reviseLearnings).not.toHaveBeenCalled();
   });
-
 });
 
 describe("company", () => {

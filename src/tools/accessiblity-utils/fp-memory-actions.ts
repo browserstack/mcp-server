@@ -1117,6 +1117,8 @@ function hostList(value: unknown, name: string): string[] | string {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.some((h) => typeof h !== "string"))
     return `${name} takes hosts, as strings (e.g. shop.example.com).`;
+  const bad = value.filter((h: string) => h.trim() && !siteOf(h.trim()));
+  if (bad.length) return `${name} has ${bad.join(", ")}, which is not a host.`;
   const hosts = [
     ...new Set(value.map((h: string) => siteOf(h.trim())).filter(Boolean)),
   ];
@@ -1151,6 +1153,11 @@ async function reviseSites(
   const { usage, entryIdsOf, failed } = await learningUsage(auth);
   if (!usage) return passThrough(failed!);
   const used = usage.find((u) => u.learningId === learningId);
+  if (!used && usage.partial)
+    return refused(
+      409,
+      `The user's saved decisions were read only in part and ${learningId} is not among them, so its sites could not be checked; nothing was changed.`,
+    );
   if (!used)
     return refused(
       404,
@@ -1178,6 +1185,7 @@ async function reviseSites(
     if (entries.error) unfinished.push(`${op} on ${learningId}`);
     changes.push({ op, id: learningId, sites, entries });
   }
+  const done = changes.filter((c) => !(c.entries as { error?: unknown }).error);
   if (unfinished.length)
     logger.warn(
       `False-positive memory: site change half-applied: ${unfinished.join("; ")}`,
@@ -1197,9 +1205,9 @@ async function reviseSites(
           }
         : {}),
       // Removing sites keeps the teammates' decisions these entries went against hidden.
-      ...undoHint(changes, entryIdsOf, usage.partial === true),
-      summary: changes.length
-        ? `Changed the sites of ${learningId}: ${changes.map((c) => `${c.op === "addSites" ? "added" : "removed"} ${(c.sites as string[]).join(", ")}`).join("; ")}.`
+      ...undoHint(done, entryIdsOf, usage.partial === true),
+      summary: done.length
+        ? `Changed the sites of ${learningId}: ${done.map((c) => `${c.op === "addSites" ? "added" : "removed"} ${(c.sites as string[]).join(", ")}`).join("; ")}.`
         : "No site was changed.",
     },
     error: null,
@@ -1232,7 +1240,10 @@ export const revise: LocalHandler = async (args, auth) => {
   if (typeof addSites === "string") return refused(422, addSites);
   const removeSites = hostList(body.removeSites, "removeSites");
   if (typeof removeSites === "string") return refused(422, removeSites);
-  if (addSites.length || removeSites.length) {
+  // Dispatched on what was sent, not on what survived normalization: blanks alone are no change.
+  const sent = (v: unknown) =>
+    Array.isArray(v) && v.some((h) => typeof h === "string" && h.trim());
+  if (sent(body.addSites) || sent(body.removeSites)) {
     if (learning)
       return refused(
         422,

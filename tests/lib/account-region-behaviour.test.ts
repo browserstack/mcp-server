@@ -49,20 +49,31 @@ describe("the account's region", () => {
   });
 
   it("routes concurrent calls for different accounts to their own region", async () => {
-    regions.set("eu-user", "eu").set("us-user", "us").set("in-user", "in");
+    regions
+      .set("eu-user", "eu")
+      .set("us-user", "us")
+      .set("in-user", "in")
+      .set("uk-user", "uk")
+      .set("au-user", "au");
     const hosts = await Promise.all(
-      ["eu-user", "us-user", "in-user"].map((u) => tmHostTool(configFor(u))()),
+      ["eu-user", "us-user", "in-user", "uk-user", "au-user"].map((u) =>
+        tmHostTool(configFor(u))(),
+      ),
     );
     expect(hosts).toEqual([
       "https://test-management-eu.browserstack.com",
       "https://test-management.browserstack.com",
       "https://test-management-in.browserstack.com",
+      "https://test-management-uk.browserstack.com",
+      "https://test-management-au.browserstack.com",
     ]);
   });
 
   it.each([
     ["eu", true],
+    ["uk", true],
     ["in", true],
+    ["au", true],
     ["unknown", true],
     ["us", false],
   ])(

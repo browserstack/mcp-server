@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   getReportLink: vi.fn(),
   sourceFromReportUrl: vi.fn(),
   reportStatus: vi.fn(),
+  scanRunStatus: vi.fn(),
   previousScanRun: vi.fn(),
   scanRuns: vi.fn(),
   changesSinceLastRun: vi.fn(),
@@ -14,6 +15,8 @@ const m = vi.hoisted(() => ({
   loadMainIssues: vi.fn(),
   compareIssues: vi.fn(),
   findScanRun: vi.fn(),
+  markCallerFault: vi.fn(),
+  markUpstreamFault: vi.fn(),
 }));
 
 vi.mock("../../src/tools/accessiblity-utils/report-fetcher.js", () => ({
@@ -22,6 +25,7 @@ vi.mock("../../src/tools/accessiblity-utils/report-fetcher.js", () => ({
     getReportLink = m.getReportLink;
     sourceFromReportUrl = m.sourceFromReportUrl;
     reportStatus = m.reportStatus;
+    scanRunStatus = m.scanRunStatus;
     resolveBuild = vi.fn(async (source: unknown) => source);
     previousScanRun = m.previousScanRun;
     scanRuns = m.scanRuns;
@@ -59,6 +63,12 @@ vi.mock("../../src/logger.js", () => ({
   default: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
 }));
 vi.mock("../../src/lib/instrumentation.js", () => ({ trackMCP: vi.fn() }));
+// Spied on so a test can tell which failures are filed as the caller's.
+vi.mock("../../src/lib/upstream-status.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/upstream-status.js")>()),
+  markCallerFault: m.markCallerFault,
+  markUpstreamFault: m.markUpstreamFault,
+}));
 vi.mock("../../src/index.js", () => ({ trackMCP: vi.fn(), PackageJsonVersion: "0.0.0" }));
 
 import addAccessibilityTools from "../../src/tools/accessibility.js";
@@ -176,7 +186,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
   });
 
   it("compares a run with the one before it and gives the dashboard's counts", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" } });
     m.changesSinceLastRun.mockResolvedValue({ newIssues: 1, retainedIssues: 146, resolvedIssues: 1 });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
@@ -195,7 +205,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     const byBuild = { kind: "scanBuild", thBuildId: "k3v9q2m7x1c8b4n6z0w5r2t9y4p1s8d3f6g0h2ja", scanName: "shop" };
     m.sourceFromReportUrl.mockResolvedValue(byBuild);
     m.findScanRun.mockResolvedValue({ kind: "scan", scanId: "7310042", scanRunId: "5520318" });
-    m.previousScanRun.mockResolvedValue({ id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" } });
     m.changesSinceLastRun.mockResolvedValue({ newIssues: 1, retainedIssues: 146, resolvedIssues: 1 });
 
     const result = await fetchIssues()({ reportUrl: link, compareWith: "previous" });
@@ -206,7 +216,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
   });
 
   it("compares with a run it is given, counting by matching the issues", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" } });
     m.scanRuns.mockResolvedValue({
       runs: [
         { id: 5520318, scanDate: "2026-10-22T09:00:00.000Z" },
@@ -223,17 +233,196 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(text(result)).toMatch(/1 new, 1 resolved, 146 still open/);
   });
 
-  it("says when a run is the scan's first, with nothing earlier to compare", async () => {
-    m.previousScanRun.mockResolvedValue(undefined);
+  it("answers a scan's first run with its own issues, not compared and not labelled new, as a success", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "first" });
+    m.getReportLink.mockResolvedValue("https://csv");
+    m.parse.mockResolvedValue({ records: [{ issue_type: "image-alt", severity: "critical" }], page_length: 1, total_issues: 1, next_page: null, duplicate_issues: null, unlinked_duplicates: 0, hidden_issues: null });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBeFalsy();
+    const out = text(result);
+    expect(out).toMatch(/^Not compared: run 5520318 is the first run of scan 7310042, so it has no earlier run, and none of its issues can be called resolved, new or still open\./);
+    expect(out).toMatch(/those fixes are not verified/);
+    // The fix workflow reverts what a compare calls new, so the issues are not called that.
+    expect(out).not.toMatch(/(is|are) new/);
+    expect(out).toMatch(/image-alt/);
+    // The run's own report is read, and nothing is compared.
+    expect(m.getReportLink).toHaveBeenCalledWith({ kind: "scan", ...RUN }, expect.anything());
+    expect(m.compareIssues).not.toHaveBeenCalled();
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("pages a first run's issues with the cursor and page it was given", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "first" });
+    m.getReportLink.mockResolvedValue("https://csv");
+    m.parse.mockResolvedValue({ records: [], page_length: 0, total_issues: 0, next_page: null, duplicate_issues: null, unlinked_duplicates: 0, hidden_issues: null });
+
+    await fetchIssues()({ ...RUN, compareWith: "previous", cursor: 900, pageUrl: "https://shop.example/a" });
+
+    expect(m.parse).toHaveBeenCalledWith("https://csv", expect.objectContaining({ nextPage: 900, pageUrl: "https://shop.example/a" }));
+  });
+
+  it("continues a first run's pending export with the task it was given", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "first" });
+    m.getReportLink.mockRejectedValue(new (ExportPendingError as any)("t:42", 45_000));
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous", exportTaskId: "t:42" });
+
+    expect(m.getReportLink).toHaveBeenCalledWith({ kind: "scan", ...RUN }, expect.objectContaining({ exportTaskId: "t:42" }));
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toMatch(/still being generated/);
+    // No issues were read, so the note does not say issues follow.
+    expect(text(result)).toMatch(/Below is what reading this run on its own returns\./);
+    expect(text(result)).not.toMatch(/own issues/);
+  });
+
+  it("files a run its scan neither lists nor answers for as the caller's, not as a first run", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 404 });
 
     const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
 
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/first run/);
+    expect(text(result)).toMatch(/Run 5520318 is not a run of scan 7310042, so nothing was compared/);
+    expect(text(result)).not.toMatch(/first run/);
+    expect(m.markCallerFault).toHaveBeenCalled();
+    expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [503, /\(HTTP 503\)/],
+    [401, /\(HTTP 401\)/],
+    [0, /\(no answer\)/],
+  ])("does not call a run another scan's when its status read failed (%s)", async (httpStatus, said) => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the status of run 5520318 of scan 7310042 .*nothing was compared\. Try again/);
+    expect(text(result)).toMatch(said);
+    expect(text(result)).not.toMatch(/is not a run of scan/);
+    // Left to the read's recorded status (5xx and 0 upstream, 401 blocked).
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+    expect(m.markUpstreamFault).not.toHaveBeenCalled();
+  });
+
+  it("files a status read that answered 200 without a status as the product's", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the status of run 5520318 of scan 7310042 \(HTTP 200\)/);
+    expect(m.markUpstreamFault).toHaveBeenCalled();
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("answers a run that has just started, and is not listed yet, as not ready rather than the caller's", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200, status: "running" });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toMatch(/Run 5520318 of Website Scanner scan 7310042 has not finished yet \(status: running\)/);
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("does not blame the caller for a finished run of the scan that its run list does not hold yet", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "notInList" });
+    m.scanRunStatus.mockResolvedValue({ httpStatus: 200, status: "completed" });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/is not in the scan's run list yet/);
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+    // The run list and the run's status disagree: the product's fault, not counted against MCP.
+    expect(m.markUpstreamFault).toHaveBeenCalled();
+  });
+
+  it("says the run list could not be read, rather than calling the run the first", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 503 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 503\), so the run before run 5520318 is not known and nothing was compared\. Try again/);
+    expect(text(result)).not.toMatch(/first run/);
+    // Left to the failed page's status, so not tagged as the caller's.
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+    expect(m.markUpstreamFault).not.toHaveBeenCalled();
+    expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
+  it("files a run list page that answered 200 without its runs as the product's", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 200 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 200\).*Try again/);
+    expect(m.markUpstreamFault).toHaveBeenCalled();
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("points a run list the API refused at the scanId, not at a retry", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 404 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/run list of scan 7310042 answered HTTP 404: the scan was not found, or is not visible to this account, so the run before run 5520318 is not known and nothing was compared\. Check the scanId/);
+    expect(text(result)).not.toMatch(/Try again/);
+    // The 404 itself files it as the caller's; no mark is needed.
+    expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("points a run list refused for this account (403) at the scanId too", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 403 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/answered HTTP 403: the scan was not found, or is not visible to this account.*Check the scanId/);
+    expect(text(result)).not.toMatch(/Try again/);
+  });
+
+  it("points a run list refused for its credentials at the credentials, not the scanId", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 401 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/answered HTTP 401: the BrowserStack username and access key were not accepted/);
+    expect(text(result)).not.toMatch(/scanId|Try again/);
+  });
+
+  it("does not blame the scanId for another 4xx", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable", status: 400 });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(text(result)).toMatch(/Could not read the whole run list of scan 7310042 \(HTTP 400\)/);
+    expect(text(result)).not.toMatch(/Check the scanId/);
+  });
+
+  it("asks for the earlier run's id when the run list is cut at the page limit", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "unreadable" });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/Scan 7310042 has more runs than are read here.*Pass the earlier run's scanRunId as compareWith/);
+    expect(text(result)).not.toMatch(/Try again/);
   });
 
   it("says when a page did not load in the later run, and does not count its issues as resolved", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" } });
     m.changesSinceLastRun.mockResolvedValue({ newIssues: 2, retainedIssues: 2, resolvedIssues: 6 });
     m.compareIssues.mockReturnValue({
       added: [],
@@ -258,7 +447,7 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
   });
 
   it("says when pages did not load in the earlier run, and does not count their issues now as new", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520296, scanDate: "2026-10-21T11:31:00.584Z" } });
     m.changesSinceLastRun.mockResolvedValue({ newIssues: 3, retainedIssues: 2, resolvedIssues: 2 });
     const issue = (page: string) => ({ issue_type: "label", severity: "critical", component: "input", affected_page: page });
     m.compareIssues.mockReturnValue({

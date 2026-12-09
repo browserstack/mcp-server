@@ -28,6 +28,11 @@ fail=0
 for idx in "${indexes[@]}"; do
   p=$(basename "$idx" .capability-index.json)
   echo "== $p"
+  # An agent-only index (agents, no capabilities) has no responses to check.
+  if ! python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("capabilities") else 1)' "$idx"; then
+    echo "agent-only index: no capabilities to check. OK"
+    continue
+  fi
   baseline="scripts/contract-baseline/$p.json"
   if [ ! -f "$baseline" ]; then
     echo "No baseline for $p. Write one, then review it:"

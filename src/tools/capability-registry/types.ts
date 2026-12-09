@@ -630,6 +630,21 @@ export interface ProductIndex {
   schemas?: Record<string, SchemaNode>;
 }
 
+/**
+ * A product reached only through its BrowserStack AI agents: a file with `agents` and no
+ * `capabilities[]`.
+ *
+ * KEPT APART FROM `RegistryIndex.products`, because everything that reads that map —
+ * listProducts, searchCapability's product list, the clash check, invokeCapability — would
+ * otherwise offer a product with nothing in it to search or call. Only the agent tools read
+ * these (`agent-tools.ts`).
+ */
+export interface AgentProductIndex {
+  title?: string;
+  summary?: string;
+  agents: AgentDoc[];
+}
+
 /** Where one product's data came from. Logging and cache-busting only. */
 export interface Provenance {
   /** `<commit>_<UTC timestamp>` in the released shape. */

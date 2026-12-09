@@ -497,6 +497,114 @@ export async function projectIdentifierToId(
   throw new CallerError(`Project with identifier ${projectId} not found.`);
 }
 
+/** A Test Management project as its search lists it. */
+export interface ProjectMatch {
+  id: number;
+  identifier: string;
+  name: string;
+}
+
+/** Pages read at most: a search for a name rarely fills one page of 30. */
+const MAX_PROJECT_PAGES = 10;
+
+/**
+ * The projects Test Management's search returns for `query` (a part of the name, case
+ * ignored), every page up to MAX_PROJECT_PAGES.
+ */
+export async function searchProjects(
+  query: string,
+  config: BrowserStackConfig,
+): Promise<ProjectMatch[]> {
+  const tmBaseUrl = await getTMBaseURL(config);
+  const found: ProjectMatch[] = [];
+  for (let page = 1; page <= MAX_PROJECT_PAGES; page++) {
+    const response = await apiClient.get({
+      url: `${tmBaseUrl}/api/v1/projects/?q=${encodeURIComponent(query)}&page=${page}`,
+      headers: {
+        "API-TOKEN": getBrowserStackAuth(config),
+        accept: "application/json, text/plain, */*",
+      },
+    });
+    if (response.data?.success !== true) {
+      throw new Error(
+        `Failed to search projects: ${response.statusText || response.status}`,
+      );
+    }
+    for (const p of response.data.projects ?? []) {
+      found.push({ id: p.id, identifier: p.identifier, name: p.name });
+    }
+    if (!response.data.info?.next) break;
+  }
+  return found;
+}
+
+/** A Test Management folder as its folder list gives it. */
+export interface TMFolder {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  sub_folders_count: number;
+}
+
+/** A project's `PR-…` identifier, from its numeric id. */
+export async function projectIdentifierOf(
+  projectId: string,
+  config: BrowserStackConfig,
+): Promise<string> {
+  const tmBaseUrl = await getTMBaseURL(config);
+  const response = await apiClient.get({
+    url: `${tmBaseUrl}/api/v1/projects/${encodeURIComponent(projectId)}`,
+    headers: { "API-TOKEN": getBrowserStackAuth(config) },
+  });
+  const identifier = response.data?.data?.project?.identifier;
+  if (typeof identifier !== "string" || !identifier) {
+    throw new Error(`Failed to read project ${projectId}`);
+  }
+  return identifier;
+}
+
+/**
+ * One page of a project's folders: the top level, or the sub-folders of `parentId`. Returns
+ * the folders and whether there is a next page.
+ */
+export async function listTMFolders(
+  projectIdentifier: string,
+  parentId: number | undefined,
+  page: number,
+  config: BrowserStackConfig,
+): Promise<{ folders: TMFolder[]; next: boolean }> {
+  const tmBaseUrl = await getTMBaseURL(config);
+  const where =
+    parentId === undefined ? "folders" : `folders/${parentId}/sub-folders`;
+  const [username, password] = getBrowserStackAuth(config).split(":");
+  const response = await apiClient.get({
+    url: `${tmBaseUrl}/api/v2/projects/${encodeURIComponent(projectIdentifier)}/${where}?p=${page}`,
+    headers: {
+      Authorization:
+        "Basic " + Buffer.from(`${username}:${password}`).toString("base64"),
+    },
+  });
+  // The top level answers { folders, info: { next } }; sub-folders answer
+  // { success: true, folders } with every sub-folder on one page.
+  if (
+    !Array.isArray(response.data?.folders) ||
+    response.data?.success === false
+  ) {
+    throw new Error(
+      `Failed to list folders: ${response.data?.error || response.status}`,
+    );
+  }
+  const folders: TMFolder[] = (response.data.folders ?? []).map(
+    (f: TMFolder) => ({
+      id: f.id,
+      name: f.name,
+      parent_id: f.parent_id ?? null,
+      sub_folders_count: f.sub_folders_count ?? 0,
+    }),
+  );
+  return { folders, next: Boolean(response.data.info?.next) };
+}
+
 export async function testCaseIdentifierToDetails(
   projectId: string,
   testCaseIdentifier: string,

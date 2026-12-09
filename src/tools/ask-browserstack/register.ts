@@ -44,7 +44,15 @@ import { z } from "zod";
 import appConfig from "../../config.js";
 import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
+import { resolveProjectId } from "./project.js";
+import {
+  FolderRef,
+  LCA_SAVE_SLOT,
+  lcaFolderAnswer,
+  resolveFolder,
+} from "./folders.js";
 import logger from "../../logger.js";
+import { CallerError } from "../../lib/error.js";
 import {
   AskError,
   ELICITATION_TIMEOUT_MS,
@@ -66,7 +74,6 @@ import {
 import {
   agentHandle,
   agentParamDescription,
-  agentProductTitle,
   agentToolDescription,
   agentToolName,
 } from "../capability-registry/agents.js";
@@ -99,12 +106,17 @@ import {
 } from "./deferred.js";
 import {
   GetTransport,
+  RUN_ASK_PREFIX,
   RUN_QUESTION_PREFIX,
   answerUrl,
   conversationResult,
   conversationUrl,
   fetchGetTransport,
+  questionSlots,
+  settleAfterAnswer,
   settleRun,
+  stillOn,
+  stillWorking,
   withConversation,
 } from "./workflows.js";
 import {
@@ -156,6 +168,8 @@ export interface AskDeps {
   uploadFetch?: typeof fetch;
   /** A product's agents, for its agent tool. Read from the capability index by default. */
   agentsFor?: (product: string) => AgentDoc[];
+  /** The pause and clock of the wait on a working run. Substituted in tests. */
+  settleClock?: { sleep: (ms: number) => Promise<void>; now: () => number };
 }
 
 /**
@@ -186,17 +200,19 @@ const DESCRIPTION =
 /**
  * askBrowserStackAI's description, sending agent work to the products' agent tools: a
  * client that reads "BrowserStack AI" here would otherwise start an agent through it.
+ *
+ * One sentence for every product, not one each: each tool's name already says its
+ * product, and this description is grandfathered over the ceiling at a length it may
+ * not grow past (toolDescriptionBudget.test.ts).
  */
 function askDescription(agentProducts: string[]): string {
-  return (
-    DESCRIPTION +
-    agentProducts
-      .map(
-        (product) =>
-          ` To run a ${agentProductTitle(product)} agent, use ${agentToolName(product)}.`,
-      )
-      .join("")
-  );
+  const tools = agentProducts.map(agentToolName);
+  if (tools.length === 0) return DESCRIPTION;
+  const list =
+    tools.length === 1
+      ? tools[0]
+      : `${tools.slice(0, -1).join(", ")} or ${tools[tools.length - 1]}`;
+  return `${DESCRIPTION} To run an agent, use ${list}.`;
 }
 
 const FILES_NEED_SIZES =
@@ -657,7 +673,7 @@ const ASK_PARAMS = {
   product: z
     .enum(PRODUCTS)
     .describe(
-      "Product: tm (Test Management), a11y (Accessibility), tra (Test Reporting & Analytics).",
+      "Product: tm (Test Management), a11y (Accessibility), tra (Test Reporting & Analytics), lca (Low Code Automation).",
     ),
   // OPTIONAL, because a resume does not carry one. `next_step` tells the model to
   // call again "with exactly these params" — `product`, `run_id`, `perm_id`,
@@ -805,20 +821,101 @@ export function addAskBrowserStackAITool(
           ),
         );
 
+      // Reads a run on after an answer until it has moved past the ask answered, so the
+      // caller never sees that ask again and answers it twice.
+      const settleOpts = {
+        ceilingMs: runSettleCeilingMs(),
+        intervalMs: RUN_SETTLE_INTERVAL_MS,
+        signal: extra?.signal,
+        ...deps.settleClock,
+        onWait: (elapsed: number) =>
+          notify(
+            `BrowserStack AI is still working (${Math.round(elapsed / 1000)}s)`,
+          ),
+      };
+      const afterAnswer = (conversation: string, answered: string) =>
+        settleAfterAnswer(
+          () =>
+            getTransport(conversationUrl(url, conversation, product), headers),
+          answered,
+          conversation,
+          settleOpts,
+        );
+
+      // A question drawn as LCA's folder picker takes the picker's answer, not text: the
+      // folder the user named is looked up in the run's project. Read only when there is
+      // text to turn and a project to look it up in; a lookup that cannot run sends the
+      // text as it was.
+      const withPickerAnswers = async (
+        conversation: string,
+        askId: string,
+        given: AskArgs["answers"],
+        agentVia: AgentVia | undefined,
+      ): Promise<Record<string, unknown> | undefined> => {
+        if (!given || !agentVia?.project || !config) return given;
+        if (!Object.values(given).some((v) => typeof v === "string")) {
+          return given;
+        }
+        let slots: Record<string, string> = {};
+        try {
+          const now = await getTransport(
+            conversationUrl(url, conversation, product),
+            headers,
+          );
+          slots = questionSlots(now.body, askId);
+        } catch {
+          return given;
+        }
+        const out: Record<string, unknown> = { ...given };
+        for (const [qid, slot] of Object.entries(slots)) {
+          const text = given[qid];
+          if (slot !== LCA_SAVE_SLOT || typeof text !== "string") continue;
+          try {
+            const projectId = await resolveProjectId(agentVia.project, config);
+            out[qid] = await lcaFolderAnswer(text, projectId, config);
+          } catch (error) {
+            if (error instanceof CallerError) throw error;
+            logger.warn(
+              "askBrowserStackAI: LCA folder lookup failed; sending the answer as text",
+            );
+          }
+        }
+        return out;
+      };
+
       // ANSWERING an agent's questions: `run_id` is the conversation.
       if (run_id && perm_id && perm_id.startsWith(RUN_QUESTION_PREFIX)) {
+        let values: Record<string, unknown> | undefined = answers;
+        try {
+          values = await withPickerAnswers(run_id, perm_id, answers, via);
+        } catch (error) {
+          // The folder named could not be told apart: the user is asked, nothing is sent.
+          if (error instanceof CallerError) {
+            return render(errorResult(error.message, approvals));
+          }
+          throw error;
+        }
         const reply = await deferredTransport(answerUrl(url, run_id), headers, {
           ask_id: perm_id,
           product,
-          values: answers,
+          values,
         } as never);
+        // Taken but not yet used: read on. Anything else (a refusal, the next question,
+        // the finished run) is the answer's own outcome and goes back as it is.
+        const settled =
+          stillWorking(reply) || stillOn(reply, perm_id)
+            ? await afterAnswer(run_id, perm_id)
+            : reply;
         return finish(
-          keepPendingAnswer(conversationResult(reply, run_id, mode, product), {
-            product,
-            run_id,
-            perm_id,
-            answers,
-          }),
+          keepPendingAnswer(
+            conversationResult(settled, run_id, mode, product),
+            {
+              product,
+              run_id,
+              perm_id,
+              answers,
+            },
+          ),
         );
       }
 
@@ -861,22 +958,36 @@ export function addAskBrowserStackAITool(
         }
         // A `query` sent here is ignored rather than rejected: the run's task is in
         // Atlas's checkpoint, so a model that resent it is redundant, not wrong.
+        let resumed = await runResumed(
+          url,
+          headers,
+          run_id,
+          perm_id,
+          decision,
+          // The SAME transport the start uses: since the converged gate both
+          // calls POST and read back either a parked run or a finished one.
+          deferredTransport,
+          mode,
+          product,
+        );
+        // An agent run's approval is read on like an answer, so the approval just given
+        // is never handed back.
+        if (
+          perm_id.startsWith(RUN_ASK_PREFIX) &&
+          (resumed.status === "running" ||
+            (resumed.status === "needs_approval" &&
+              resumed.perm_id === perm_id))
+        ) {
+          resumed = conversationResult(
+            await afterAnswer(run_id, perm_id),
+            run_id,
+            mode,
+            product,
+            resumed.approvals,
+          );
+        }
         return finish(
-          keepPendingAnswer(
-            await runResumed(
-              url,
-              headers,
-              run_id,
-              perm_id,
-              decision,
-              // The SAME transport the start uses: since the converged gate both
-              // calls POST and read back either a parked run or a finished one.
-              deferredTransport,
-              mode,
-              product,
-            ),
-            { product, run_id, perm_id, decision },
-          ),
+          keepPendingAnswer(resumed, { product, run_id, perm_id, decision }),
         );
       }
 
@@ -888,8 +999,36 @@ export function addAskBrowserStackAITool(
       }
       const body: AgentRequest = { task: query, product };
       if (conversation_id) body.conversation_id = conversation_id;
-      // The agent the caller named starts, as an @agent mention does in chat.
-      if (via) Object.assign(body, agentMention(query, via.agent));
+      // The agent the caller named starts, as an @agent mention does in chat, in the
+      // project the caller named (the page's project, in chat).
+      if (via) {
+        let projectId: string | undefined;
+        let folder: FolderRef | undefined;
+        if (via.folder && !via.project) {
+          return render(
+            errorResult(
+              "A folder is looked up in a project: pass `project` with `folder`. Nothing was started.",
+              approvals,
+            ),
+          );
+        }
+        try {
+          if (via.project) {
+            projectId = await resolveProjectId(via.project, config);
+          }
+          if (via.folder && projectId) {
+            folder = await resolveFolder(via.folder, projectId, config);
+          }
+        } catch (error) {
+          return render(
+            errorResult(
+              error instanceof Error ? error.message : String(error),
+              approvals,
+            ),
+          );
+        }
+        Object.assign(body, agentMention(query, via.agent, projectId, folder));
+      }
 
       const wantsFiles = Boolean(files?.length || attachment_ids?.length);
       // Files belong to a conversation, which needs the approval relay.
@@ -1064,6 +1203,25 @@ export function addAskBrowserStackAITool(
       agentToolDescription(product),
       {
         agent: z.enum(handles).describe(agentParamDescription(agents)),
+        project: z
+          .string()
+          .trim()
+          .min(1)
+          .max(255)
+          .optional()
+          .describe("Test Management project: name, PR-… or id"),
+        // Only LCA's agent picks cases from the folder the user is in.
+        ...(product === "lca"
+          ? {
+              folder: z
+                .string()
+                .trim()
+                .min(1)
+                .max(255)
+                .optional()
+                .describe("Test Management folder: name, path or id"),
+            }
+          : {}),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
         decision: RUN_TYPES.decision.describe(
@@ -1071,12 +1229,14 @@ export function addAskBrowserStackAITool(
         ),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, ...args }, extra) => {
+      ({ agent, project, folder, ...args }, extra) => {
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
+          ...(project ? { project } : {}),
+          ...(folder ? { folder } : {}),
         });
       },
     );

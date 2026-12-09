@@ -239,6 +239,7 @@ export const PRODUCT_LABELS: Record<string, string> = {
   tm: "Test Management",
   a11y: "Accessibility",
   tra: "Test Reporting & Analytics",
+  lca: "Low Code Automation",
 };
 
 export function elicitationMessage(
@@ -610,7 +611,17 @@ function atlasError(
   // Atlas's own error string wherever it sent one — on a 502 that carries a full result,
   // this is the run explaining its own failure, and nothing here should talk over it.
   const reported = payload.error;
-  if (typeof reported === "string" && reported) return { error: reported };
+  if (typeof reported === "string" && reported) {
+    // A structured reason beside it (a gate answer's `detail.error`, e.g. `missing_rows`)
+    // says what to fix; the sentence alone does not.
+    const why = (payload.detail as { error?: unknown } | undefined)?.error;
+    return {
+      error:
+        typeof why === "string" && why
+          ? `${reported} (${why.slice(0, 80)})`
+          : reported,
+    };
+  }
 
   if (response.status === 401) return { error: UNAUTHENTICATED_DETAIL };
 

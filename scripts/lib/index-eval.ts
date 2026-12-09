@@ -19,7 +19,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import appConfig from "../../src/config.js";
-import { CapabilityRegistry } from "../../src/tools/capability-registry/index-loader.js";
+import {
+  CapabilityRegistry,
+  readAgentProductFile,
+} from "../../src/tools/capability-registry/index-loader.js";
 import {
   ambiguousProducts,
   searchCapabilities,
@@ -101,12 +104,17 @@ export interface RoutingFixture {
   cases: RoutingCase[];
 }
 
-/** product -> path of its shipped index, sorted by product. */
+/**
+ * product -> path of its shipped index, sorted by product. An agent-only file (agents, no
+ * capabilities) is left out: it has nothing to search or route to.
+ */
 export function shippedIndexFiles(dir = INDEX_DIR): Record<string, string> {
   const out: Record<string, string> = {};
   for (const entry of readdirSync(dir).sort()) {
-    if (entry.endsWith(SUFFIX))
-      out[entry.slice(0, -SUFFIX.length)] = join(dir, entry);
+    if (!entry.endsWith(SUFFIX)) continue;
+    const file = join(dir, entry);
+    if (readAgentProductFile(readJson(file))) continue;
+    out[entry.slice(0, -SUFFIX.length)] = file;
   }
   return out;
 }

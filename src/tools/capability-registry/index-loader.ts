@@ -11,6 +11,7 @@ import appConfig from "../../config.js";
 import { MEDIA_TYPES } from "./media.js";
 import { basename, dirname } from "node:path";
 import {
+  AgentProductIndex,
   Capability,
   ComponentRef,
   EntityDoc,
@@ -321,6 +322,32 @@ export function readIndexFile(raw: unknown, source = "index"): LoadedProduct {
   return { name, product: asProduct(product, `${source}:${name}`), provenance };
 }
 
+/**
+ * The agent-only product a file carries, or undefined when it is an ordinary index.
+ *
+ * Agent-only means `agents[]` and no `capabilities` key at all: a product that is reached
+ * through its BrowserStack AI agents and has no endpoints published here. An ordinary file
+ * that merely forgot `capabilities[]` has no `agents` either, so it still fails in
+ * `readIndexFile` with that error.
+ */
+export function readAgentProductFile(
+  raw: unknown,
+): { name: string; product: AgentProductIndex } | undefined {
+  if (!isPlainObject(raw) || raw.schema_version !== SUPPORTED_SCHEMA_VERSION) {
+    return undefined;
+  }
+  const envelope = new Set<string>(ENVELOPE_KEYS);
+  const entries = Object.entries(raw).filter(
+    ([key, value]) => !envelope.has(key) && isPlainObject(value),
+  );
+  if (entries.length !== 1) return undefined;
+  const [name, product] = entries[0] as [string, Record<string, unknown>];
+  if ("capabilities" in product || !Array.isArray(product.agents)) {
+    return undefined;
+  }
+  return { name, product: product as unknown as AgentProductIndex };
+}
+
 function asProduct(value: unknown, source: string): ProductIndex {
   if (!isPlainObject(value) || !Array.isArray(value.capabilities)) {
     throw new IndexError(`${source}: product object has no capabilities[]`);
@@ -377,11 +404,18 @@ export class CapabilityRegistry {
    * is deliberately not reachable from `index`.
    */
   private readonly withheld = new Map<string, Map<string, Capability>>();
+  /**
+   * Products reached only through their agents (`AgentProductIndex`). Not in
+   * `index.products`, so nothing that lists, searches or invokes capabilities sees them.
+   */
+  readonly agentProducts: Record<string, AgentProductIndex>;
 
   constructor(
     index: RegistryIndex,
     provenance: Record<string, Provenance> = {},
+    agentProducts: Record<string, AgentProductIndex> = {},
   ) {
+    this.agentProducts = agentProducts;
     if (index?.schema_version !== SUPPORTED_SCHEMA_VERSION) {
       throw new IndexError(
         `unsupported index schema_version ${index?.schema_version}; this build reads ` +
@@ -526,6 +560,7 @@ export class CapabilityRegistry {
     if (files.length === 0) throw new IndexError("no index files to load");
     const products: Record<string, ProductIndex> = {};
     const provenance: Record<string, Provenance> = {};
+    const agentProducts: Record<string, AgentProductIndex> = {};
     for (const file of files) {
       let parsed: unknown;
       try {
@@ -535,8 +570,18 @@ export class CapabilityRegistry {
           `${file}: could not be read as JSON (${error instanceof Error ? error.message : String(error)})`,
         );
       }
-      const loaded = readIndexFile(parsed, file);
       const claimed = productFromPath(file);
+      const agentOnly = readAgentProductFile(parsed);
+      if (agentOnly) {
+        if (claimed && claimed !== agentOnly.name) {
+          throw new IndexError(
+            `${file}: is stored as product '${claimed}' but declares '${agentOnly.name}'`,
+          );
+        }
+        agentProducts[agentOnly.name] = agentOnly.product;
+        continue;
+      }
+      const loaded = readIndexFile(parsed, file);
       if (claimed && claimed !== loaded.name) {
         // The name is stated twice — by the path and by the key inside — and they must
         // agree. Trusting either one alone would serve a product's endpoints under the
@@ -562,6 +607,7 @@ export class CapabilityRegistry {
         products,
       },
       provenance,
+      agentProducts,
     );
   }
 

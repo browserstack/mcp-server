@@ -184,12 +184,11 @@ export async function deleteLearning(
  * entry saves a learning the agent wrote with the user: Atlas decides where it goes (stored as
  * written, an existing one reused or merged, or none when the user's budget is full) and never
  * changes what it says. A request without one changes the user's learnings from their words.
- * The path is a placeholder until Atlas ships it (see the requirements doc); until then it
- * answers 404 and the save falls back to writing the learning as written.
+ * Atlas's rules for FP learnings come from the a11y bundle (memory.yaml), never from here.
+ * Where it does not answer, the save falls back to writing the learning as written. Sites are
+ * the accessibility API's: Atlas never extends or changes the sites an entry holds on.
  */
-export const AGENT_PATH = "/fp-learnings";
-/** Group memory's read of teammates' learnings; a placeholder until Atlas ships it too. */
-export const TEAM_READ_PATH = "/fp-learnings/read";
+export const AGENT_PATH = "/place";
 /** Placing may call a model (with retries): longer than a plain write. */
 const AGENT_TIMEOUT_MS = 30_000;
 export const NOTES_MAX = 600;
@@ -225,7 +224,6 @@ export type Placement =
       kind: "placed";
       action: "add" | "reuse" | "merge";
       item: FpLearning;
-      extendSites: string[];
       reason?: string;
     }
   | { kind: "none"; reason?: string }
@@ -237,11 +235,10 @@ export type Placement =
   | { kind: "unavailable"; status: number; message?: string };
 
 export interface RevisionChange {
-  op: "update" | "delete" | "addSites" | "removeSites";
+  op: "update" | "delete";
   id: string;
   title?: string;
   text?: string;
-  sites?: string[];
 }
 
 export type Revision =
@@ -311,7 +308,6 @@ export async function placeLearning(
       kind: "placed",
       action,
       item: asLearning(item),
-      extendSites: strings(data.extendSites),
       reason: typeof data.reason === "string" ? data.reason : undefined,
     };
   if (action === "none")
@@ -335,13 +331,14 @@ export interface TeamLearning extends FpLearning {
   userId?: string;
 }
 
-/** The most teammates' learnings one call asks for; a read with more asks in batches. */
+/** The most teammates' learnings one call asks for (Atlas's own limit); more are read in batches. */
 export const TEAM_READ_MAX = 50;
 
 /**
  * Teammates' FP learnings by id (group memory), for a report or a save that shows or checks
- * them. Atlas returns only learnings of the caller's own account; an id it does not return was
- * deleted or is not the account's. More than TEAM_READ_MAX ids are read in batches, so every id
+ * them: Atlas's list by ids (GET /api/memory?ids=), which returns only learnings of the caller's
+ * own account in this product and agent, and none while the account's memory is off. An id it
+ * does not return was deleted or is not the account's. More than TEAM_READ_MAX ids are read in batches, so every id
  * asked about is answered. Undefined when Atlas cannot be read: the teammates' decisions then
  * apply by their exact elements only.
  */
@@ -366,10 +363,14 @@ async function teamBatch(
   wanted: string[],
 ): Promise<Map<string, TeamLearning> | undefined> {
   try {
-    const resp = await apiClient.post({
-      url: memoryUrl(TEAM_READ_PATH),
+    const query = new URLSearchParams({
+      product: FP_PRODUCT,
+      agent: FP_AGENT,
+      ids: wanted.join(","),
+    });
+    const resp = await apiClient.get({
+      url: memoryUrl(`?${query}`),
       headers: await headers(auth),
-      body: { product: FP_PRODUCT, agent: FP_AGENT, ids: wanted },
       timeout: ATLAS_TIMEOUT_MS,
       raise_error: false,
     });
@@ -382,7 +383,8 @@ async function teamBatch(
           String(item.id),
           {
             ...asLearning(item),
-            ...(item.userId != null ? { userId: String(item.userId) } : {}),
+            // Atlas names the learning's owner author.
+            ...(item.author != null ? { userId: String(item.author) } : {}),
           },
         ]),
     );
@@ -410,7 +412,7 @@ export async function reviseLearnings(
       message: "message" in resp ? resp.message : reason(resp.data),
     };
   const data = (resp.data ?? {}) as Record<string, unknown>;
-  const ops = new Set(["update", "delete", "addSites", "removeSites"]);
+  const ops = new Set(["update", "delete"]);
   const changes = (Array.isArray(data.changes) ? data.changes : [])
     .filter(
       (c): c is Record<string, unknown> =>
@@ -424,7 +426,6 @@ export async function reviseLearnings(
       id: String(c.id),
       ...(typeof c.title === "string" ? { title: c.title } : {}),
       ...(typeof c.text === "string" ? { text: c.text } : {}),
-      ...(Array.isArray(c.sites) ? { sites: strings(c.sites) } : {}),
     }));
   return {
     kind: "done",

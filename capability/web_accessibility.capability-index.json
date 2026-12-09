@@ -8699,7 +8699,7 @@
           {
             "name": "learningId",
             "type": "string",
-            "description": "The learning (mem_…) to change, when you know which."
+            "description": "The learning to change, when you know which. Required with addSites/removeSites."
           },
           {
             "name": "learning",
@@ -8721,6 +8721,16 @@
                 "description": "Which elements, why the rule is wrong, and 'Not FP:' real look-alikes."
               }
             ]
+          },
+          {
+            "name": "addSites",
+            "type": "array",
+            "description": "Hosts the user confirmed the learning also holds on (same company), e.g. shop.example.com."
+          },
+          {
+            "name": "removeSites",
+            "type": "array",
+            "description": "Hosts the learning should stop holding on; its entries saved there are revoked."
           }
         ],
         "intent": "Widen, narrow, correct, merge or forget the user's false-positive learnings, or change the sites one holds on.",
@@ -8728,6 +8738,7 @@
           "This can forget (delete) a learning when the user asks for it: say so in change_summary. Changes apply only to the user's own learnings; sites are added only within the same company.",
           "Served by this MCP server with the user's BrowserStack AI memory, not by an Accessibility endpoint.",
           "Send what the user wants changed in their words; write the new title and text yourself when the change rewrites a learning.",
+          "To change the sites a learning holds on, send learningId with addSites or removeSites (hosts the user named); change its text in a separate call.",
           "The reply lists what changed: entries linked to a rewritten learning follow its new text; a forgotten learning's entries apply to their own element only (revoke them too if they no longer hold); sites removed from a learning revoke the entries saved on them.",
           "A question in the reply is for the user: ask it before resending."
         ],

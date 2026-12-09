@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // one without changes the user's learnings. Until Atlas ships it, a 404 (or any failure) must
 // read as "unavailable" so the save falls back to writing the learning as written.
 
-const api = vi.hoisted(() => ({ post: vi.fn() }));
+const api = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 const mint = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: api }));
 vi.mock("../../src/tools/ask-browserstack/central-oauth.js", () => ({
@@ -36,7 +36,6 @@ describe("the Atlas memory agent endpoint", () => {
       reply(200, {
         action: "merge",
         item: { id: "mem_a", ...LEARNING },
-        extendSites: ["shop.example"],
       }),
     );
 
@@ -49,7 +48,7 @@ describe("the Atlas memory agent endpoint", () => {
     });
 
     const call = api.post.mock.calls[0][0];
-    expect(call.url).toBe("https://atlas.test/api/memory/fp-learnings");
+    expect(call.url).toBe("https://atlas.test/api/memory/place");
     expect(call.headers).toEqual({ Authorization: "Bearer tok" });
     expect(call.body).toMatchObject({
       product: "a11y",
@@ -60,7 +59,6 @@ describe("the Atlas memory agent endpoint", () => {
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", ...LEARNING },
-      extendSites: ["shop.example"],
       reason: undefined,
     });
   });
@@ -103,6 +101,8 @@ describe("the Atlas memory agent endpoint", () => {
     api.post.mockResolvedValue(
       reply(200, {
         changes: [
+          { op: "update", id: "mem_a", title: "t2", text: "x2. Not FP: y" },
+          // Site changes are no longer Atlas's: dropped if it ever sends one.
           { op: "removeSites", id: "mem_a", sites: ["shop.example"] },
           { op: "rename", id: "mem_a" },
         ],
@@ -116,11 +116,13 @@ describe("the Atlas memory agent endpoint", () => {
     });
 
     const call = api.post.mock.calls[0][0];
-    expect(call.url).toBe("https://atlas.test/api/memory/fp-learnings");
+    expect(call.url).toBe("https://atlas.test/api/memory/place");
     expect(call.body).not.toHaveProperty("entry");
     expect(revision).toEqual({
       kind: "done",
-      changes: [{ op: "removeSites", id: "mem_a", sites: ["shop.example"] }],
+      changes: [
+        { op: "update", id: "mem_a", title: "t2", text: "x2. Not FP: y" },
+      ],
       summary: "Narrowed it.",
     });
 
@@ -153,12 +155,12 @@ describe("the Atlas memory agent endpoint", () => {
 
 describe("group memory", () => {
   it("reads teammates' learnings by id, keeping only the ids asked for", async () => {
-    api.post.mockResolvedValue({
+    api.get.mockResolvedValue({
       status: 200,
       ok: true,
       data: {
         items: [
-          { id: "mem_b", title: "t", text: "x", userId: 102 },
+          { id: "mem_b", title: "t", text: "x", author: 102 },
           { id: "mem_other", title: "o", text: "o" },
         ],
       },
@@ -166,13 +168,14 @@ describe("group memory", () => {
 
     const team = await readTeamLearnings(AUTH, ["mem_b", "mem_b", "mem_c"]);
 
-    const sent = api.post.mock.calls[0][0];
-    expect(sent.url).toBe("https://atlas.test/api/memory/fp-learnings/read");
-    expect(sent.body).toEqual({
+    const sent = new URL(api.get.mock.calls[0][0].url);
+    expect(sent.origin + sent.pathname).toBe("https://atlas.test/api/memory");
+    expect(Object.fromEntries(sent.searchParams)).toEqual({
       product: "a11y",
       agent: "fp-review",
-      ids: ["mem_b", "mem_c"],
+      ids: "mem_b,mem_c",
     });
+    expect(api.post).not.toHaveBeenCalled();
     expect([...team!.entries()]).toEqual([
       ["mem_b", { id: "mem_b", title: "t", text: "x", userId: "102" }],
     ]);
@@ -180,25 +183,27 @@ describe("group memory", () => {
 
   it("reads more than TEAM_READ_MAX ids in batches, so none is taken for deleted", async () => {
     const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
-    api.post.mockImplementation(async ({ body }) => ({
+    const asked = (url: string) =>
+      new URL(url).searchParams.get("ids")!.split(",");
+    api.get.mockImplementation(async ({ url }) => ({
       status: 200,
       ok: true,
       data: {
-        items: body.ids.map((id: string) => ({ id, title: "t", text: "x" })),
+        items: asked(url).map((id) => ({ id, title: "t", text: "x" })),
       },
     }));
 
     const team = await readTeamLearnings(AUTH, ids);
 
-    expect(api.post).toHaveBeenCalledTimes(2);
-    expect(api.post.mock.calls[0][0].body.ids).toHaveLength(50);
-    expect(api.post.mock.calls[1][0].body.ids).toHaveLength(10);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(asked(api.get.mock.calls[0][0].url)).toHaveLength(50);
+    expect(asked(api.get.mock.calls[1][0].url)).toHaveLength(10);
     expect(team!.size).toBe(60);
   });
 
   it("is undefined when one batch cannot be read", async () => {
     const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
-    api.post
+    api.get
       .mockResolvedValueOnce({ status: 200, ok: true, data: { items: [] } })
       .mockResolvedValueOnce({ status: 503, ok: false, data: {} });
 
@@ -207,11 +212,11 @@ describe("group memory", () => {
 
   it("asks nothing for no ids, and is undefined when Atlas cannot be read", async () => {
     expect(await readTeamLearnings(AUTH, [])).toEqual(new Map());
-    expect(api.post).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
 
-    api.post.mockResolvedValue({ status: 404, ok: false, data: {} });
+    api.get.mockResolvedValue({ status: 404, ok: false, data: {} });
     expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
-    api.post.mockRejectedValue(new Error("timeout"));
+    api.get.mockRejectedValue(new Error("timeout"));
     expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
   });
 

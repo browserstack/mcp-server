@@ -1545,6 +1545,8 @@ describe("group memory", () => {
     expect(new URL(teamCall.url).searchParams.get("hosts")).toBe(
       "www.shop.example",
     );
+    // The team view: a report's read keeps only a few teammates per rule.
+    expect(new URL(teamCall.url).searchParams.get("include")).toBe("team");
     expect(atlas.placeLearning.mock.calls[0][1]).toMatchObject({
       teammates: [{ id: "mem_b", savedBy: "Dev B" }],
       overrides: ["mem_b"],
@@ -1568,10 +1570,64 @@ describe("group memory", () => {
     expect(result.http_response.status).toBe(409);
     const body = result.http_response.body as any;
     expect(body.data.conflicts).toEqual([
-      { learningId: "mem_b", savedBy: ["Dev B"] },
+      { learningId: "mem_b", savedBy: "Dev B" },
     ]);
     expect(body.error[0]).toContain("overrides");
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("sends every teammate's learning on the rule, and says when the team read was cut short", async () => {
+    const own = { ...TEAM, learningId: "mem_mine", savedByYou: true, savedBy: [] };
+    const teamGroups = ["mem_b", "mem_c", "mem_d", "mem_e"].map((id, i) => ({
+      ...TEAM,
+      learningId: id,
+      entryIds: [`fp_${i}`],
+      savedBy: [`Dev ${i}`],
+    }));
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("learned=true")
+        ? memoryReply()
+        : reply(200, {
+            success: true,
+            data: {
+              groups: [own, ...teamGroups],
+              groupMemory: true,
+              moreByRule: { "role-required": 3 },
+            },
+          }),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      atlas.placeLearning.mock.calls[0][1].teammates.map((t: any) => t.id),
+    ).toEqual(["mem_b", "mem_c", "mem_d", "mem_e"]);
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).toContain("checked this learning against only some");
+  });
+
+  it("says nothing about a partial check when the team read was whole", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      JSON.stringify((result.http_response.body as any).data.warnings ?? []),
+    ).not.toContain("only some");
   });
 
   it("sends no teammates without group memory", async () => {
@@ -1655,6 +1711,35 @@ describe("group memory", () => {
       title: LEARNING.title,
       text: LEARNING.text,
     });
+  });
+
+  it("says on confirm when the team read was cut short", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("include=team")
+        ? reply(200, {
+            success: true,
+            data: { groups: [TEAM], groupMemory: true, truncated: true },
+          })
+        : reads(url),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).toContain("checked this learning against only some");
   });
 
   it("asks the person when the confirmation contradicts a teammate, confirming nothing", async () => {

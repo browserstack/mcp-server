@@ -235,7 +235,13 @@ interface TeamContext {
   savedBy: Map<string, string[]>;
   /** Each teammate's entry id with its learning's id: an override may name either. */
   learningOf: Map<string, string>;
+  /** The read was cut short: the memory agent checked only some of the teammates' learnings. */
+  partial: boolean;
 }
+
+/** Said with a save or confirmation the memory agent checked against only some teammates. */
+const TEAM_CHECK_PARTIAL =
+  "Teammates saved more decisions on this rule than could be read, so the memory agent checked this learning against only some of their learnings: it may contradict one it did not see. Say so if the user asks whether it agrees with their team.";
 
 /** The accessibility API's own ceiling on overrides. */
 const MAX_OVERRIDES = 20;
@@ -257,16 +263,22 @@ function checkedOverrides(value: unknown): string[] | string {
 }
 
 /**
- * Group memory: teammates' learnings on this rule and these sites (the accessibility API's own
- * read, capped), so the memory agent can say when the user's learning contradicts one. Undefined
- * without group memory, or when the read fails: the accessibility API still checks the element.
+ * Group memory: teammates' learnings on this rule and these sites, so the memory agent can say
+ * when the user's learning contradicts one. Read from the team view, which (unlike a report's
+ * read) does not keep only a few teammates per rule, and still leaves out what the user overrode.
+ * Undefined without group memory, or when the read fails: the accessibility API still checks the
+ * element.
  */
 async function teamContext(
   auth: Auth,
   ruleCode: string,
   hosts: string[],
 ): Promise<TeamContext | undefined> {
-  const params = new URLSearchParams({ ruleCodes: ruleCode, limit: "100" });
+  const params = new URLSearchParams({
+    ruleCodes: ruleCode,
+    include: "team",
+    limit: "100",
+  });
   if (hosts.length) params.set("hosts", hosts.slice(0, MAX_HOSTS).join(","));
   const resp = await a11y("get", `/memory?${params}`, auth);
   const data = resp.body?.data;
@@ -275,11 +287,21 @@ async function teamContext(
   const learningOf = new Map<string, string>();
   for (const group of (data.groups ?? []) as FpGroup[]) {
     if (!group.learningId || group.savedByYou || !isTeammates(group)) continue;
-    savedBy.set(group.learningId, group.savedBy ?? []);
+    savedBy.set(group.learningId, [
+      ...new Set([
+        ...(savedBy.get(group.learningId) ?? []),
+        ...(group.savedBy ?? []),
+      ]),
+    ]);
     for (const entryId of Array.isArray(group.entryIds) ? group.entryIds : [])
       learningOf.set(String(entryId), group.learningId);
   }
-  return { ids: [...savedBy.keys()], savedBy, learningOf };
+  const partial =
+    data.truncated === true ||
+    Boolean(
+      (data.moreByRule as Record<string, number> | undefined)?.[ruleCode],
+    );
+  return { ids: [...savedBy.keys()], savedBy, learningOf, partial };
 }
 
 /**
@@ -330,7 +352,8 @@ function teamConflict(
     {
       conflicts: ids.map((learningId) => ({
         learningId,
-        savedBy: team?.savedBy.get(learningId),
+        // A string, as in the accessibility API's own 409.
+        savedBy: team?.savedBy.get(learningId)?.join(", "),
       })),
     },
   );
@@ -499,6 +522,7 @@ export const submit: LocalHandler = async (args, auth) => {
         `The learning was refused: ${placement.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data, and resubmit.`,
       );
     if (placement.kind === "placed") {
+      if (team?.partial) warnings.push(TEAM_CHECK_PARTIAL);
       learningId = placement.item.id;
       learningTitle = placement.item.title;
       if (placement.action === "add") created = placement.item;
@@ -718,7 +742,12 @@ async function placeForConfirm(
   id: string,
   learning: { title: string; text: string },
   body: Record<string, unknown>,
-): Promise<{ refusal?: InvokeResult; item?: FpLearning; action?: string }> {
+): Promise<{
+  refusal?: InvokeResult;
+  item?: FpLearning;
+  action?: string;
+  teamPartial?: boolean;
+}> {
   const read = await a11y("get", `/feedback/${encodeURIComponent(id)}`, auth);
   const saved = read.body?.data as Record<string, unknown> | undefined;
   if (read.status !== 200 || !saved) return { refusal: passThrough(read) };
@@ -769,7 +798,11 @@ async function placeForConfirm(
     );
     if (!own) return {};
   }
-  return { item: placement.item, action: placement.action };
+  return {
+    item: placement.item,
+    action: placement.action,
+    teamPartial: team?.partial,
+  };
 }
 
 /**
@@ -837,6 +870,7 @@ export const confirm: LocalHandler = async (args, auth) => {
       if (action === "merge") merged = placed;
       if (action === "merge" && !NOT_FP.test(fromAgent.item.text))
         warnings.push(MERGED_WITHOUT_NOT_FP);
+      if (fromAgent.teamPartial) warnings.push(TEAM_CHECK_PARTIAL);
     } else {
       // The memory agent is not there, or its reply was lost after it stored the learning: link
       // an identical one if there is one, never a twin.

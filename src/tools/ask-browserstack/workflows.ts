@@ -142,15 +142,18 @@ export async function settleRun(
      * checkpoint and returns the last reading, exactly as running out of ceiling does.
      */
     signal?: AbortSignal;
+    /** Which readings to wait through. `stillWorking` by default. */
+    working?: (response: { status: number; body: unknown }) => boolean;
   },
 ): Promise<{ status: number; body: unknown }> {
   const now = opts.now ?? (() => Date.now());
   const sleep = opts.sleep ?? ((ms: number) => abortableSleep(ms, opts.signal));
   const started = now();
+  const working = opts.working ?? stillWorking;
   let latest = await read();
   // `ceilingMs <= 0` disables the wait: one read, as before.
   while (
-    stillWorking(latest) &&
+    working(latest) &&
     !opts.signal?.aborted &&
     now() - started + opts.intervalMs <= opts.ceilingMs
   ) {
@@ -162,6 +165,67 @@ export async function settleRun(
     latest = await read();
   }
   return latest;
+}
+
+/**
+ * The ask a reading of a run is waiting on: its questions' ask id, or its parked
+ * approval's perm id. Empty when it waits on neither.
+ */
+export function waitingOn(body: unknown): string {
+  const payload = asRecord(body);
+  if (payload.status === "needs_input")
+    return questionsOf(payload)?.askId ?? "";
+  if (payload.status === "needs_approval") {
+    const asks = Array.isArray(payload.asks) ? payload.asks : [];
+    return String(asRecord(asks[0]).perm_id ?? "");
+  }
+  return "";
+}
+
+/**
+ * Read a run after an answer to one of its asks until it has moved past that ask.
+ *
+ * Atlas takes an answer before the run has used it, so a read straight after can still
+ * show the ask just answered. A client shown it again answers again, is refused ("already
+ * answered", "no longer waiting"), and tells the user the answer may have been lost. So
+ * that stale ask is waited through like a running run, and on the ceiling the run is
+ * reported as running, never as the ask already answered.
+ */
+export async function settleAfterAnswer(
+  read: () => Promise<{ status: number; body: unknown }>,
+  answered: string,
+  conversationId: string,
+  opts: Parameters<typeof settleRun>[1],
+): Promise<{ status: number; body: unknown }> {
+  const latest = await settleRun(read, {
+    ...opts,
+    working: (r) => stillWorking(r) || stillOn(r, answered),
+  });
+  if (!stillOn(latest, answered)) return latest;
+  const body = asRecord(latest.body);
+  return {
+    status: 200,
+    body: {
+      ok: false,
+      status: "running",
+      answer: null,
+      conversation_id: body.conversation_id || conversationId,
+      ...(body.run !== undefined ? { run: body.run } : {}),
+    },
+  };
+}
+
+/** Whether a reading still waits on the ask that was just answered. */
+export function stillOn(
+  response: { status: number; body: unknown },
+  answered: string,
+): boolean {
+  return (
+    response.status >= 200 &&
+    response.status < 300 &&
+    Boolean(answered) &&
+    waitingOn(response.body) === answered
+  );
 }
 
 /** `setTimeout`, cut short when the call is cancelled, so the wait ends with it. */

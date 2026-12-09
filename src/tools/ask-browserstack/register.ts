@@ -99,12 +99,16 @@ import {
 } from "./deferred.js";
 import {
   GetTransport,
+  RUN_ASK_PREFIX,
   RUN_QUESTION_PREFIX,
   answerUrl,
   conversationResult,
   conversationUrl,
   fetchGetTransport,
+  settleAfterAnswer,
   settleRun,
+  stillOn,
+  stillWorking,
   withConversation,
 } from "./workflows.js";
 import {
@@ -156,6 +160,8 @@ export interface AskDeps {
   uploadFetch?: typeof fetch;
   /** A product's agents, for its agent tool. Read from the capability index by default. */
   agentsFor?: (product: string) => AgentDoc[];
+  /** The pause and clock of the wait on a working run. Substituted in tests. */
+  settleClock?: { sleep: (ms: number) => Promise<void>; now: () => number };
 }
 
 /**
@@ -807,6 +813,27 @@ export function addAskBrowserStackAITool(
           ),
         );
 
+      // Reads a run on after an answer until it has moved past the ask answered, so the
+      // caller never sees that ask again and answers it twice.
+      const settleOpts = {
+        ceilingMs: runSettleCeilingMs(),
+        intervalMs: RUN_SETTLE_INTERVAL_MS,
+        signal: extra?.signal,
+        ...deps.settleClock,
+        onWait: (elapsed: number) =>
+          notify(
+            `BrowserStack AI is still working (${Math.round(elapsed / 1000)}s)`,
+          ),
+      };
+      const afterAnswer = (conversation: string, answered: string) =>
+        settleAfterAnswer(
+          () =>
+            getTransport(conversationUrl(url, conversation, product), headers),
+          answered,
+          conversation,
+          settleOpts,
+        );
+
       // ANSWERING an agent's questions: `run_id` is the conversation.
       if (run_id && perm_id && perm_id.startsWith(RUN_QUESTION_PREFIX)) {
         const reply = await deferredTransport(answerUrl(url, run_id), headers, {
@@ -814,13 +841,22 @@ export function addAskBrowserStackAITool(
           product,
           values: answers,
         } as never);
+        // Taken but not yet used: read on. Anything else (a refusal, the next question,
+        // the finished run) is the answer's own outcome and goes back as it is.
+        const settled =
+          stillWorking(reply) || stillOn(reply, perm_id)
+            ? await afterAnswer(run_id, perm_id)
+            : reply;
         return finish(
-          keepPendingAnswer(conversationResult(reply, run_id, mode, product), {
-            product,
-            run_id,
-            perm_id,
-            answers,
-          }),
+          keepPendingAnswer(
+            conversationResult(settled, run_id, mode, product),
+            {
+              product,
+              run_id,
+              perm_id,
+              answers,
+            },
+          ),
         );
       }
 
@@ -863,22 +899,36 @@ export function addAskBrowserStackAITool(
         }
         // A `query` sent here is ignored rather than rejected: the run's task is in
         // Atlas's checkpoint, so a model that resent it is redundant, not wrong.
+        let resumed = await runResumed(
+          url,
+          headers,
+          run_id,
+          perm_id,
+          decision,
+          // The SAME transport the start uses: since the converged gate both
+          // calls POST and read back either a parked run or a finished one.
+          deferredTransport,
+          mode,
+          product,
+        );
+        // An agent run's approval is read on like an answer, so the approval just given
+        // is never handed back.
+        if (
+          perm_id.startsWith(RUN_ASK_PREFIX) &&
+          (resumed.status === "running" ||
+            (resumed.status === "needs_approval" &&
+              resumed.perm_id === perm_id))
+        ) {
+          resumed = conversationResult(
+            await afterAnswer(run_id, perm_id),
+            run_id,
+            mode,
+            product,
+            resumed.approvals,
+          );
+        }
         return finish(
-          keepPendingAnswer(
-            await runResumed(
-              url,
-              headers,
-              run_id,
-              perm_id,
-              decision,
-              // The SAME transport the start uses: since the converged gate both
-              // calls POST and read back either a parked run or a finished one.
-              deferredTransport,
-              mode,
-              product,
-            ),
-            { product, run_id, perm_id, decision },
-          ),
+          keepPendingAnswer(resumed, { product, run_id, perm_id, decision }),
         );
       }
 

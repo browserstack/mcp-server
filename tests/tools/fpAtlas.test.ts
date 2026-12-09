@@ -35,7 +35,6 @@ describe("the Atlas memory agent endpoint", () => {
       reply(200, {
         action: "merge",
         item: { id: "mem_a", ...LEARNING },
-        extendSites: ["shop.example"],
       }),
     );
 
@@ -48,7 +47,7 @@ describe("the Atlas memory agent endpoint", () => {
     });
 
     const call = api.post.mock.calls[0][0];
-    expect(call.url).toBe("https://atlas.test/api/memory/fp-learnings");
+    expect(call.url).toBe("https://atlas.test/api/memory/place");
     expect(call.headers).toEqual({ Authorization: "Bearer tok" });
     expect(call.body).toMatchObject({
       product: "a11y",
@@ -59,7 +58,6 @@ describe("the Atlas memory agent endpoint", () => {
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", ...LEARNING },
-      extendSites: ["shop.example"],
       reason: undefined,
     });
   });
@@ -102,6 +100,8 @@ describe("the Atlas memory agent endpoint", () => {
     api.post.mockResolvedValue(
       reply(200, {
         changes: [
+          { op: "update", id: "mem_a", title: "t2", text: "x2. Not FP: y" },
+          // Site changes are no longer Atlas's: dropped if it ever sends one.
           { op: "removeSites", id: "mem_a", sites: ["shop.example"] },
           { op: "rename", id: "mem_a" },
         ],
@@ -115,11 +115,13 @@ describe("the Atlas memory agent endpoint", () => {
     });
 
     const call = api.post.mock.calls[0][0];
-    expect(call.url).toBe("https://atlas.test/api/memory/fp-learnings");
+    expect(call.url).toBe("https://atlas.test/api/memory/place");
     expect(call.body).not.toHaveProperty("entry");
     expect(revision).toEqual({
       kind: "done",
-      changes: [{ op: "removeSites", id: "mem_a", sites: ["shop.example"] }],
+      changes: [
+        { op: "update", id: "mem_a", title: "t2", text: "x2. Not FP: y" },
+      ],
       summary: "Narrowed it.",
     });
 

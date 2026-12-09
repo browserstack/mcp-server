@@ -298,10 +298,6 @@ export const submit: LocalHandler = async (args, auth) => {
   let learningId: string | undefined;
   let learningTitle: string | undefined;
   let placed: Record<string, unknown> | undefined;
-  // The caller's own siteScope and sites, before the memory agent's extensions.
-  let callerSites: { siteScope: unknown; sites: unknown } | undefined;
-  // The warning naming the sites the memory agent added, if it did.
-  let extended: string | undefined;
   // Set below from what was decided, never passed through as the agent sent them.
   for (const key of [
     "learningTitle",
@@ -342,9 +338,9 @@ export const submit: LocalHandler = async (args, auth) => {
       entry: entryFor(body),
       usage,
     });
-    // Atlas's answer is a model's: link only one of the user's own FP learnings, and widen the
-    // entry only onto sites that learning's entries already cover (the accessibility API then
-    // re-checks verdict, rule and site group). Anything else falls back to storing as written.
+    // Atlas's answer is a model's: link only one of the user's own FP learnings (the
+    // accessibility API then re-checks verdict, rule and site group). Anything else falls back
+    // to storing as written. The entry's sites are the caller's: Atlas never changes them.
     if (placement.kind === "placed" && placement.action !== "add") {
       const id = placement.item.id;
       const own = (await listLearnings(auth))?.some((l) => l.id === id);
@@ -377,29 +373,6 @@ export const submit: LocalHandler = async (args, auth) => {
       };
       if (placement.action === "merge" && !NOT_FP.test(placement.item.text))
         warnings.push(MERGED_WITHOUT_NOT_FP);
-      const placedId = placement.item.id;
-      const covered = new Set(
-        (
-          usage.find((u) => u.learningId === placedId)?.usedOnSites ?? []
-        ).filter((h) => h !== "all my sites"),
-      );
-      const own = Array.isArray(body.sites) ? body.sites.map(String) : [];
-      callerSites = { siteScope: body.siteScope, sites: body.sites };
-      // Only the same company's sites: a decision about one company never hides issues on
-      // another's reports. The accessibility API takes at most SITES_MAX other hosts: the
-      // caller's first, then the extensions that still fit.
-      const home = company(siteOf(text(body.pageUrl)));
-      const more = placement.extendSites
-        .filter(
-          (h) => covered.has(h) && !own.includes(h) && company(h) === home,
-        )
-        .slice(0, Math.max(0, SITES_MAX - own.length));
-      if (more.length && text(body.siteScope) !== "all_my_sites") {
-        body.siteScope = "listed_sites";
-        body.sites = [...own, ...more];
-        extended = `Also saved for ${more.join(", ")}: the memory agent read in learningNotes that the user said this holds there too. Tell the user; if they did not say so, revoke this entry and save it again with learningNotes saying it holds on this site only.`;
-        warnings.push(extended);
-      }
     } else if (placement.kind === "none") {
       warnings.push(FULL);
     } else {
@@ -459,23 +432,14 @@ export const submit: LocalHandler = async (args, auth) => {
     if (retry && !usable && !text(body.htmlSnippet))
       return refused(422, NO_LEARNING_NEEDS_SNIPPET);
     if (retry) {
-      // The refused learning is no longer linked: its merge warning, and the sites it was
-      // extended to, no longer apply.
-      for (const gone of [MERGED_WITHOUT_NOT_FP, extended]) {
-        const at = gone ? warnings.indexOf(gone) : -1;
-        if (at >= 0) warnings.splice(at, 1);
-      }
+      // The refused learning is no longer linked: its merge warning no longer applies.
+      const at = warnings.indexOf(MERGED_WITHOUT_NOT_FP);
+      if (at >= 0) warnings.splice(at, 1);
       // The merge stays in Atlas (it only adds to that learning): say so, as nothing else will.
       if (placed?.action === "merge")
         warnings.push(
           `The memory agent updated the user's learning '${String(placed.title)}' (${String(placed.id)}) before this decision was saved under another one; it now reads: ${String(placed.text)}. Tell the user; they can change it with revise_fp_learnings.`,
         );
-      if (callerSites) {
-        body.siteScope = callerSites.siteScope;
-        body.sites = callerSites.sites;
-        if (body.siteScope === undefined) delete body.siteScope;
-        if (body.sites === undefined) delete body.sites;
-      }
       if (usable) {
         if (!stored?.reused) created = usable;
         learningId = usable.id;
@@ -779,10 +743,106 @@ async function changeSites(
 }
 
 /**
- * Widen, narrow, correct, merge or forget the user's learnings. The Atlas memory agent picks the
+ * addSites / removeSites as sent: hosts as the accessibility API stores them, without blanks or
+ * repeats, at most SITES_MAX. A string is the refusal's text.
+ */
+function hostList(value: unknown, name: string): string[] | string {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.some((h) => typeof h !== "string"))
+    return `${name} takes hosts, as strings (e.g. shop.example.com).`;
+  const hosts = [
+    ...new Set(value.map((h: string) => siteOf(h.trim())).filter(Boolean)),
+  ];
+  if (hosts.length > SITES_MAX)
+    return `${name} takes at most ${SITES_MAX} hosts.`;
+  return hosts;
+}
+
+/**
+ * A change of the sites one learning holds on, named by the agent (it has the conversation and
+ * the learnings with the sites each is used on). Applied to the user's own entries in the
+ * accessibility API; no model is involved. Hosts are added only within the same company as the
+ * sites the learning is already used on.
+ */
+async function reviseSites(
+  auth: Auth,
+  learningId: string | undefined,
+  add: string[],
+  remove: string[],
+): Promise<InvokeResult> {
+  if (!learningId)
+    return refused(
+      422,
+      "addSites and removeSites need learningId: the learning whose sites change (list them with get_fp_learnings).",
+    );
+  const both = add.filter((h) => remove.includes(h));
+  if (both.length)
+    return refused(
+      422,
+      `${both.join(", ")} is in both addSites and removeSites.`,
+    );
+  const { usage, failed } = await learningUsage(auth);
+  if (!usage) return passThrough(failed!);
+  const used = usage.find((u) => u.learningId === learningId);
+  if (!used)
+    return refused(
+      404,
+      `${learningId} is not used by any of the user's saved decisions; list their learnings with get_fp_learnings.`,
+    );
+  const ignored: string[] = [];
+  const companies = new Set(
+    used.usedOnSites.filter((h) => h !== "all my sites").map(company),
+  );
+  const added = add.filter((h) => companies.has(company(h)));
+  if (added.length < add.length)
+    ignored.push(
+      `addSites of ${add.filter((h) => !added.includes(h)).join(", ")} on ${learningId} (another company's sites)`,
+    );
+  const changes: Record<string, unknown>[] = [];
+  const unfinished: string[] = [];
+  for (const [op, sites] of [
+    ["addSites", added],
+    ["removeSites", remove],
+  ] as const) {
+    if (!sites.length) continue;
+    const entries = await changeSites(auth, learningId, {
+      [op === "addSites" ? "add" : "remove"]: sites,
+    });
+    if (entries.error) unfinished.push(`${op} on ${learningId}`);
+    changes.push({ op, id: learningId, sites, entries });
+  }
+  if (unfinished.length)
+    logger.warn(
+      `False-positive memory: site change half-applied: ${unfinished.join("; ")}`,
+    );
+  return answer(200, {
+    success: unfinished.length === 0,
+    data: {
+      changes,
+      ...(ignored.length
+        ? {
+            ignored: `Not applied in the user's saved decisions: ${ignored.join("; ")}.`,
+          }
+        : {}),
+      ...(unfinished.length
+        ? {
+            unfinished: `Not finished in the user's saved decisions: ${unfinished.join("; ")}. Tell the user, and retry these.`,
+          }
+        : {}),
+      summary: changes.length
+        ? `Changed the sites of ${learningId}: ${changes.map((c) => `${c.op === "addSites" ? "added" : "removed"} ${(c.sites as string[]).join(", ")}`).join("; ")}.`
+        : "No site was changed.",
+    },
+    error: null,
+  });
+}
+
+/**
+ * Widen, narrow, correct, merge or forget the user's learnings. A change of sites (addSites,
+ * removeSites, with learningId) is applied to the user's entries in the accessibility API
+ * directly. A change of what learnings say goes to the Atlas memory agent, which picks the
  * learnings and the change from the user's words (and uses the agent's new text verbatim when it
- * sends one); its text changes land in Atlas, and this server applies the site changes and
- * detaches a forgotten learning's entries in the accessibility API.
+ * sends one); this server then detaches a forgotten learning's entries.
  */
 export const revise: LocalHandler = async (args, auth) => {
   const body = (args.body ?? {}) as Record<string, unknown>;
@@ -799,6 +859,18 @@ export const revise: LocalHandler = async (args, auth) => {
     learning = checked;
   }
   const learningId = text(body.learningId) || undefined;
+  const addSites = hostList(body.addSites, "addSites");
+  if (typeof addSites === "string") return refused(422, addSites);
+  const removeSites = hostList(body.removeSites, "removeSites");
+  if (typeof removeSites === "string") return refused(422, removeSites);
+  if (addSites.length || removeSites.length) {
+    if (learning)
+      return refused(
+        422,
+        "Change a learning's text and its sites in separate calls: send learning without addSites/removeSites.",
+      );
+    return reviseSites(auth, learningId, addSites, removeSites);
+  }
   const { usage, failed } = await learningUsage(auth);
   if (!usage) return passThrough(failed!);
   // Read before the memory agent runs: a learning it forgets is gone from Atlas afterwards,
@@ -853,10 +925,9 @@ export const revise: LocalHandler = async (args, auth) => {
   if (!revision.changes.length && !revision.question)
     return refused(
       502,
-      "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words.",
+      "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words. To change the sites a learning holds on, resend with learningId and addSites or removeSites.",
     );
-  // As on save, the memory agent's answer is a model's: act only on the user's own FP
-  // learnings, and add only hosts of the same company as the sites a learning is used on.
+  // As on save, the memory agent's answer is a model's: act only on the user's own FP learnings.
   const ignored: string[] = [];
   const changes: Record<string, unknown>[] = [];
   const unfinished: string[] = [];
@@ -868,27 +939,7 @@ export const revise: LocalHandler = async (args, auth) => {
       );
       continue;
     }
-    if (change.op === "addSites") {
-      const used = new Set(
-        (usage.find((u) => u.learningId === change.id)?.usedOnSites ?? [])
-          .filter((h) => h !== "all my sites")
-          .map(company),
-      );
-      const sites = (change.sites ?? []).filter((h) => used.has(company(h)));
-      if (sites.length < (change.sites ?? []).length)
-        ignored.push(
-          `addSites of ${(change.sites ?? []).filter((h) => !sites.includes(h)).join(", ")} on ${change.id} (another company's sites)`,
-        );
-      if (!sites.length) continue;
-      change.sites = sites;
-    }
-    if (change.op === "addSites" || change.op === "removeSites") {
-      const entries = await changeSites(auth, change.id, {
-        [change.op === "addSites" ? "add" : "remove"]: change.sites ?? [],
-      });
-      if (entries.error) unfinished.push(`${change.op} on ${change.id}`);
-      changes.push({ ...change, entries });
-    } else if (change.op === "delete") {
+    if (change.op === "delete") {
       // The learning is already gone from Atlas; its entries still need detaching.
       const detached = await detachAll(auth, change.id);
       if (detached.error !== undefined) {

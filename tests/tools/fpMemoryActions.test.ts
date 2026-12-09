@@ -101,7 +101,6 @@ describe("submit", () => {
       kind: "placed",
       action: "add",
       item: { id: "mem_1", ...LEARNING },
-      extendSites: [],
     });
     api.post.mockResolvedValue(saved());
 
@@ -150,7 +149,7 @@ describe("submit", () => {
     });
   });
 
-  it("links a reused or merged learning, and extends the entry only onto that learning's own sites", async () => {
+  it("links a reused or merged learning, keeping the caller's own sites", async () => {
     api.get.mockResolvedValue(
       reply(200, {
         success: true,
@@ -160,8 +159,8 @@ describe("submit", () => {
               learningId: "mem_a",
               ruleCode: "role-required",
               verdict: "false_positive",
-              sites: ["shop.example", "all my sites"],
-              entryCount: 1,
+              sites: ["shop.example", "blog.shop.example"],
+              entryCount: 2,
             },
           ],
         },
@@ -172,7 +171,6 @@ describe("submit", () => {
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", title: "t", text: "merged. Not FP: x" },
-      extendSites: ["shop.example", "evil.example", "all my sites"],
     });
     api.post.mockResolvedValue(
       reply(422, { success: false, error: ["refused"] }),
@@ -180,69 +178,47 @@ describe("submit", () => {
 
     await submit({ body: BODY }, AUTH);
 
-    expect(api.post.mock.calls[0][0].body).toMatchObject({
-      learningId: "mem_a",
-      siteScope: "listed_sites",
-      sites: ["shop.example"],
-    });
+    const body = api.post.mock.calls[0][0].body;
+    expect(body.learningId).toBe("mem_a");
+    // Sites are the caller's: the memory agent never widens the entry.
+    expect(body).not.toHaveProperty("sites");
+    expect(body).not.toHaveProperty("siteScope");
     // A merged or reused learning backs other entries: never deleted on a refused save.
     expect(atlas.deleteLearning).not.toHaveBeenCalled();
   });
 
-  it("extends the entry only onto the same company's sites, and names the ones it added", async () => {
-    api.get.mockResolvedValue(
-      reply(200, {
-        success: true,
-        data: {
-          groups: [
-            {
-              learningId: "mem_a",
-              ruleCode: "role-required",
-              verdict: "false_positive",
-              sites: ["blog.shop.example", "www.globex.example"],
-              entryCount: 2,
-            },
-          ],
-        },
-      }),
-    );
+  it("saves the sites the agent listed, as listed", async () => {
+    api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
     atlas.placeLearning.mockResolvedValue({
       kind: "placed",
       action: "reuse",
       item: { id: "mem_a", ...LEARNING },
-      extendSites: ["www.globex.example", "blog.shop.example"],
     });
     api.post.mockResolvedValue(saved());
 
-    const result = await submit({ body: BODY }, AUTH);
+    const result = await submit(
+      {
+        body: {
+          ...BODY,
+          siteScope: "listed_sites",
+          sites: ["blog.shop.example"],
+        },
+      },
+      AUTH,
+    );
 
     expect(api.post.mock.calls[0][0].body).toMatchObject({
       siteScope: "listed_sites",
       sites: ["blog.shop.example"],
     });
-    const warnings = (result.http_response.body as any).data.warnings.join(" ");
-    expect(warnings).toContain("Also saved for blog.shop.example");
-    expect(warnings).not.toContain("globex");
+    expect(
+      JSON.stringify((result.http_response.body as any).data.warnings ?? []),
+    ).not.toContain("Also saved for");
   });
 
-  it("drops the sites a refused placement added before the fallback save", async () => {
-    api.get.mockResolvedValue(
-      reply(200, {
-        success: true,
-        data: {
-          groups: [
-            {
-              learningId: "mem_a",
-              ruleCode: "role-required",
-              verdict: "false_positive",
-              sites: ["shop.example"],
-              entryCount: 1,
-            },
-          ],
-        },
-      }),
-    );
+  it("keeps the caller's sites on the fallback save", async () => {
+    api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([
       { id: "mem_a", title: "other", text: "other. Not FP: none" },
     ]);
@@ -250,7 +226,6 @@ describe("submit", () => {
       kind: "placed",
       action: "reuse",
       item: { id: "mem_a", title: "other", text: "other. Not FP: none" },
-      extendSites: ["shop.example"],
     });
     atlas.createLearning.mockResolvedValue({
       ok: true,
@@ -261,16 +236,19 @@ describe("submit", () => {
       .mockResolvedValueOnce(reply(422, { success: false, error: ["refused"] }))
       .mockResolvedValueOnce(saved());
 
-    await submit({ body: BODY }, AUTH);
+    await submit(
+      {
+        body: { ...BODY, siteScope: "listed_sites", sites: ["shop.example"] },
+      },
+      AUTH,
+    );
 
-    expect(api.post.mock.calls[0][0].body).toMatchObject({
+    const retried = api.post.mock.calls[1][0].body;
+    expect(retried.learningId).toBe("mem_new");
+    expect(retried).toMatchObject({
       siteScope: "listed_sites",
       sites: ["shop.example"],
     });
-    const retried = api.post.mock.calls[1][0].body;
-    expect(retried.learningId).toBe("mem_new");
-    expect(retried).not.toHaveProperty("sites");
-    expect(retried).not.toHaveProperty("siteScope");
   });
 
   it("saves without a learning when the only match is the learning just refused", async () => {
@@ -280,7 +258,6 @@ describe("submit", () => {
       kind: "placed",
       action: "reuse",
       item: { id: "mem_a", ...LEARNING },
-      extendSites: [],
     });
     api.post
       .mockResolvedValueOnce(
@@ -349,7 +326,6 @@ describe("submit", () => {
       kind: "placed",
       action: "reuse",
       item: { id: "mem_someone_else", title: "t", text: "x. Not FP: y" },
-      extendSites: [],
     });
     atlas.createLearning.mockResolvedValue({
       ok: true,
@@ -370,7 +346,6 @@ describe("submit", () => {
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", title: "t", text: "all header buttons" },
-      extendSites: [],
     });
     api.post.mockResolvedValue(saved());
 
@@ -386,7 +361,6 @@ describe("submit", () => {
       kind: "placed",
       action: "add",
       item: { id: "mem_1", ...LEARNING },
-      extendSites: [],
     });
     api.post.mockResolvedValue(
       reply(422, { success: false, error: ["different verdict"] }),
@@ -472,7 +446,6 @@ describe("submit", () => {
       kind: "placed",
       action: "add",
       item: { id: "mem_1", title: "t", text: "no exceptions named" },
-      extendSites: [],
     });
     api.post.mockResolvedValue(saved());
     const result = await submit(
@@ -558,7 +531,6 @@ describe("submit", () => {
       kind: "placed",
       action: "reuse",
       item: { id: "mem_a", ...LEARNING },
-      extendSites: ["extra.example"],
     });
     api.post.mockResolvedValue(saved());
     const sites = Array.from({ length: 20 }, (_, i) => `s${i}.example`);
@@ -574,7 +546,6 @@ describe("submit", () => {
       kind: "placed",
       action: "reuse",
       item: { id: "mem_a", title: "other", text: "other. Not FP: none" },
-      extendSites: [],
     });
     atlas.listLearnings.mockResolvedValue([
       { id: "mem_a", title: "other", text: "other. Not FP: none" },
@@ -608,7 +579,6 @@ describe("submit", () => {
       kind: "placed",
       action: "merge",
       item: { id: "mem_a", title: "other", text: "other only" },
-      extendSites: [],
     });
     atlas.createLearning.mockResolvedValue({
       ok: false,
@@ -641,7 +611,6 @@ describe("submit", () => {
       kind: "placed",
       action: "add",
       item: { id: "mem_1", ...LEARNING },
-      extendSites: [],
     });
     api.post.mockRejectedValue(new Error("socket hang up"));
 
@@ -999,46 +968,38 @@ describe("the learnings", () => {
     expect(items[1]).toMatchObject({ usedOnSites: [], entries: 0 });
   });
 
-  it("applies a revision: text changes in Atlas, site changes and detaches in the accessibility API", async () => {
+  it("applies a revision: text changes in Atlas, detaches in the accessibility API", async () => {
     api.get.mockResolvedValue(memoryReply());
     forgetInAtlas("mem_b");
     reviseInAtlas({
       kind: "done",
       changes: [
         { op: "update", id: "mem_a", title: "t", text: "x. Not FP: y" },
-        { op: "removeSites", id: "mem_a", sites: ["shop.example"] },
         { op: "delete", id: "mem_b" },
       ],
-      summary: "Narrowed it to www.",
+      summary: "Rewrote it and forgot the other.",
     });
-    api.post.mockImplementation(({ url }: { url: string }) =>
-      Promise.resolve(
-        url.endsWith("/sites")
-          ? reply(200, { success: true, data: { entriesRevoked: 1 } })
-          : reply(200, { success: true, data: { detachedEntries: 2 } }),
-      ),
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 2 } }),
     );
 
     const result = await revise(
-      { body: { brief: "The user says it no longer holds on the shop site." } },
+      { body: { brief: "The user says the other one no longer holds." } },
       AUTH,
     );
 
     expect(atlas.reviseLearnings.mock.calls[0][1]).toMatchObject({
-      brief: "The user says it no longer holds on the shop site.",
+      brief: "The user says the other one no longer holds.",
       usage: [{ learningId: "mem_a" }],
     });
-    const urls = api.post.mock.calls.map((c) => c[0].url);
-    expect(urls[0]).toContain("/api/fp-memory/v2/learnings/mem_a/sites");
-    expect(api.post.mock.calls[0][0].body).toEqual({
-      add: [],
-      remove: ["shop.example"],
-    });
-    expect(urls[1]).toContain("/api/fp-memory/v2/learnings/mem_b/detach");
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0].url).toContain(
+      "/api/fp-memory/v2/learnings/mem_b/detach",
+    );
     const data = (result.http_response.body as any).data;
-    expect(data.changes[1].entries).toEqual({ entriesRevoked: 1 });
-    expect(data.changes[2].detachedEntries).toBe(2);
-    expect(data.summary).toBe("Narrowed it to www.");
+    expect(data.changes[0]).toMatchObject({ op: "update", id: "mem_a" });
+    expect(data.changes[1].detachedEntries).toBe(2);
+    expect(data.summary).toBe("Rewrote it and forgot the other.");
   });
 
   it("rewrites a learning as given until the memory agent is deployed, and refuses a vague change", async () => {
@@ -1226,36 +1187,125 @@ describe("the learnings", () => {
     expect(data.usageUnknown).toBeTruthy();
   });
 
-  it("applies a revision only to the user's own learnings, and adds only same-company sites", async () => {
+  it("applies a revision only to the user's own learnings", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
     atlas.reviseLearnings.mockResolvedValue({
       kind: "done",
-      changes: [
-        {
-          op: "addSites",
-          id: "mem_a",
-          sites: ["shop.shop.example", "evil.example"],
-        },
-        { op: "delete", id: "mem_someone_else" },
-      ],
+      changes: [{ op: "delete", id: "mem_someone_else" }],
     });
-    api.post.mockResolvedValue(reply(200, { success: true, data: {} }));
 
     const result = await revise(
-      { body: { brief: "The user says it holds on the shop too." } },
+      { body: { brief: "The user says to forget the shop one." } },
       AUTH,
     );
 
+    expect(api.post).not.toHaveBeenCalled();
+    expect((result.http_response.body as any).data.ignored).toContain(
+      "mem_someone_else",
+    );
+  });
+
+  it("changes a learning's sites directly, adding only the same company's hosts", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { entriesChanged: 2 } }),
+    );
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says it holds on the shop too.",
+          learningId: "mem_a",
+          addSites: ["https://shop.shop.example/x", "evil.example"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(atlas.reviseLearnings).not.toHaveBeenCalled();
     expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0].url).toContain(
+      "/api/fp-memory/v2/learnings/mem_a/sites",
+    );
     expect(api.post.mock.calls[0][0].body).toEqual({
       add: ["shop.shop.example"],
       remove: [],
     });
     const data = (result.http_response.body as any).data;
+    expect(data.changes).toEqual([
+      {
+        op: "addSites",
+        id: "mem_a",
+        sites: ["shop.shop.example"],
+        entries: { entriesChanged: 2 },
+      },
+    ]);
     expect(data.ignored).toContain("evil.example");
-    expect(data.ignored).toContain("mem_someone_else");
+    expect(data.summary).toContain("added shop.shop.example");
   });
+
+  it("removes sites directly, and says when the change was not finished", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    api.post.mockResolvedValue(
+      reply(500, { success: false, error: ["boom"] }),
+    );
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says it no longer holds on www.",
+          learningId: "mem_a",
+          removeSites: ["www.shop.example"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      add: [],
+      remove: ["www.shop.example"],
+    });
+    const body = result.http_response.body as any;
+    expect(body.success).toBe(false);
+    expect(body.data.unfinished).toContain("removeSites on mem_a");
+  });
+
+  it("refuses a site change without learningId, with a new text, on both lists, or for a learning the user does not use", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    const status = async (body: Record<string, unknown>) =>
+      (
+        await revise(
+          { body: { brief: "The user says it holds on the shop too.", ...body } },
+          AUTH,
+        )
+      ).http_response.status;
+
+    expect(await status({ addSites: ["shop.example"] })).toBe(422);
+    expect(
+      await status({
+        learningId: "mem_a",
+        addSites: ["shop.example"],
+        learning: LEARNING,
+      }),
+    ).toBe(422);
+    expect(
+      await status({
+        learningId: "mem_a",
+        addSites: ["shop.example"],
+        removeSites: ["shop.example"],
+      }),
+    ).toBe(422);
+    expect(await status({ learningId: "mem_a", addSites: "shop.example" })).toBe(
+      422,
+    );
+    expect(
+      await status({ learningId: "mem_zzz", addSites: ["shop.example"] }),
+    ).toBe(404);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(atlas.reviseLearnings).not.toHaveBeenCalled();
+  });
+
 });
 
 describe("company", () => {

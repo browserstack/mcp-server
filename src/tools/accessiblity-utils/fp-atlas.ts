@@ -182,10 +182,11 @@ export async function deleteLearning(
  * entry saves a learning the agent wrote with the user: Atlas decides where it goes (stored as
  * written, an existing one reused or merged, or none when the user's budget is full) and never
  * changes what it says. A request without one changes the user's learnings from their words.
- * The path is a placeholder until Atlas ships it (see the requirements doc); until then it
- * answers 404 and the save falls back to writing the learning as written.
+ * Atlas's rules for FP learnings come from the a11y bundle (memory.yaml), never from here.
+ * Where it does not answer, the save falls back to writing the learning as written. Sites are
+ * the accessibility API's: Atlas never extends or changes the sites an entry holds on.
  */
-export const AGENT_PATH = "/fp-learnings";
+export const AGENT_PATH = "/place";
 /** Placing may call a model (with retries): longer than a plain write. */
 const AGENT_TIMEOUT_MS = 30_000;
 export const NOTES_MAX = 600;
@@ -212,7 +213,6 @@ export type Placement =
       kind: "placed";
       action: "add" | "reuse" | "merge";
       item: FpLearning;
-      extendSites: string[];
       reason?: string;
     }
   | { kind: "none"; reason?: string }
@@ -223,11 +223,10 @@ export type Placement =
   | { kind: "unavailable"; status: number; message?: string };
 
 export interface RevisionChange {
-  op: "update" | "delete" | "addSites" | "removeSites";
+  op: "update" | "delete";
   id: string;
   title?: string;
   text?: string;
-  sites?: string[];
 }
 
 export type Revision =
@@ -239,12 +238,6 @@ export type Revision =
     }
   | { kind: "refused"; message?: string }
   | { kind: "unavailable"; status: number; message?: string };
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((v): v is string => typeof v === "string")
-    : [];
-}
 
 async function agentCall(
   auth: Auth,
@@ -297,7 +290,6 @@ export async function placeLearning(
       kind: "placed",
       action,
       item: asLearning(item),
-      extendSites: strings(data.extendSites),
       reason: typeof data.reason === "string" ? data.reason : undefined,
     };
   if (action === "none")
@@ -329,7 +321,7 @@ export async function reviseLearnings(
       message: "message" in resp ? resp.message : reason(resp.data),
     };
   const data = (resp.data ?? {}) as Record<string, unknown>;
-  const ops = new Set(["update", "delete", "addSites", "removeSites"]);
+  const ops = new Set(["update", "delete"]);
   const changes = (Array.isArray(data.changes) ? data.changes : [])
     .filter(
       (c): c is Record<string, unknown> =>
@@ -343,7 +335,6 @@ export async function reviseLearnings(
       id: String(c.id),
       ...(typeof c.title === "string" ? { title: c.title } : {}),
       ...(typeof c.text === "string" ? { text: c.text } : {}),
-      ...(Array.isArray(c.sites) ? { sites: strings(c.sites) } : {}),
     }));
   return {
     kind: "done",

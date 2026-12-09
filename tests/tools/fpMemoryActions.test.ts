@@ -18,6 +18,7 @@ const atlas = vi.hoisted(() => ({
   deleteLearning: vi.fn(),
   placeLearning: vi.fn(),
   reviseLearnings: vi.fn(),
+  readTeamLearnings: vi.fn(),
 }));
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: api }));
 vi.mock("../../src/tools/accessiblity-utils/fp-atlas.js", async (orig) => ({
@@ -681,6 +682,29 @@ describe("revoke", () => {
     expect((result.http_response.body as any).data.learningDeleted).toBe(true);
   });
 
+  it("passes restoreTeammates, to show teammates' decisions again", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { id: "fp_1", status: "revoked", overridesRemoved: 1 },
+      }),
+    );
+
+    const result = await revoke(
+      {
+        path_params: { id: "fp_1" },
+        body: { reason: "Dev B was right after all", restoreTeammates: true },
+      },
+      AUTH,
+    );
+
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      reason: "Dev B was right after all",
+      restoreTeammates: true,
+    });
+    expect((result.http_response.body as any).data.overridesRemoved).toBe(1);
+  });
+
   it("keeps a learning that another save linked again after the revoke", async () => {
     api.post.mockResolvedValue(
       reply(200, {
@@ -746,6 +770,86 @@ describe("revoke", () => {
 });
 
 describe("confirm", () => {
+  const ENTRY = reply(200, {
+    success: true,
+    data: {
+      id: "fp_7",
+      ruleCode: "role-required",
+      verdict: "false_positive",
+      scope: "component_family",
+      pageUrl: "https://www.shop.example/de",
+      site: "www.shop.example",
+      htmlSnippet: "<acme-header-button>",
+      userStatement: "agent: no person reviewed it",
+      status: "pending_review",
+    },
+  });
+  // The entry and the person's usage are read; the memory agent is not there.
+  beforeEach(() => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("/feedback/") ? ENTRY : memoryReply(),
+    );
+    atlas.placeLearning.mockResolvedValue({ kind: "unavailable", status: 404 });
+  });
+
+  it("refuses with a retry when the entry or the person's usage cannot be read, storing nothing", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("/feedback/") ? ENTRY : reply(500, { success: false }),
+    );
+    const usage = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+    expect(usage.http_response.status).toBe(503);
+    expect(JSON.stringify(usage.http_response.body)).toContain("Retry");
+
+    api.get.mockRejectedValue(new Error("timeout of 15000ms exceeded"));
+    const entry = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+    expect(entry.http_response.status).toBe(503);
+
+    expect(atlas.placeLearning).not.toHaveBeenCalled();
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("says what a merge changed when the confirmation then fails, keeping the learning", async () => {
+    const mergedText = "acme- header buttons: role in the shadow root";
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: LEARNING.title, text: mergedText },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post.mockResolvedValue(
+      reply(409, {
+        success: false,
+        data: { conflicts: [{ id: "fp_b", savedBy: "Dev B" }] },
+        error: ["contradicts"],
+      }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(409);
+    const data = (result.http_response.body as any).data;
+    expect(data.conflicts).toHaveLength(1);
+    expect(data.learning).toMatchObject({
+      action: "merge",
+      id: "mem_a",
+      text: mergedText,
+    });
+    expect(data.warnings[0]).toContain("that change stays");
+    expect(data.warnings.join(" ")).toContain("no 'Not FP:' clause");
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
   it("writes the approved learning to the confirming person's memory and links it", async () => {
     atlas.createLearning.mockResolvedValue({
       ok: true,
@@ -1081,6 +1185,140 @@ describe("the learnings", () => {
     expect((result.http_response.body as any).error[0]).toContain(
       "learnings are unchanged",
     );
+    expect((result.http_response.body as any).error[0]).toContain(
+      "revoke_false_positive_feedback",
+    );
+  });
+
+  it("points a request about saved decisions by id to the revoke tool when the memory agent changes nothing", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [] });
+
+    const result = await revise(
+      {
+        body: {
+          brief:
+            "The user wants fp_abc12 and fp_def34 removed, fp_abc12 first.",
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(502);
+    expect((result.http_response.body as any).error[0]).toContain(
+      "saved decisions fp_abc12, fp_def34, revoke each with revoke_false_positive_feedback",
+    );
+  });
+
+  const TWO_LEARNINGS = () =>
+    reply(200, {
+      success: true,
+      data: {
+        groups: [
+          { ...GROUPS[0], entryIds: ["fp_a1", "fp_a2"] },
+          {
+            learningId: "mem_b",
+            ruleCode: "aria-allowed-attr",
+            verdict: "false_positive",
+            sites: ["www.shop.example"],
+            entryCount: 1,
+            entryIds: ["fp_b1"],
+          },
+        ],
+      },
+    });
+
+  it("says teammates' decisions stay hidden after a site is taken off, naming the entries to revoke", async () => {
+    api.get.mockResolvedValue(TWO_LEARNINGS());
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { entriesRevoked: 2 } }),
+    );
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says take the shop off the header one.",
+          learningId: "mem_a",
+          removeSites: ["www.shop.example"],
+        },
+      },
+      AUTH,
+    );
+
+    const data = (result.http_response.body as any).data;
+    expect(data.teammates).toContain("Do not say they apply again");
+    expect(data.teammates).toContain("fp_a1, fp_a2");
+    expect(data.teammates).not.toContain("fp_b1");
+  });
+
+  it("says teammates' decisions stay hidden after a forget, and names the entries to revoke", async () => {
+    api.get.mockResolvedValue(TWO_LEARNINGS());
+    forgetInAtlas("mem_b");
+    reviseInAtlas({
+      kind: "done",
+      changes: [{ op: "delete", id: "mem_b" }],
+    });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 1 } }),
+    );
+
+    const result = await revise(
+      { body: { brief: "Forget the aria one, the user says." } },
+      AUTH,
+    );
+
+    const data = (result.http_response.body as any).data;
+    expect(data.teammates).toContain("Do not say they apply again");
+    expect(data.teammates).toContain("restoreTeammates: true");
+    expect(data.teammates).toContain("fp_b1");
+    expect(atlas.reviseLearnings.mock.calls[0][1].usage[0]).not.toHaveProperty(
+      "entryIds",
+    );
+  });
+
+  it("keeps the teammates note when the usage read was cut short, saying the list may be incomplete", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: {
+          groups: [{ ...GROUPS[0], entryIds: ["fp_a1"] }],
+          truncated: true,
+        },
+      }),
+    );
+    forgetInAtlas("mem_b");
+    reviseInAtlas({ kind: "done", changes: [{ op: "delete", id: "mem_b" }] });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 1 } }),
+    );
+
+    const result = await revise(
+      { body: { brief: "Forget the header-links learning." } },
+      AUTH,
+    );
+
+    const note = (result.http_response.body as any).data.teammates;
+    expect(note).toContain("Do not say they apply again");
+    expect(note).toContain("find them with get_false_positive_memory");
+  });
+
+  it("adds no teammates note when only a learning's text changes", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({
+      kind: "done",
+      changes: [
+        { op: "update", id: "mem_a", title: "t", text: "x. Not FP: y" },
+      ],
+    });
+
+    const result = await revise(
+      { body: { brief: "The user reworded the header learning." } },
+      AUTH,
+    );
+
+    expect((result.http_response.body as any).data.teammates).toBeUndefined();
   });
 
   it("detaches a deleted learning's entries a batch per call until none remain", async () => {
@@ -1356,5 +1594,485 @@ describe("company", () => {
     expect(company("store.myshopify.com")).toBe("store.myshopify.com");
     expect(company("192.168.0.1")).toBe("192.168.0.1");
     expect(company("10.0.0.1")).not.toBe(company("192.168.0.1"));
+  });
+});
+
+describe("group memory", () => {
+  const TEAM = {
+    learningId: "mem_b",
+    ruleCode: "role-required",
+    verdict: "false_positive",
+    savedByYou: false,
+    savedBy: ["Dev B"],
+    entryCount: 1,
+    entryIds: ["fp_b"],
+    pendingReview: 0,
+    sites: ["www.shop.example"],
+  };
+  const teamRead = (groupMemory = true) =>
+    reply(200, { success: true, data: { groups: [TEAM], groupMemory } });
+  const reads = (url: string) =>
+    url.includes("learned=true")
+      ? memoryReply()
+      : url.includes("/feedback/")
+        ? reply(200, {
+            success: true,
+            data: {
+              id: "fp_7",
+              ruleCode: "role-required",
+              verdict: "false_positive",
+              scope: "component_family",
+              pageUrl: "https://www.shop.example/de",
+              site: "www.shop.example",
+              htmlSnippet: "<acme-header-button>",
+              userStatement: "agent: no person reviewed it",
+              status: "pending_review",
+            },
+          })
+        : teamRead();
+
+  beforeEach(() => {
+    api.get.mockImplementation(async ({ url }) => reads(url));
+  });
+
+  it("sends teammates' learnings on this rule and site to the memory agent, with the ones the user overrides", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    await submit(
+      { body: { ...BODY, overrides: ["mem_b", "fp_elsewhere"] } },
+      AUTH,
+    );
+
+    const teamCall = api.get.mock.calls.find(([r]) =>
+      r.url.includes("ruleCodes="),
+    )![0];
+    expect(new URL(teamCall.url).searchParams.get("hosts")).toBe(
+      "www.shop.example",
+    );
+    // The team view: a report's read keeps only a few teammates per rule.
+    expect(new URL(teamCall.url).searchParams.get("include")).toBe("team");
+    expect(atlas.placeLearning.mock.calls[0][1]).toMatchObject({
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
+      overrides: ["mem_b"],
+    });
+    // The accessibility API checks every override itself, the element ones included.
+    expect(api.post.mock.calls[0][0].body.overrides).toEqual([
+      "mem_b",
+      "fp_elsewhere",
+    ]);
+  });
+
+  it("answers 409 with the teammates' learnings the memory agent found it contradicts, saving nothing", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "ask",
+      question: "Dev B saved that these buttons are real issues.",
+      conflictsWith: ["mem_b"],
+    });
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(409);
+    const body = result.http_response.body as any;
+    expect(body.data.conflicts).toEqual([
+      { learningId: "mem_b", savedBy: "Dev B" },
+    ]);
+    expect(body.error[0]).toContain("overrides");
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("sends every teammate's learning on the rule, and says when the team read was cut short", async () => {
+    const own = { ...TEAM, learningId: "mem_mine", savedByYou: true, savedBy: [] };
+    const teamGroups = ["mem_b", "mem_c", "mem_d", "mem_e"].map((id, i) => ({
+      ...TEAM,
+      learningId: id,
+      entryIds: [`fp_${i}`],
+      savedBy: [`Dev ${i}`],
+    }));
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("learned=true")
+        ? memoryReply()
+        : reply(200, {
+            success: true,
+            data: {
+              groups: [own, ...teamGroups],
+              groupMemory: true,
+              moreByRule: { "role-required": 3 },
+            },
+          }),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      atlas.placeLearning.mock.calls[0][1].teammates.map((t: any) => t.id),
+    ).toEqual(["mem_b", "mem_c", "mem_d", "mem_e"]);
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).toContain("checked this learning against only some");
+  });
+
+  it("says nothing about a partial check when the team read was whole", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(saved());
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      JSON.stringify((result.http_response.body as any).data.warnings ?? []),
+    ).not.toContain("only some");
+  });
+
+  it("sends no teammates without group memory", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("learned=true") ? memoryReply() : teamRead(false),
+    );
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    api.post.mockResolvedValue(saved());
+
+    await submit({ body: BODY }, AUTH);
+
+    expect(atlas.placeLearning.mock.calls[0][1]).not.toHaveProperty(
+      "teammates",
+    );
+  });
+
+  it("passes the accessibility API's conflict through, and drops the learning it added", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(409, {
+        success: false,
+        data: { conflicts: [{ id: "fp_b", savedBy: "Dev B" }] },
+        error: ["contradicts"],
+      }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(409);
+    expect(atlas.deleteLearning).toHaveBeenCalledWith(AUTH, "mem_1");
+  });
+
+  it("places a confirmed entry's learning, checking it against teammates', and passes overrides", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", ...LEARNING },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+    );
+
+    const result = await confirm(
+      {
+        path_params: { id: "fp_7" },
+        body: {
+          userStatement: "Yes",
+          learning: LEARNING,
+          overrides: ["mem_b"],
+        },
+      },
+      AUTH,
+    );
+
+    expect(atlas.placeLearning.mock.calls[0][1]).toMatchObject({
+      entry: {
+        ruleCode: "role-required",
+        site: "www.shop.example",
+        userStatement: "Yes",
+      },
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
+      overrides: ["mem_b"],
+    });
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post.mock.calls[0][0].body).toEqual({
+      userStatement: "Yes",
+      learningId: "mem_a",
+      learningTitle: LEARNING.title,
+      overrides: ["mem_b"],
+    });
+    expect((result.http_response.body as any).data.learning).toEqual({
+      action: "reuse",
+      id: "mem_a",
+      title: LEARNING.title,
+      text: LEARNING.text,
+    });
+  });
+
+  it("says on confirm when the team read was cut short", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("include=team")
+        ? reply(200, {
+            success: true,
+            data: { groups: [TEAM], groupMemory: true, truncated: true },
+          })
+        : reads(url),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).toContain("checked this learning against only some");
+  });
+
+  it("asks the person when the confirmation contradicts a teammate, confirming nothing", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "ask",
+      question: "Dev B saved the opposite.",
+      conflictsWith: ["mem_b"],
+    });
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(409);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("confirms for its element only when the refused learning is the approved text itself, never a twin", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", ...LEARNING },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, {
+          success: false,
+          error: ["learningId mem_a is used on other sites"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+      );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post.mock.calls[1][0].body).not.toHaveProperty("learningId");
+    const data = (result.http_response.body as any).data;
+    expect(data).not.toHaveProperty("learning");
+    expect(data.warnings[0]).toContain("for its element only");
+  });
+
+  it("links an identical learning when the memory agent's reply was lost on confirm", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "unavailable",
+      status: 0,
+      message: "timeout",
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(atlas.createLearning).not.toHaveBeenCalled();
+    expect(api.post.mock.calls[0][0].body.learningId).toBe("mem_a");
+    expect((result.http_response.body as any).data.learning).toMatchObject({
+      action: "reuse",
+      id: "mem_a",
+    });
+  });
+
+  it("reports a merge on confirm, its lost 'Not FP:' clause, and the merge kept after a fallback", async () => {
+    const merged = { id: "mem_a", title: "Old", text: "Merged, no clause" };
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: merged,
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([merged]);
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_new", ...LEARNING },
+    });
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, { success: false, error: ["used on other sites"] }),
+      )
+      .mockResolvedValueOnce(
+        reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+      );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    const data = (result.http_response.body as any).data;
+    expect(data.learning).toMatchObject({ action: "add", id: "mem_new" });
+    expect(data.warnings).toHaveLength(1);
+    expect(data.warnings[0]).toContain("Merged, no clause");
+  });
+
+  it("warns when a merge on confirm lost its 'Not FP:' clause", async () => {
+    const merged = { id: "mem_a", title: "Old", text: "Merged, no clause" };
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: merged,
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([merged]);
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+    );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    const data = (result.http_response.body as any).data;
+    expect(data.learning).toEqual({ action: "merge", ...merged });
+    expect(data.warnings[0]).toContain("'Not FP:'");
+  });
+
+  it("sends the memory agent the learning behind a teammate's decision id in overrides", async () => {
+    atlas.placeLearning.mockResolvedValue({ kind: "none" });
+    api.post.mockResolvedValue(saved());
+
+    await submit({ body: { ...BODY, overrides: [" fp_b ", "fp_b"] } }, AUTH);
+
+    expect(atlas.placeLearning.mock.calls[0][1]).toMatchObject({
+      overrides: ["mem_b"],
+    });
+    expect(api.post.mock.calls[0][0].body.overrides).toEqual(["fp_b"]);
+  });
+
+  it("refuses overrides that are not strings, or more than 20", async () => {
+    const many = Array.from({ length: 21 }, (_, i) => `fp_${i}`);
+    for (const overrides of [[1], many, "fp_b"]) {
+      const result = await submit({ body: { ...BODY, overrides } }, AUTH);
+      expect(result.http_response.status).toBe(422);
+      const confirmed = await confirm(
+        { path_params: { id: "fp_7" }, body: { overrides } },
+        AUTH,
+      );
+      expect(confirmed.http_response.status).toBe(422);
+    }
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("stores the approved learning as written when the reused one is refused on confirm", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "reuse",
+      item: { id: "mem_a", title: "Other", text: "Other text. Not FP: none" },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([
+      { id: "mem_a", title: "Other", text: "Other text. Not FP: none" },
+    ]);
+    atlas.createLearning.mockResolvedValue({
+      ok: true,
+      status: 201,
+      item: { id: "mem_new", ...LEARNING },
+    });
+    api.post
+      .mockResolvedValueOnce(
+        reply(422, {
+          success: false,
+          error: ["learningId mem_a is used on other sites"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        reply(200, { success: true, data: { id: "fp_7", status: "active" } }),
+      );
+
+    const result = await confirm(
+      { path_params: { id: "fp_7" }, body: { learning: LEARNING } },
+      AUTH,
+    );
+
+    expect(api.post.mock.calls[1][0].body.learningId).toBe("mem_new");
+    expect(result.http_response.status).toBe(200);
+  });
+
+  it("reads teammates' learnings in their words for a group memory read", async () => {
+    api.get.mockResolvedValue(teamRead());
+    atlas.readTeamLearnings.mockResolvedValue(
+      new Map([["mem_b", { id: "mem_b", title: "B's", text: "theirs" }]]),
+    );
+
+    const result = await read({ query: { ruleCodes: "role-required" } }, AUTH);
+
+    expect(atlas.listLearnings).not.toHaveBeenCalled();
+    expect((result.http_response.body as any).data.groups[0]).toMatchObject({
+      learningId: "mem_b",
+      title: "B's",
+      learning: "theirs",
+    });
+  });
+
+  it("reads teammates' learnings only for their decisions, not another user's pending entry", async () => {
+    const pending = {
+      ...TEAM,
+      learningId: "mem_p",
+      entryIds: ["fp_p"],
+      pendingReview: 1,
+    };
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { groups: [TEAM, pending], groupMemory: true },
+      }),
+    );
+    atlas.readTeamLearnings.mockResolvedValue(new Map());
+
+    await read({ query: { ruleCodes: "role-required" } }, AUTH);
+
+    expect(atlas.readTeamLearnings.mock.calls[0][1]).toEqual(["mem_b"]);
   });
 });

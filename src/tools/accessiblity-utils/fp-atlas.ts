@@ -12,7 +12,9 @@ import { atlasBaseUrl, authTokenUrl } from "../ask-browserstack/config.js";
  * Atlas (Atlas takes a service's Basic credential on resolve only), so this server writes the
  * learning with the user's own minted token and joins the two when it reads.
  *
- * Learnings are per user: Atlas files them under the token's user, and no other user reads them.
+ * Learnings are per user: Atlas files them under the token's user, and only that user writes
+ * them. With group memory, teammates on the same account read them (readTeamLearnings), so a
+ * report shows a teammate's decision in their own words.
  */
 
 /** The Atlas product and agent an FP learning is filed under; keeps them out of chat memory. */
@@ -206,6 +208,15 @@ export interface PlaceRequest {
   source: "stated" | "learned";
   entry: Record<string, unknown>;
   usage: LearningUsage[];
+  /**
+   * Group memory: teammates' learnings on this rule and these sites, with who saved them (the
+   * accessibility API knows names; Atlas does not). Atlas reads their text by id (same account
+   * only) and answers ask, naming them in conflictsWith, when this learning says the opposite
+   * about the same elements. Read-only: they are never reused, merged or changed.
+   */
+  teammates?: { id: string; savedBy?: string }[];
+  /** Of those, the ones the user chose to go against: not asked about again. */
+  overrides?: string[];
 }
 
 export type Placement =
@@ -216,7 +227,8 @@ export type Placement =
       reason?: string;
     }
   | { kind: "none"; reason?: string }
-  | { kind: "ask"; question: string }
+  /** conflictsWith: teammates' learnings this one contradicts (group memory). */
+  | { kind: "ask"; question: string; conflictsWith?: string[] }
   /** Atlas's store guard refused the text (credentials, ids, contact data). */
   | { kind: "refused"; message?: string }
   /** Not deployed, failing or unreachable: the caller falls back to a plain write. */
@@ -238,6 +250,12 @@ export type Revision =
     }
   | { kind: "refused"; message?: string }
   | { kind: "unavailable"; status: number; message?: string };
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string")
+    : [];
+}
 
 async function agentCall(
   auth: Auth,
@@ -297,9 +315,82 @@ export async function placeLearning(
       kind: "none",
       reason: typeof data.reason === "string" ? data.reason : undefined,
     };
-  if (action === "ask" && typeof data.question === "string")
-    return { kind: "ask", question: data.question };
+  if (action === "ask" && typeof data.question === "string") {
+    const conflictsWith = strings(data.conflictsWith);
+    return {
+      kind: "ask",
+      question: data.question,
+      ...(conflictsWith.length ? { conflictsWith } : {}),
+    };
+  }
   return { kind: "unavailable", status: 200, message: "unexpected answer" };
+}
+
+/** A teammate's learning, as a group memory read returns it. */
+export interface TeamLearning extends FpLearning {
+  userId?: string;
+}
+
+/** The most teammates' learnings one call asks for (Atlas's own limit); more are read in batches. */
+export const TEAM_READ_MAX = 50;
+
+/**
+ * Teammates' FP learnings by id (group memory), for a report or a save that shows or checks
+ * them: Atlas's list by ids (GET /api/memory?ids=), which returns only learnings of the caller's
+ * own account in this product and agent, and none while the account's memory is off. An id it
+ * does not return was deleted or is not the account's. More than TEAM_READ_MAX ids are read in batches, so every id
+ * asked about is answered. Undefined when Atlas cannot be read: the teammates' decisions then
+ * apply by their exact elements only.
+ */
+export async function readTeamLearnings(
+  auth: Auth,
+  ids: string[],
+): Promise<Map<string, TeamLearning> | undefined> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return new Map();
+  const batches: string[][] = [];
+  for (let i = 0; i < wanted.length; i += TEAM_READ_MAX)
+    batches.push(wanted.slice(i, i + TEAM_READ_MAX));
+  const read = await Promise.all(
+    batches.map((batch) => teamBatch(auth, batch)),
+  );
+  if (read.some((items) => items === undefined)) return undefined;
+  return new Map(read.flatMap((items) => [...items!]));
+}
+
+async function teamBatch(
+  auth: Auth,
+  wanted: string[],
+): Promise<Map<string, TeamLearning> | undefined> {
+  try {
+    const query = new URLSearchParams({
+      product: FP_PRODUCT,
+      agent: FP_AGENT,
+      ids: wanted.join(","),
+    });
+    const resp = await apiClient.get({
+      url: memoryUrl(`?${query}`),
+      headers: await headers(auth),
+      timeout: ATLAS_TIMEOUT_MS,
+      raise_error: false,
+    });
+    if (!resp.ok || !Array.isArray(resp.data?.items)) return undefined;
+    const asked = new Set(wanted);
+    return new Map(
+      (resp.data.items as Record<string, unknown>[])
+        .filter((item) => asked.has(String(item.id)))
+        .map((item) => [
+          String(item.id),
+          {
+            ...asLearning(item),
+            // Atlas names the learning's owner author.
+            ...(item.author != null ? { userId: String(item.author) } : {}),
+          },
+        ]),
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 export async function reviseLearnings(

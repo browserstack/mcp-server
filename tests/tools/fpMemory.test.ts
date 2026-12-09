@@ -14,9 +14,11 @@ vi.unmock("../../src/tools/accessiblity-utils/fp-memory.js");
 
 const get = vi.hoisted(() => vi.fn());
 const listLearnings = vi.hoisted(() => vi.fn());
+const readTeamLearnings = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: { get } }));
 vi.mock("../../src/tools/accessiblity-utils/fp-atlas.js", () => ({
   listLearnings,
+  readTeamLearnings,
 }));
 vi.mock("../../src/logger.js", () => ({
   default: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
@@ -25,6 +27,7 @@ vi.mock("../../src/logger.js", () => ({
 import {
   FP_APPLY_NOTE,
   FP_FILING_GUIDE,
+  FP_TEAM_NOTE,
   MAX_SHOWN,
   READ_CAPABILITY,
   SUBMIT_CAPABILITY,
@@ -699,5 +702,228 @@ describe("the capabilities an answer names", () => {
       );
       expect(capability.mode).not.toBe("destructive");
     }
+  });
+});
+
+describe("group memory", () => {
+  const THEIRS = {
+    id: "mem_b",
+    title: "role-required · acme header (B)",
+    text: "acme- header buttons: role set in the shadow root. Not FP: none",
+  };
+  const teammate = (extra: Partial<FpGroup> = {}) =>
+    group({
+      learningId: "mem_b",
+      savedByYou: false,
+      savedBy: ["Dev B"],
+      entryIds: ["fp_b"],
+      ...extra,
+    });
+  const withTeam = (groups: FpGroup[]) =>
+    memory(groups, { teamLearnings: new Map([[THEIRS.id, THEIRS]]) });
+
+  it("reads teammates' learnings from Atlas, and the user's own from their memory", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        success: true,
+        data: {
+          groups: [group(), teammate()],
+          groupMemory: true,
+          moreTeamByRule: { "role-required": 2 },
+        },
+      },
+    });
+    listLearnings.mockResolvedValue([LEARNING]);
+    readTeamLearnings.mockResolvedValue(new Map([[THEIRS.id, THEIRS]]));
+
+    const result = await memoryForReport(AUTH, ["role-required"], [SITE]);
+
+    expect(readTeamLearnings).toHaveBeenCalledWith(AUTH, ["mem_b"]);
+    expect(result?.teamLearnings?.get("mem_b")?.text).toBe(THEIRS.text);
+    expect(result?.moreTeamByRule).toEqual({ "role-required": 2 });
+  });
+
+  it("marks a teammate's pattern as theirs, never to remove without the user", () => {
+    const view = applyMemory(withTeam([teammate()]), [issue()], PAGE);
+
+    expect(view.marked).toBe(0);
+    expect(view.records[0]).toMatchObject({ teammate_fp: ["mem_b"] });
+    expect(view.records[0]).not.toHaveProperty("saved_fp");
+    expect(view.lead.join(" ")).toContain("marked teammate_fp");
+    expect(view.notes).toContain(FP_TEAM_NOTE);
+    const shown = view.notes.find((n) =>
+      n.includes("False-positive learnings for this report"),
+    )!;
+    expect(shown).toContain(THEIRS.text);
+    expect(shown).toContain("Dev B");
+  });
+
+  it("keeps a teammate's exact element a suggestion too", () => {
+    const hash = snippetHash(HEADER)!;
+    const view = applyMemory(
+      withTeam([teammate({ scopes: ["element"], snippetHashes: [hash] })]),
+      [issue()],
+      PAGE,
+    );
+    expect(view.records[0]).toMatchObject({ teammate_fp: ["mem_b"] });
+    expect(view.records[0]).not.toHaveProperty("saved_fp_exact");
+  });
+
+  it("lets the user's own decision win over a teammate's", () => {
+    const hash = snippetHash(HEADER)!;
+    const mine = group({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      scopes: ["element"],
+      snippetHashes: [hash],
+      entryIds: ["fp_mine"],
+    });
+    const view = applyMemory(withTeam([mine, teammate()]), [issue()], PAGE);
+    expect(view.records[0]).toMatchObject({ user_said_real: "fp_mine" });
+    expect(view.records[0]).not.toHaveProperty("teammate_fp");
+  });
+
+  it("leaves out a teammate's decision that went against the user's own, and where the user overrode one", () => {
+    const against = applyMemory(
+      withTeam([
+        teammate({ disagreesWithYou: [{ learningId: "mem_header" }] }),
+      ]),
+      [issue()],
+      PAGE,
+    );
+    expect(against.records[0]).not.toHaveProperty("teammate_fp");
+
+    const hidden = applyMemory(
+      withTeam([teammate({ hiddenOn: [SITE] })]),
+      [issue()],
+      PAGE,
+    );
+    expect(hidden.records[0]).not.toHaveProperty("teammate_fp");
+  });
+
+  it("says teammates disagree when they decided opposite ways", () => {
+    const real = teammate({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      entryIds: ["fp_c"],
+      savedBy: ["Dev C"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+      conflictsWith: [{ savedBy: "Dev B", learningId: "mem_b" }],
+    });
+    const view = applyMemory(withTeam([teammate(), real]), [issue()], PAGE);
+    expect(view.records[0]).toMatchObject({
+      teammate_fp: ["mem_b"],
+      teammate_said_real: "fp_c",
+      teammates_disagree: true,
+    });
+  });
+
+  it("shows a teammate's reason, never the user's own", () => {
+    const real = teammate({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      entryIds: ["fp_c"],
+      savedBy: ["Dev C"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+      userStatement: "It opens a flyout on mobile",
+    });
+    const view = applyMemory(withTeam([real]), [issue()], PAGE);
+    expect(view.notes.join(" ")).toContain("It opens a flyout on mobile");
+
+    const own = applyMemory(
+      withTeam([
+        teammate({
+          savedByYou: true,
+          savedBy: undefined,
+          userStatement: "mine",
+        }),
+      ]),
+      [issue()],
+      PAGE,
+    );
+    expect(own.notes.join(" ")).not.toContain('"reason"');
+  });
+
+  it("reads no teammates' learnings without group memory", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { success: true, data: { groups: [group(), teammate()] } },
+    });
+    listLearnings.mockResolvedValue([LEARNING]);
+
+    await memoryForReport(AUTH, ["role-required"], [SITE]);
+
+    expect(readTeamLearnings).not.toHaveBeenCalled();
+  });
+
+  it("lets the user's own pattern win over a teammate's decision on the same issue", () => {
+    const real = teammate({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      entryIds: ["fp_c"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+    });
+    const view = applyMemory(withTeam([group(), real]), [issue()], PAGE);
+    expect(view.records[0]).toMatchObject({ saved_fp: ["mem_header"] });
+    expect(view.records[0]).not.toHaveProperty("teammate_said_real");
+    expect(view.notes).not.toContain(FP_TEAM_NOTE);
+  });
+
+  it("points at a teammate's decision that matches only a later page", () => {
+    const view = applyMemory(withTeam([teammate()]), [], PAGE, [
+      { cursor: 2, records: [issue()] },
+    ]);
+    expect(view.laterMarked).toBe(0);
+    expect(view.later[0]).toContain('"teammate_fp":["mem_b"]');
+    expect(view.later[0]).toContain("keep them and ask the user");
+    expect(view.lead.join(" ")).toContain("1 issue on later pages");
+    expect(view.lead.join(" ")).toContain("marked teammate_fp");
+    expect(view.lead.join(" ")).not.toContain("Saved false positives apply");
+    expect(view.notes).toContain(FP_TEAM_NOTE);
+  });
+
+  it("keeps teammate-only issues that are only counted, and counts saved ones apart", () => {
+    const FOOTER = "<acme-footer-link>";
+    const own = group({
+      learningId: undefined,
+      scopes: ["element"],
+      snippetHashes: [snippetHash(HEADER)!],
+    });
+    const theirs = teammate({
+      learningId: undefined,
+      entryIds: ["fp_t"],
+      scopes: ["element"],
+      snippetHashes: [snippetHash(FOOTER)!],
+    });
+    const view = applyMemory(
+      withTeam([own, theirs]),
+      [],
+      PAGE,
+      [{ cursor: 2, records: [issue(), issue({ HTML_snippet: FOOTER })] }],
+      0,
+    );
+    expect(view.laterMarked).toBe(1);
+    expect(view.laterUnlisted).toBe(1);
+    expect(view.later.join(" ")).toContain(
+      "1 of them only teammates decided about",
+    );
+    expect(view.lead.join(" ")).toContain(
+      "1 issue on later pages (0 listed after this page's issues and the rest counted there",
+    );
+  });
+
+  it("says when more teammates' decisions exist than are shown", () => {
+    const view = applyMemory(
+      memory([], { moreTeamByRule: { "role-required": 4 } }),
+      [issue()],
+      PAGE,
+    );
+    expect(view.notes.join(" ")).toContain("4 more for role-required");
   });
 });

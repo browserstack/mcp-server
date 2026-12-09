@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // one without changes the user's learnings. Until Atlas ships it, a 404 (or any failure) must
 // read as "unavailable" so the save falls back to writing the learning as written.
 
-const api = vi.hoisted(() => ({ post: vi.fn() }));
+const api = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 const mint = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: api }));
 vi.mock("../../src/tools/ask-browserstack/central-oauth.js", () => ({
@@ -17,6 +17,7 @@ vi.mock("../../src/tools/ask-browserstack/config.js", () => ({
 
 import {
   placeLearning,
+  readTeamLearnings,
   reviseLearnings,
 } from "../../src/tools/accessiblity-utils/fp-atlas.js";
 
@@ -149,5 +150,103 @@ describe("the Atlas memory agent endpoint", () => {
 
     await place({ username: "u", password: "k" });
     expect(mint).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("group memory", () => {
+  it("reads teammates' learnings by id, keeping only the ids asked for", async () => {
+    api.get.mockResolvedValue({
+      status: 200,
+      ok: true,
+      data: {
+        items: [
+          { id: "mem_b", title: "t", text: "x", author: 102 },
+          { id: "mem_other", title: "o", text: "o" },
+        ],
+      },
+    });
+
+    const team = await readTeamLearnings(AUTH, ["mem_b", "mem_b", "mem_c"]);
+
+    const sent = new URL(api.get.mock.calls[0][0].url);
+    expect(sent.origin + sent.pathname).toBe("https://atlas.test/api/memory");
+    expect(Object.fromEntries(sent.searchParams)).toEqual({
+      product: "a11y",
+      agent: "fp-review",
+      ids: "mem_b,mem_c",
+    });
+    expect(api.post).not.toHaveBeenCalled();
+    expect([...team!.entries()]).toEqual([
+      ["mem_b", { id: "mem_b", title: "t", text: "x", userId: "102" }],
+    ]);
+  });
+
+  it("reads more than TEAM_READ_MAX ids in batches, so none is taken for deleted", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
+    const asked = (url: string) =>
+      new URL(url).searchParams.get("ids")!.split(",");
+    api.get.mockImplementation(async ({ url }) => ({
+      status: 200,
+      ok: true,
+      data: {
+        items: asked(url).map((id) => ({ id, title: "t", text: "x" })),
+      },
+    }));
+
+    const team = await readTeamLearnings(AUTH, ids);
+
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(asked(api.get.mock.calls[0][0].url)).toHaveLength(50);
+    expect(asked(api.get.mock.calls[1][0].url)).toHaveLength(10);
+    expect(team!.size).toBe(60);
+  });
+
+  it("is undefined when one batch cannot be read", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `mem_${i}`);
+    api.get
+      .mockResolvedValueOnce({ status: 200, ok: true, data: { items: [] } })
+      .mockResolvedValueOnce({ status: 503, ok: false, data: {} });
+
+    expect(await readTeamLearnings(AUTH, ids)).toBeUndefined();
+  });
+
+  it("asks nothing for no ids, and is undefined when Atlas cannot be read", async () => {
+    expect(await readTeamLearnings(AUTH, [])).toEqual(new Map());
+    expect(api.get).not.toHaveBeenCalled();
+
+    api.get.mockResolvedValue({ status: 404, ok: false, data: {} });
+    expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
+    api.get.mockRejectedValue(new Error("timeout"));
+    expect(await readTeamLearnings(AUTH, ["mem_b"])).toBeUndefined();
+  });
+
+  it("sends teammates' learnings to place, and reads the ones an ask contradicts", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        action: "ask",
+        question: "Dev B says these are real?",
+        conflictsWith: ["mem_b", 7],
+      }),
+    );
+
+    const placed = await placeLearning(AUTH, {
+      learning: LEARNING,
+      notes: "",
+      source: "stated",
+      entry: {},
+      usage: [],
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
+      overrides: [],
+    });
+
+    expect(api.post.mock.calls[0][0].body).toMatchObject({
+      teammates: [{ id: "mem_b", savedBy: "Dev B" }],
+      overrides: [],
+    });
+    expect(placed).toEqual({
+      kind: "ask",
+      question: "Dev B says these are real?",
+      conflictsWith: ["mem_b"],
+    });
   });
 });

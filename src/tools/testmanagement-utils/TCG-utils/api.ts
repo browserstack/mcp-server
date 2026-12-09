@@ -584,9 +584,14 @@ export async function listTMFolders(
         "Basic " + Buffer.from(`${username}:${password}`).toString("base64"),
     },
   });
-  if (response.data?.success !== true) {
+  // The top level answers { folders, info: { next } }; sub-folders answer
+  // { success: true, folders } with every sub-folder on one page.
+  if (
+    !Array.isArray(response.data?.folders) ||
+    response.data?.success === false
+  ) {
     throw new Error(
-      `Failed to list folders: ${response.statusText || response.status}`,
+      `Failed to list folders: ${response.data?.error || response.status}`,
     );
   }
   const folders: TMFolder[] = (response.data.folders ?? []).map(

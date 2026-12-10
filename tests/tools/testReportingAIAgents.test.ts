@@ -261,7 +261,7 @@ describe("testReportingAIAgents", () => {
     });
     expect(out.next_step.instruction).toBe(
       "On any follow-up in this chat, pass this conversation_id with your next query, " +
-        "even if the follow-up needs a different agent. For more on this result (detail, " +
+        "even if the follow-up needs a different TRA agent. For more on this result (detail, " +
         "what it observed, a fix), ask the agent again instead of answering from this reply.",
     );
     expect(out.next_step.call).toBe(TOOL);
@@ -612,7 +612,17 @@ describe("TRA-only wording", () => {
     );
     expect(step("a11y")).toBe(step("tm"));
     expect(step("tra")).toMatch(
-      /even if the follow-up needs a different agent/,
+      /even if the follow-up needs a different TRA agent/,
     );
+  });
+});
+
+describe("plain session and quality gate questions", () => {
+  it.each([
+    ["why did this session fail", "tfa-debug-session"],
+    ["why did my session fail on browserstack", "tfa-debug-session"],
+    ["what is the quality gate threshold", "test-analytics"],
+  ])("hands off %j", (query, agent) => {
+    expect(names(query)).toEqual([agent]);
   });
 });

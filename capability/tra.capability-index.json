@@ -81,10 +81,12 @@
           "analyse session",
           "analyze session",
           "failed session",
-          "failing session"
+          "failing session",
+          "session fail"
         ],
         "intents": [
           "debug this session",
+          "why did this session fail",
           "debug the failed sessions in this build",
           "rca for this session",
           "generate rca for all failing sessions in this build",
@@ -148,6 +150,7 @@
           "which tests regressed between the baseline and the target",
           "which projects got less stable this month",
           "is the quality gate on this project actually gating",
+          "what is the quality gate threshold for this build",
           "show the flakiness trend for the last 30 days",
           "chart stability by week for this project",
           "create a dashboard for checkout stability",

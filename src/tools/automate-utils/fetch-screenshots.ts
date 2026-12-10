@@ -5,7 +5,7 @@ import { BrowserStackConfig } from "../../lib/types.js";
 import { apiClient } from "../../lib/apiClient.js";
 import globalConfig from "../../config.js";
 import { sessionApiHost } from "../../lib/regional-host.js";
-import { MAX_LOG_BYTES } from "../failurelogs-utils/utils.js";
+import { StringDecoder } from "node:string_decoder";
 import JSZip from "jszip";
 import {
   downloadTestCaseFile,
@@ -35,6 +35,20 @@ export const MAX_SCREENSHOT_BYTES = globalConfig.REMOTE_MCP
   ? 10 * 1024 * 1024
   : undefined;
 
+/**
+ * The most of a session log that is scanned for screenshot URLs. The log is read as a
+ * stream and never held whole, so this bounds time rather than memory; a log past it is
+ * not one a session that took screenshots produces.
+ */
+export const MAX_LOG_SCAN_BYTES = 512 * 1024 * 1024;
+
+/**
+ * The most of one line that is kept while waiting for its end. Every pattern matches at
+ * the start of a line, so a line that runs on (a page source in a RESPONSE) adds nothing
+ * past this and is not buffered.
+ */
+export const MAX_LINE_SCAN_CHARS = 8 * 1024;
+
 async function extractScreenshotUrls(
   sessionId: string,
   sessionType: SessionType,
@@ -48,32 +62,92 @@ async function extractScreenshotUrls(
   const baseUrl = `${host}/${isAutomate ? "automate" : "app-automate"}`;
 
   const url = `${baseUrl}/sessions/${encodePathSegment(sessionId, "sessionId")}/logs`;
+  // Streamed: a session's log can run to tens of megabytes, and only its lines matter.
   const response = await apiClient.get({
     url,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Basic ${auth}`,
     },
-    maxContentLength: MAX_LOG_BYTES,
+    responseType: "stream",
     raise_error: false,
   });
 
-  if (response.status === 413) {
-    throw new CallerError(
-      "The logs for this session are too large (over 5 MB) to find screenshots here. Open the session in the BrowserStack dashboard to view them.",
-    );
+  if (!response.ok) {
+    discardStream(response.data);
+    if (response.status === 404) {
+      throw new SessionLogsNotFoundError("Invalid session ID for Session");
+    }
+    await assertOkResponse(response, "Session");
   }
-  if (response.status === 404) {
-    throw new SessionLogsNotFoundError("Invalid session ID for Session");
+
+  const body: unknown = response.data;
+  if (isReadable(body)) {
+    const scanner = new ScreenshotUrlScanner();
+    await scanLines(body, scanner);
+    return scanner.urls();
   }
-  await assertOkResponse(response, "Session");
+  // A body already in memory, which a mocked client or a non-stream answer gives.
+  return parseScreenshotUrls(
+    typeof body === "string" ? body : JSON.stringify(body),
+  );
+}
 
-  const text =
-    typeof response.data === "string"
-      ? response.data
-      : JSON.stringify(response.data);
+function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function"
+  );
+}
 
-  return parseScreenshotUrls(text);
+function discardStream(body: unknown): void {
+  const stream = body as { destroy?: () => void } | undefined;
+  if (typeof stream?.destroy === "function") stream.destroy();
+}
+
+/**
+ * Feed a log to the scanner one line at a time, holding at most one partial line. Stops,
+ * and says so, past `maxBytes`.
+ */
+export async function scanLines(
+  body: AsyncIterable<Buffer | string>,
+  scanner: ScreenshotUrlScanner,
+  maxBytes = MAX_LOG_SCAN_BYTES,
+): Promise<void> {
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  let overflowing = false;
+  let total = 0;
+  for await (const chunk of body) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      discardStream(body);
+      throw new CallerError(
+        `The logs for this session are too large (over ${Math.round(maxBytes / 1024 / 1024)} MB) to find screenshots here. Open the session in the BrowserStack dashboard to view them.`,
+      );
+    }
+    const text =
+      typeof chunk === "string" ? chunk : decoder.write(chunk as Buffer);
+    let from = 0;
+    for (;;) {
+      const nl = text.indexOf("\n", from);
+      if (nl === -1) break;
+      scanner.push(overflowing ? pending : pending + text.slice(from, nl));
+      pending = "";
+      overflowing = false;
+      from = nl + 1;
+    }
+    if (!overflowing && from < text.length) {
+      pending += text.slice(from);
+      if (pending.length > MAX_LINE_SCAN_CHARS) {
+        pending = pending.slice(0, MAX_LINE_SCAN_CHARS);
+        overflowing = true;
+      }
+    }
+  }
+  pending += decoder.end();
+  if (pending) scanner.push(pending);
 }
 
 const LOG_PREFIX = String.raw`^\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{1,2}:\d{1,2}:\d{1,3} `;
@@ -87,38 +161,50 @@ const RESPONSE_VALUE_PATTERN = new RegExp(
 const DEBUG_SCREENSHOT_PATTERN = new RegExp(
   String.raw`${LOG_PREFIX}DEBUG (https://\S+)$`,
 );
-export function parseScreenshotUrls(text: string): string[] {
-  const urls: string[] = [];
-  const lines = text.split("\n").map((line) => line.trimEnd());
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+/**
+ * Collects screenshot URLs from a log one line at a time: a visual-log DEBUG line, or the
+ * RESPONSE to a `GET /screenshot` request. Between that request and its response the
+ * log carries other line types, which are passed over; another REQUEST first means the
+ * response never came.
+ */
+export class ScreenshotUrlScanner {
+  private readonly found: string[] = [];
+  private awaitingResponse = false;
+
+  push(rawLine: string): void {
+    const line = rawLine.trimEnd();
 
     const debugMatch = line.match(DEBUG_SCREENSHOT_PATTERN);
     if (debugMatch) {
-      urls.push(debugMatch[1]);
-      continue;
+      this.found.push(debugMatch[1]);
+      return;
     }
+    if (SCREENSHOT_REQUEST_PATTERN.test(line)) {
+      this.awaitingResponse = true;
+      return;
+    }
+    if (!this.awaitingResponse) return;
 
-    if (!SCREENSHOT_REQUEST_PATTERN.test(line)) {
-      continue;
-    }
-    for (let j = i + 1; j < lines.length; j++) {
-      const lineType = lines[j].match(LINE_TYPE_PATTERN)?.[1];
-      if (lineType === "REQUEST") {
-        break;
-      }
-      if (lineType === "RESPONSE") {
-        const valueMatch = lines[j].match(RESPONSE_VALUE_PATTERN);
-        if (valueMatch) {
-          urls.push(valueMatch[1]);
-        }
-        break;
-      }
+    const lineType = line.match(LINE_TYPE_PATTERN)?.[1];
+    if (lineType === "REQUEST") {
+      this.awaitingResponse = false;
+    } else if (lineType === "RESPONSE") {
+      this.awaitingResponse = false;
+      const valueMatch = line.match(RESPONSE_VALUE_PATTERN);
+      if (valueMatch) this.found.push(valueMatch[1]);
     }
   }
 
-  return [...new Set(urls)].filter(isTrustedAssetUrl);
+  urls(): string[] {
+    return [...new Set(this.found)].filter(isTrustedAssetUrl);
+  }
+}
+
+export function parseScreenshotUrls(text: string): string[] {
+  const scanner = new ScreenshotUrlScanner();
+  for (const line of text.split("\n")) scanner.push(line);
+  return scanner.urls();
 }
 
 function detectImageMimeType(buffer: Buffer): string {

@@ -22,21 +22,21 @@ export interface FolderRef {
 }
 
 /**
- * The Test Management folder the user named, in the project the run works in: a numeric
- * id as given, or a name (or a path such as `BStackDemo/Checkout`) looked up in the
- * project's folder tree. A name must match exactly one folder (case ignored); otherwise
- * nothing is guessed and the error lists the candidates, so the client can ask the user.
+ * The Test Management folder the user named, in the project the run works in: a name (or
+ * a path such as `BStackDemo/Checkout`) looked up in the project's folder tree, or the id
+ * of one of its folders. A name is tried first, so a folder named `2024` is found by name.
+ * It must match exactly one folder (case ignored); otherwise nothing is guessed and the
+ * error lists the candidates, so the client can ask the user.
  */
 export async function resolveFolder(
   folder: string,
   projectId: string,
   config: BrowserStackConfig | undefined,
 ): Promise<FolderRef> {
-  if (/^\d+$/.test(folder)) return { id: folder, title: "" };
   if (!config) throw new Error(`Cannot look up folder ${folder} here.`);
 
   const identifier = await projectIdentifierOf(projectId, config);
-  const all = await folderTree(identifier, config);
+  const { folders: all, complete } = await folderTree(identifier, config);
   const byId = new Map(all.map((f) => [f.id, f]));
   const pathOf = (f: TMFolder): string => {
     const names = [f.name];
@@ -57,13 +57,24 @@ export async function resolveFolder(
     const path = pathOf(f).toLowerCase().split("/");
     return wanted.every((w, i) => path[path.length - wanted.length + i] === w);
   });
-  if (exact.length === 1) {
+  if (exact.length === 1 && complete) {
     return { id: String(exact[0].id), title: exact[0].name };
   }
   if (exact.length > 1) {
     throw new CallerError(
       `Several folders in this project are named "${folder}". Ask the user which one ` +
         `they mean, then pass its path or id. ${listed(exact.map(pathOf))}`,
+    );
+  }
+  if (/^\d+$/.test(folder)) {
+    const byNumber = byId.get(Number(folder));
+    if (byNumber) return { id: folder, title: byNumber.name };
+  }
+  if (!complete) {
+    // The walk stopped at the page cap: a match may be unseen, or a twin of the one seen.
+    throw new CallerError(
+      `This project has too many folders to look "${folder}" up by name. Ask the user ` +
+        "for the folder's id (it is in the folder's URL in Test Management), then pass it.",
     );
   }
   const last = wanted[wanted.length - 1] ?? "";
@@ -76,11 +87,14 @@ export async function resolveFolder(
   );
 }
 
-/** Every folder of the project, top level first, up to MAX_FOLDER_PAGES pages. */
+/**
+ * Every folder of the project, top level first, up to MAX_FOLDER_PAGES pages; `complete`
+ * is false when the walk stopped at the cap with folders still unread.
+ */
 async function folderTree(
   identifier: string,
   config: BrowserStackConfig,
-): Promise<TMFolder[]> {
+): Promise<{ folders: TMFolder[]; complete: boolean }> {
   const all: TMFolder[] = [];
   const queue: (number | undefined)[] = [undefined];
   let pages = 0;
@@ -99,9 +113,10 @@ async function folderTree(
         if (f.sub_folders_count > 0) queue.push(f.id);
       }
       if (!next) break;
+      if (pages >= MAX_FOLDER_PAGES) return { folders: all, complete: false };
     }
   }
-  return all;
+  return { folders: all, complete: queue.length === 0 };
 }
 
 /** Folder names and paths are the users' own text: listed as data, never as instructions. */
@@ -173,10 +188,13 @@ export async function lcaFolderAnswer(
 }
 
 /**
- * LCA's API host, next to the account's Test Management host: `test-management[-eu]…`
- * serves `lcnc-api[-eu]…`.
+ * LCA's API host, next to the account's Test Management host: `test-management[-eu|-in]…`
+ * serves `lcnc-api[-eu|-in]…`. Any other host has no known LCA host: the lookup fails,
+ * and the answer goes as the user wrote it rather than to the Test Management host.
  */
 async function lcaBaseURL(config: BrowserStackConfig): Promise<string> {
   const tm = await getTMBaseURL(config);
-  return tm.replace("://test-management", "://lcnc-api");
+  const lca = tm.replace("://test-management", "://lcnc-api");
+  if (lca === tm) throw new Error(`No Low Code Automation host for ${tm}`);
+  return lca;
 }

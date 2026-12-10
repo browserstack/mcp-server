@@ -142,11 +142,42 @@ describe("the folder an LCA agent works in", () => {
     });
   });
 
-  it("takes a numeric id as given", async () => {
+  it("takes the id of one of the project's folders", async () => {
     const { call, sent } = await connect();
-    await call({ ...start, folder: "77", query: "automate these" });
-    expect(sent[0].context.folder_id).toBe("77");
-    expect(listTMFolders).not.toHaveBeenCalled();
+    await call({ ...start, folder: "3", query: "automate these" });
+    expect(sent[0].context.folder_id).toBe("3");
+  });
+
+  it("finds a folder named with digits by its name first", async () => {
+    TREE[1].push({ id: 6, name: "2", parent_id: 1, sub_folders_count: 0 });
+    try {
+      const { call, sent } = await connect();
+      await call({ ...start, folder: "2", query: "automate these" });
+      expect(sent[0].context.folder_id).toBe("6");
+    } finally {
+      TREE[1].pop();
+    }
+  });
+
+  it("sends no id the project has no folder for", async () => {
+    const { call, sent } = await connect();
+    const out = await call({ ...start, folder: "77", query: "automate" });
+    expect(out.error).toMatch(/No folder in this project is named "77"/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("asks for the id when the tree is too large to read whole", async () => {
+    listTMFolders.mockImplementation(async (_p, parent, page) => ({
+      folders:
+        parent === undefined && page === 1
+          ? [{ id: 2, name: "Checkout", parent_id: null, sub_folders_count: 0 }]
+          : [],
+      next: true,
+    }));
+    const { call, sent } = await connect();
+    const out = await call({ ...start, folder: "Checkout", query: "automate" });
+    expect(out.error).toMatch(/too many folders/);
+    expect(sent).toHaveLength(0);
   });
 
   it("guesses no folder when several have the name, and lists their paths", async () => {

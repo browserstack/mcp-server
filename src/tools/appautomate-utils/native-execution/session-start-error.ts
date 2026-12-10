@@ -12,21 +12,36 @@ const ACCOUNT_REFUSAL =
 const REQUEST_REFUSAL =
   /invalid|not found|unsupported|not supported|does not exist|capabilit/i;
 
+// webdriverio wraps whatever the hub said: a heading first, then the command it ran, its
+// method and sometimes its arguments. None of that is for the user.
+const WDIO_HEADING = /^WebDriverError:\s*/i;
+const WDIO_TRAILER =
+  /\s*when running "[^"]*" with method "[^"]*"( and args .*)?$/is;
+/** webdriverio's own wording when the hub never answered, or could not be reached. */
+const WDIO_NO_ANSWER =
+  /^Request timed out! Consider increasing the "connectionRetryTimeout" option\.?$/i;
+const WDIO_UNREACHABLE =
+  /^Failed to fetch \[[A-Z]+\] \S+: please make sure .*$/is;
+
 const MAX_REASON_CHARS = 300;
 
 export const SESSION_START_FALLBACK =
   "Failed to initialize the WebDriver or a timeout occurred. Please try again.";
 
 /**
- * What the hub said when it would not start the session, in one line. webdriverio puts its
- * own heading first; the hub's sentence follows it.
+ * What the hub said when it would not start the session, in one line, with webdriverio's
+ * wrapping taken off. A request the hub never answered is said plainly, not as a
+ * webdriverio setting the user cannot reach.
  */
 export function sessionStartReason(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? "");
   const reason = message
-    .replace(/^Failed to create session\.?/i, "")
+    .replace(WDIO_HEADING, "")
+    .replace(WDIO_TRAILER, "")
     .replace(/\s+/g, " ")
     .trim();
+  if (WDIO_NO_ANSWER.test(reason)) return "the hub did not answer";
+  if (WDIO_UNREACHABLE.test(reason)) return "the hub could not be reached";
   return reason.length > MAX_REASON_CHARS
     ? `${reason.slice(0, MAX_REASON_CHARS)}…`
     : reason;

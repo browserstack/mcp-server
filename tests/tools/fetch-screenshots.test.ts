@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach, Mock } from "vitest";
+import { Readable } from "node:stream";
 import {
   fetchAutomationScreenshots,
+  MAX_LINE_SCAN_CHARS,
   parseScreenshotUrls,
+  scanLines,
+  ScreenshotUrlScanner,
 } from "../../src/tools/automate-utils/fetch-screenshots";
 import { SessionType } from "../../src/lib/constants";
 import { apiClient } from "../../src/lib/apiClient";
@@ -165,8 +169,70 @@ describe("parseScreenshotUrls", () => {
   });
 });
 
+describe("scanLines", () => {
+  it("reads a streamed log whose lines are split across chunks", async () => {
+    const logs = [
+      `2026-10-13 9:00:00:000 DEBUG ${S3}/screenshot-1.jpeg`,
+      `2026-10-13 9:00:01:000 REQUEST [2026-10-13 9:00:01:000] GET /session/${S}/screenshot {}`,
+      `2026-10-13 9:00:01:100 RESPONSE {"value":"${S3}/screenshot-2.png"}`,
+    ].join("\n");
+    const chunks: Buffer[] = [];
+    for (let i = 0; i < logs.length; i += 7) {
+      chunks.push(Buffer.from(logs.slice(i, i + 7)));
+    }
+    const scanner = new ScreenshotUrlScanner();
+    await scanLines(Readable.from(chunks), scanner);
+    expect(scanner.urls()).toEqual([
+      `${S3}/screenshot-1.jpeg`,
+      `${S3}/screenshot-2.png`,
+    ]);
+  });
+
+  it("keeps only the start of a line that runs on, and the lines after it", async () => {
+    const logs = [
+      `2026-10-13 9:00:00:000 RESPONSE {"value":"<html>${"x".repeat(MAX_LINE_SCAN_CHARS * 3)}</html>"}`,
+      `2026-10-13 9:00:01:000 DEBUG ${S3}/screenshot-1.jpeg`,
+    ].join("\n");
+    const scanner = new ScreenshotUrlScanner();
+    await scanLines(Readable.from([Buffer.from(logs)]), scanner);
+    expect(scanner.urls()).toEqual([`${S3}/screenshot-1.jpeg`]);
+  });
+
+  it("stops past the scan limit and says the log is too large", async () => {
+    const scanner = new ScreenshotUrlScanner();
+    const line = Buffer.from(`2026-10-13 9:00:00:000 DEBUG ${S3}/a.jpeg\n`);
+    await expect(
+      scanLines(Readable.from([line, line, line]), scanner, line.length * 2),
+    ).rejects.toThrow(/logs for this session are too large/);
+  });
+});
+
 describe("fetchAutomationScreenshots", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("streams the session log", async () => {
+    const logs = `2026-10-13 9:00:00:000 DEBUG ${S3}/screenshot-1.jpeg\n`;
+    (apiClient.get as Mock).mockImplementation(
+      async ({ url, responseType }) => {
+        if (url.endsWith("/logs")) {
+          expect(responseType).toBe("stream");
+          return {
+            ok: true,
+            status: 200,
+            data: Readable.from([Buffer.from(logs)]),
+          };
+        }
+        return { ok: true, status: 200, data: jpeg };
+      },
+    );
+
+    const result = await fetchAutomationScreenshots(
+      S,
+      SessionType.Automate,
+      mockConfig,
+    );
+    expect(result.map((s) => s.url)).toEqual([`${S3}/screenshot-1.jpeg`]);
+  });
 
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);

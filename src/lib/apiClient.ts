@@ -87,6 +87,17 @@ const directAgent = new https.Agent({
  */
 export const CONNECT_RETRY_WINDOW_MS = 5000;
 
+/**
+ * How long a request waits for the product to send anything before giving up. Node sets no
+ * such limit, and a call the product went quiet on sat for the kernel's quarter of an hour
+ * before failing with ETIMEDOUT. Idle time, not total time: a long download keeps going as
+ * long as bytes arrive. A caller that expects a slower first byte passes its own `timeout`.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
+/** axios's own wording for the idle timeout above. */
+const TIMEOUT_MESSAGE = /^timeout of (\d+)ms exceeded/;
+
 /** Failures to open the connection at all: nothing was sent, so a request can be repeated. */
 const CONNECT_FAILURE =
   /\bconnect (ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED)\b/;
@@ -228,6 +239,10 @@ class ApiClient {
       if (error.response && !raise_error) {
         return new ApiResponse<T>(error.response);
       }
+      const timedOut = TIMEOUT_MESSAGE.exec(error?.message ?? "");
+      if (timedOut) {
+        error.message = `No answer from ${new URL(url).host} for ${Math.round(Number(timedOut[1]) / 1000)} s`;
+      }
       if (!raise_error && /maxContentLength/.test(error.message ?? "")) {
         return new ApiResponse<T>({
           status: 413,
@@ -252,7 +267,7 @@ class ApiClient {
     const config: AxiosRequestConfig = {
       headers,
       params,
-      timeout,
+      timeout: timeout ?? DEFAULT_REQUEST_TIMEOUT_MS,
       responseType,
       maxContentLength,
       maxRedirects,
@@ -276,7 +291,7 @@ class ApiClient {
   }: RequestOptions): Promise<ApiResponse<T>> {
     const config: AxiosRequestConfig = {
       headers,
-      timeout,
+      timeout: timeout ?? DEFAULT_REQUEST_TIMEOUT_MS,
       httpsAgent: this.axiosAgent,
       data: body,
     };
@@ -297,7 +312,7 @@ class ApiClient {
   }: RequestOptions): Promise<ApiResponse<T>> {
     const config: AxiosRequestConfig = {
       headers,
-      timeout,
+      timeout: timeout ?? DEFAULT_REQUEST_TIMEOUT_MS,
       httpsAgent: this.axiosAgent,
       data: body,
     };
@@ -318,7 +333,7 @@ class ApiClient {
   }: RequestOptions): Promise<ApiResponse<T>> {
     const config: AxiosRequestConfig = {
       headers,
-      timeout,
+      timeout: timeout ?? DEFAULT_REQUEST_TIMEOUT_MS,
       httpsAgent: this.axiosAgent,
       data: body,
     };
@@ -340,7 +355,7 @@ class ApiClient {
     const config: AxiosRequestConfig = {
       headers,
       params,
-      timeout,
+      timeout: timeout ?? DEFAULT_REQUEST_TIMEOUT_MS,
       httpsAgent: this.axiosAgent,
     };
     return this.requestWrapper<T>(

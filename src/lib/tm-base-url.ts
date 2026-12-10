@@ -10,7 +10,9 @@ import { RegionProbeError } from "./error.js";
 const TM_BASE_URLS = [
   "https://test-management.browserstack.com",
   "https://test-management-eu.browserstack.com",
+  "https://test-management-uk.browserstack.com",
   "https://test-management-in.browserstack.com",
+  "https://test-management-au.browserstack.com",
 ] as const;
 
 let cachedBaseUrl: string | null = null;

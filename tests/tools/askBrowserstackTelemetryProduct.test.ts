@@ -38,4 +38,40 @@ describe("askBrowserStackAI telemetry", () => {
     const row = track.mock.calls.find((c) => c[0] === "askBrowserStackAI");
     expect(row?.[4]).toEqual({ product: "testmanagement" });
   });
+
+  it("records the agent too when the call came through an agent tool", async () => {
+    const mcp = new McpServer({ name: "t", version: "0" });
+    const tools = addAskBrowserStackAITool(mcp, {
+      agentUrl: () => "https://atlas.example/agent",
+      mintToken: async () => "minted",
+      credentialsFor: () => ({ username: "", accessKey: "" }),
+      agentsFor: (product) =>
+        product === "tm"
+          ? [
+              {
+                name: "tm-dedupe",
+                handle: "find_duplicate_test_cases",
+                description: "Finds duplicate test cases.",
+                signals: ["duplicate"],
+                intents: ["find duplicate test cases"],
+              },
+            ]
+          : [],
+    });
+    const result = await (tools.testManagementAIAgents as any).handler(
+      {
+        agent: "find_duplicate_test_cases",
+        query: "q",
+        run_id: "run-1",
+        perm_id: `${RUN_QUESTION_PREFIX}1`,
+      },
+      {},
+    );
+    expect(result.isError).toBe(true);
+    const row = track.mock.calls.find((c) => c[0] === "testManagementAIAgents");
+    expect(row?.[4]).toEqual({
+      product: "tm",
+      agent: "find_duplicate_test_cases",
+    });
+  });
 });

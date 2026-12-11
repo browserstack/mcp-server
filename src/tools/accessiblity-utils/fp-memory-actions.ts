@@ -309,7 +309,9 @@ async function teamContext(
   if (hosts.length) params.set("hosts", hosts.slice(0, MAX_HOSTS).join(","));
   const resp = await a11y("get", `/memory?${params}`, auth);
   const data = resp.body?.data;
-  if (resp.status !== 200)
+  // Unread only when the API did not answer or failed (5xx): a 4xx (no access, say) means no
+  // team view to check, as group memory off does, and must not warn about teammates.
+  if (resp.status === NO_ANSWER || resp.status >= 500)
     return {
       ids: [],
       savedBy: new Map(),
@@ -317,7 +319,7 @@ async function teamContext(
       partial: false,
       unread: true,
     };
-  if (data?.groupMemory !== true) return undefined;
+  if (resp.status !== 200 || data?.groupMemory !== true) return undefined;
   const savedBy = new Map<string, string[]>();
   const learningOf = new Map<string, string>();
   for (const group of (data.groups ?? []) as FpGroup[]) {

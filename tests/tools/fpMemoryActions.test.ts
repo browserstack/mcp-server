@@ -2040,6 +2040,27 @@ describe("group memory", () => {
     ).toContain("could not be read just now");
   });
 
+  it("says nothing about a skipped check when the team view is refused (4xx), only when it fails", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("include=team") ? reply(403, { success: false }) : reads(url),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(201, { success: true, data: { id: "fp_1", warnings: [] } }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).not.toContain("could not be read just now");
+  });
+
   it("says nothing about a skipped check without group memory", async () => {
     api.get.mockImplementation(async ({ url }) =>
       url.includes("include=team") ? teamRead(false) : reads(url),

@@ -1345,6 +1345,22 @@ export function addCapabilityRegistryTools(
           );
         }
 
+        // Served here only: its path is not the product's, so it is never sent over HTTP. Refused
+        // with the other pre-flight checks, before binding and consent, so the user is never
+        // asked to approve something that cannot run here.
+        if (
+          capability.served_by === "mcp" &&
+          !deps.localHandlerFor?.(product, capability.name)
+        ) {
+          return refuse(
+            "invokeCapability",
+            "capability_not_invocable",
+            `${handle} is served by the BrowserStack MCP server itself and is not available here.`,
+            undefined,
+            identity,
+          );
+        }
+
         // A `select` the capability cannot honour is refused HERE, with the other
         // pre-flight checks: refusing it on the way back meant the request had already
         // been sent — a device allocated, a build uploaded — and the answer thrown away.
@@ -1393,16 +1409,6 @@ export function addCapabilityRegistryTools(
         }
 
         const local = deps.localHandlerFor?.(product, capability.name);
-        // Served here only: its path is not the product's, so it is never sent over HTTP.
-        if (!local && capability.served_by === "mcp") {
-          return refuse(
-            "invokeCapability",
-            "capability_not_invocable",
-            `${capability.name ?? capability.path} is served by the BrowserStack MCP server itself and is not available here.`,
-            undefined,
-            identity,
-          );
-        }
         // A capability run here gets its arguments as bind checks and types them, reads
         // included: a misspelled filter is refused, never read as "no filter".
         const localArgs = local

@@ -37,6 +37,15 @@ const index = {
           query: [{ name: "ruleCodes", type: "string" }],
         },
         {
+          name: "revise_mcp_things",
+          method: "POST",
+          path: "/placeholder/things/revise",
+          served_by: "mcp",
+          mode: "write",
+          entity: "thing",
+          intent: "Change things this server keeps.",
+        },
+        {
           name: "list_mcp_things",
           method: "GET",
           path: "/placeholder/things",
@@ -49,7 +58,7 @@ const index = {
       entities: {
         thing: {
           description: "A thing",
-          capabilities: ["save_thing", "read_thing", "list_mcp_things"],
+          capabilities: ["save_thing", "read_thing", "list_mcp_things", "revise_mcp_things"],
         },
       },
     },
@@ -159,5 +168,14 @@ describe("a capability this server runs itself", () => {
     await invoke({ name: "list_mcp_things" });
     expect(local).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
+  });
+
+  it("refuses a write only this server serves before asking the user, when it is not served here", async () => {
+    // Asking for consent first would have the user approve something that cannot run.
+    const { invoke, sent } = harness();
+    const answer: any = await invoke({ name: "revise_mcp_things" });
+    expect(sent).toEqual([]);
+    expect(answer.error).toContain("served by the BrowserStack MCP server itself");
+    expect(JSON.stringify(answer)).not.toContain("ask the user to confirm");
   });
 });

@@ -187,10 +187,28 @@ export function timestampedName(name: string, now: Date = new Date()): string {
 function refusalReason(err: any): string | undefined {
   const data = err?.response?.data;
   return (
-    data?.error ||
-    data?.message ||
-    (Array.isArray(data?.errors) ? data.errors.join(", ") : undefined)
+    reasonText(data?.error) ||
+    reasonText(data?.message) ||
+    (Array.isArray(data?.errors) ? reasonText(data.errors) : undefined)
   );
+}
+
+/**
+ * An API reason as text. A reason can come as an object (`{message}`, or a code alone) or
+ * a list of them, which interpolated as-is reached the user as "[object Object]".
+ */
+function reasonText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (Array.isArray(value)) {
+    return value.map(reasonText).filter(Boolean).join(", ") || undefined;
+  }
+  if (typeof value === "object") {
+    const message = (value as { message?: unknown }).message;
+    return typeof message === "string" && message
+      ? message
+      : JSON.stringify(value);
+  }
+  return String(value);
 }
 
 /**
@@ -212,7 +230,7 @@ const SCOPE_NOT_ENABLED = /part-of-page scan is not enabled/i;
 function scanStartError(err: any): Error {
   // apiClient throws generic errors, try to extract message.
   const reason = refusalReason(err);
-  const said = Array.isArray(reason) ? reason.join("; ") : String(reason ?? "");
+  const said = reason ?? "";
   const status = err?.response?.status;
   const limit = SCAN_LIMIT_REFUSAL.exec(said);
   if (status === 402 && limit) {

@@ -159,16 +159,19 @@ export async function failedRunResponse(
           : "Fix the cause and scan again.",
         status,
       );
-    // The API reads a build that completed with no test cases as failed.
+    // The API reads a build that completed with no test cases as failed: the caller's
+    // set-up (no test ran through the SDK), not a fault here or in the product.
     case "build":
+      markCallerFault();
       return createErrorResponse(
         [
           ...preface,
           `Build ${source.buildId} has no accessibility results (status: failed). This usually means no test ran through the BrowserStack SDK: a plain script instead of a test framework, or a session that failed to start. Run the tests again through the SDK and read the new build's testhub id.`,
         ].join("\n"),
       );
-    // A report fails only when BrowserStack stops processing it.
+    // A report fails only when BrowserStack stops processing it, so the product failed.
     case "workflow":
+      markUpstreamFault();
       return createErrorResponse(
         [
           ...preface,

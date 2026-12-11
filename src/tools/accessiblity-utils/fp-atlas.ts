@@ -422,7 +422,8 @@ export async function reviseLearnings(
       (c): c is Record<string, unknown> =>
         !!c &&
         typeof c === "object" &&
-        ops.has(String((c as Record<string, unknown>).op)) &&
+        typeof (c as Record<string, unknown>).op === "string" &&
+        ops.has((c as Record<string, unknown>).op as string) &&
         typeof (c as Record<string, unknown>).id === "string",
     )
     .map((c) => ({

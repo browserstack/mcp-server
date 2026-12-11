@@ -359,6 +359,8 @@ describe("applyMemory", () => {
     const theirs = group({ savedByYou: false, savedBy: ["Dev B"] });
     const view = applyMemory(memory([theirs]), [issue()], PAGE);
     expect(view.records[0]).not.toHaveProperty("saved_fp");
+    // Nor offered as the teammate's suggestion: their learning was never read.
+    expect(view.records[0]).not.toHaveProperty("teammate_fp");
   });
 
   it("matches a page-level element exactly only on the page it was saved from", () => {
@@ -564,6 +566,55 @@ describe("applyMemory", () => {
 
     const page = applyMemory(memory([unused]), [issue()], PAGE);
     expect(page.notes.join(" ")).not.toContain("matched no issue");
+  });
+
+  it("does not list a pattern as matching nothing when the user's real decision won the issue", () => {
+    const hash = snippetHash(HEADER)!;
+    const pattern = group({ entryIds: ["fp_pattern"] });
+    const real = group({
+      learningId: undefined,
+      verdict: "confirmed_real",
+      scopes: ["element"],
+      entryIds: ["fp_real"],
+      snippetHashes: [hash],
+    });
+    const view = applyMemory(
+      memory([pattern, real]),
+      [issue()],
+      PAGE,
+      [],
+      undefined,
+      true,
+    );
+    expect(view.records[0]).toMatchObject({ user_said_real: expect.any(String) });
+    expect(view.notes.join(" ")).not.toContain("matched no issue");
+  });
+
+  it("says when the learnings could not be read, even with nothing marked", () => {
+    // Atlas unread: the pattern cannot match, and no marks must not read as no saved decisions.
+    const view = applyMemory(
+      memory([group()], { learnings: undefined }),
+      [issue()],
+      PAGE,
+    );
+    expect(view.marked).toBe(0);
+    expect(view.notes.join(" ")).toContain(
+      "The user's own false-positive learnings could not be read",
+    );
+  });
+
+  it("says nothing about unread learnings when they were read", () => {
+    const view = applyMemory(memory([group()]), [issue()], PAGE);
+    expect(view.notes.join(" ")).not.toContain("could not be read from");
+  });
+
+  it("asks for the team view when pointing at teammates' decisions not shown", () => {
+    const view = applyMemory(
+      memory([], { moreTeamByRule: { "role-required": 4 } }),
+      [issue()],
+      PAGE,
+    );
+    expect(view.notes.join(" ")).toContain("include=team");
   });
 
   it("lets what the user said is real win over an exact saved false positive", () => {

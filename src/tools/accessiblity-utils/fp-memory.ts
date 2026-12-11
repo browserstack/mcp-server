@@ -413,11 +413,12 @@ function marksFor(
   memory: FpMemory,
   issue: IssueLike,
   page: string | undefined,
-): { marks: IssueMarks; used: FpGroup[] } {
+): { marks: IssueMarks; used: FpGroup[]; matched: FpGroup[] } {
   const host = hostOf(issue.affected_page ?? page);
   const hash = snippetHash(issue.HTML_snippet);
   const marks: IssueMarks = {};
   const used: FpGroup[] = [];
+  const matched: FpGroup[] = [];
   const candidates: FpGroup[] = [];
   const team: FpGroup[] = [];
   for (const group of memory.groups) {
@@ -442,6 +443,8 @@ function marksFor(
         !!group.pendingLearning ||
         (!group.learningId && !!group.element?.note));
     if (!exact && !pattern) continue;
+    // Matched, even when another decision wins this issue: never listed as matching nothing.
+    matched.push(group);
     if (isTeammates(group)) {
       team.push(group);
       continue;
@@ -488,7 +491,7 @@ function marksFor(
       marks.match_check = matchCheck(theirFp[0], issue, page);
     used.push(...team);
   }
-  return { marks, used };
+  return { marks, used, matched };
 }
 
 function removable(marks: IssueMarks): boolean {
@@ -721,9 +724,16 @@ export function applyMemory<T extends IssueLike>(
   if (!memory)
     return { records, marked: 0, lead: [], notes: [], closing: [], ...none };
   const used = new Set<FpGroup>();
+  // Groups that matched an issue, used or not (another decision may win it): for the stale list.
+  const matched = new Set<FpGroup>();
   const mark = (record: T): T & IssueMarks => {
-    const { marks, used: groups } = marksFor(memory, record, page);
+    const {
+      marks,
+      used: groups,
+      matched: hits,
+    } = marksFor(memory, record, page);
     groups.forEach((g) => used.add(g));
+    hits.forEach((g) => matched.add(g));
     return Object.keys(marks).length ? { ...record, ...marks } : record;
   };
   const annotated = records.map(mark);
@@ -740,7 +750,7 @@ export function applyMemory<T extends IssueLike>(
           .map(([rule, n]) => `${n} more for ${rule}`)
           .join(
             ", ",
-          )}); read a rule's with ${READ_CAPABILITY} (ruleCodes set to it) when the user asks what their team decided.`,
+          )}); read a rule's with ${READ_CAPABILITY} (ruleCodes set to it, include=team) when the user asks what their team decided.`,
       ]
     : [];
   // Later pages' issues the reader's own memory or a teammate's decision may cover: an issue
@@ -760,7 +770,7 @@ export function applyMemory<T extends IssueLike>(
       ...laterPages.flatMap((p) => p.records.map((r) => r.affected_page)),
     ]),
   );
-  const stale = complete ? staleSection(memory, used, hosts) : [];
+  const stale = complete ? staleSection(memory, matched, hosts) : [];
   const teammates = memory.teammates?.count
     ? [
         `Teammates saved ${memory.teammates.count} entries for these rules and sites (${memory.teammates.authors.join(", ")}). They are theirs and are not applied to your reports; read them with ${READ_CAPABILITY} (include=team) only when the user asks what their team decided.`,
@@ -770,8 +780,25 @@ export function applyMemory<T extends IssueLike>(
     ...(memory.unreadRules ? [`${memory.unreadRules} of its rules`] : []),
     ...(memory.unreadHosts ? [`${memory.unreadHosts} of its sites`] : []),
   ];
-  const unread =
-    memory.moreByRule || memory.truncated || skipped.length
+  // Without the learnings, a saved pattern matches nothing and only exact elements apply: say so,
+  // or a report with no marks reads as one with no saved decisions.
+  const atlasUnread = [
+    ...(memory.learnings === undefined &&
+    memory.groups.some((g) => g.learningId && !isTeammates(g))
+      ? ["the user's own"]
+      : []),
+    ...("teamLearnings" in memory && memory.teamLearnings === undefined
+      ? ["their teammates'"]
+      : []),
+  ];
+  const learningsUnread = atlasUnread.length
+    ? [
+        `${atlasUnread.join(" and ").replace(/^./, (c) => c.toUpperCase())} false-positive learnings could not be read from BrowserStack AI memory just now, so saved decisions were matched to their exact elements only: issues like them are shown, not removed or marked. If the user expects one filtered, say so; reading the report again later applies them.`,
+      ]
+    : [];
+  const unread = [
+    ...learningsUnread,
+    ...(memory.moreByRule || memory.truncated || skipped.length
       ? [
           `Not every saved false positive for this report was read${
             memory.moreByRule
@@ -781,7 +808,8 @@ export function applyMemory<T extends IssueLike>(
               : ""
           }${skipped.length ? `; ${skipped.join(" and ")} were past the read's limits and not checked` : ""}. Before you tell the user an issue is real when they say it is a known false positive, read its rule with ${READ_CAPABILITY} (ruleCodes set to its rule).`,
         ]
-      : [];
+      : []),
+  ];
   if (
     marked === 0 &&
     laterIssues.length === 0 &&

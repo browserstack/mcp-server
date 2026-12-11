@@ -60,7 +60,11 @@ const reply = (status: number, data: unknown) => ({
   ok: status >= 200 && status < 300,
 });
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  // Atlas removes what it is asked to unless a test says otherwise.
+  atlas.deleteLearning.mockResolvedValue({ ok: true, status: 204 });
+});
 
 const GROUPS = [
   {
@@ -1252,7 +1256,7 @@ describe("the learnings", () => {
       },
     });
 
-  it("says teammates' decisions stay hidden after a site is taken off, naming the entries to revoke", async () => {
+  it("says teammates' decisions stay hidden after a site is taken off, without naming the learning's other entries", async () => {
     api.get.mockResolvedValue(TWO_LEARNINGS());
     api.post.mockResolvedValue(
       reply(200, { success: true, data: { entriesRevoked: 2 } }),
@@ -1271,8 +1275,12 @@ describe("the learnings", () => {
 
     const data = (result.http_response.body as any).data;
     expect(data.teammates).toContain("Do not say they apply again");
-    expect(data.teammates).toContain("fp_a1, fp_a2");
+    // The learning's entries on its other sites keep it: revoking them would drop decisions the
+    // site removal never touched, so the removed site's entries are looked up instead.
+    expect(data.teammates).not.toContain("fp_a1");
     expect(data.teammates).not.toContain("fp_b1");
+    expect(data.teammates).toContain("www.shop.example");
+    expect(data.teammates).toContain("get_false_positive_memory");
   });
 
   it("says teammates' decisions stay hidden after a forget, and names the entries to revoke", async () => {
@@ -1446,6 +1454,28 @@ describe("the learnings", () => {
 
     expect(data.items[0]).not.toHaveProperty("usedOnSites");
     expect(data.usageUnknown).toBeTruthy();
+  });
+
+  it("writes nothing more when the memory agent did not answer: the change may have applied", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "unavailable", status: 0 });
+
+    const result = await revise(
+      {
+        body: {
+          brief: "The user says rewrite it.",
+          learningId: "mem_a",
+          learning: LEARNING,
+        },
+      },
+      AUTH,
+    );
+
+    expect(result.http_response.status).toBe(503);
+    expect(atlas.updateLearning).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+    expect((result.http_response.body as any).error[0]).toContain("get_fp_learnings");
   });
 
   it("tells the memory agent, on each usage item, when the usage read was cut short", async () => {
@@ -1939,6 +1969,96 @@ describe("group memory", () => {
 
     expect(result.http_response.status).toBe(409);
     expect(api.post).not.toHaveBeenCalled();
+    // The pending entry is confirmed again, not saved anew.
+    const error = (result.http_response.body as any).error[0];
+    expect(error).toContain("confirm fp_7 again");
+    expect(error).not.toContain("save again");
+  });
+
+  it("says a merge the memory agent applied stays when the save is then refused", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "merge",
+      item: { id: "mem_a", title: "t", text: "merged. Not FP: y" },
+      extendSites: [],
+    });
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    api.post.mockResolvedValue(
+      reply(409, {
+        success: false,
+        data: { conflicts: [{ id: "fp_b", savedBy: "Dev B" }] },
+        error: ["contradicts"],
+      }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(result.http_response.status).toBe(409);
+    const data = (result.http_response.body as any).data;
+    expect(data.conflicts).toEqual([{ id: "fp_b", savedBy: "Dev B" }]);
+    expect(data.learningMerged).toMatchObject({ id: "mem_a", text: "merged. Not FP: y" });
+    expect(data.learningMerged.note).toContain("that change stays");
+    expect(atlas.deleteLearning).not.toHaveBeenCalled();
+  });
+
+  it("says when a learning added for a refused save could not be removed", async () => {
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    atlas.deleteLearning.mockResolvedValue({ ok: false, status: 503 });
+    api.post.mockResolvedValue(
+      reply(409, { success: false, data: { conflicts: [] }, error: ["contradicts"] }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(atlas.deleteLearning).toHaveBeenCalledWith(AUTH, "mem_1");
+    expect((result.http_response.body as any).data.learningNotRemoved).toContain("mem_1");
+  });
+
+  it("warns when teammates' learnings could not be read, rather than read it as group memory off", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("include=team") ? reply(503, { success: false }) : reads(url),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(201, { success: true, data: { id: "fp_1", warnings: [] } }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).toContain("could not be read just now");
+  });
+
+  it("says nothing about a skipped check without group memory", async () => {
+    api.get.mockImplementation(async ({ url }) =>
+      url.includes("include=team") ? teamRead(false) : reads(url),
+    );
+    atlas.placeLearning.mockResolvedValue({
+      kind: "placed",
+      action: "add",
+      item: { id: "mem_1", ...LEARNING },
+      extendSites: [],
+    });
+    api.post.mockResolvedValue(
+      reply(201, { success: true, data: { id: "fp_1", warnings: [] } }),
+    );
+
+    const result = await submit({ body: BODY }, AUTH);
+
+    expect(
+      (result.http_response.body as any).data.warnings.join(" "),
+    ).not.toContain("could not be read just now");
   });
 
   it("confirms for its element only when the refused learning is the approved text itself, never a twin", async () => {

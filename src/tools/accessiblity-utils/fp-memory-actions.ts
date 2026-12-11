@@ -242,11 +242,33 @@ interface TeamContext {
   learningOf: Map<string, string>;
   /** The read was cut short: the memory agent checked only some of the teammates' learnings. */
   partial: boolean;
+  /** The read failed: the memory agent checked against no teammate's learning. */
+  unread?: boolean;
 }
 
 /** Said with a save or confirmation the memory agent checked against only some teammates. */
 const TEAM_CHECK_PARTIAL =
   "Teammates saved more decisions on this rule than could be read, so the memory agent checked this learning against only some of their learnings: it may contradict one it did not see. Say so if the user asks whether it agrees with their team.";
+
+/** Said when teammates' learnings could not be read: unlike group memory off, a check was skipped. */
+const TEAM_CHECK_SKIPPED =
+  "Teammates' learnings could not be read just now, so the memory agent did not check this learning against them (the accessibility API still checked this element against teammates' decisions on it). Say so if the user asks whether it agrees with their team.";
+
+/**
+ * Remove a learning added for a decision the accessibility API refused. Its note when that could
+ * not be confirmed: the learning stays in the user's memory and counts toward its limit.
+ */
+async function removeAdded(
+  auth: Auth,
+  added: FpLearning | undefined,
+): Promise<Record<string, string>> {
+  if (!added) return {};
+  const removed = await deleteLearning(auth, added.id);
+  if (removed.ok || removed.status === 404) return {};
+  return {
+    learningNotRemoved: `The learning '${added.title}' (${added.id}) was added to the user's memory for this decision and could not be removed after the refusal, so it still counts toward their memory. If the decision is not saved after all, forget it with revise_fp_learnings.`,
+  };
+}
 
 /** The accessibility API's own ceiling on overrides. */
 const MAX_OVERRIDES = 20;
@@ -271,8 +293,8 @@ function checkedOverrides(value: unknown): string[] | string {
  * Group memory: teammates' learnings on this rule and these sites, so the memory agent can say
  * when the user's learning contradicts one. Read from the team view, which (unlike a report's
  * read) does not keep only a few teammates per rule, and still leaves out what the user overrode.
- * Undefined without group memory, or when the read fails: the accessibility API still checks the
- * element.
+ * Undefined without group memory. A failed read is marked unread (no teammates to check), so the
+ * reply can say the check was skipped; the accessibility API still checks the element.
  */
 async function teamContext(
   auth: Auth,
@@ -287,7 +309,15 @@ async function teamContext(
   if (hosts.length) params.set("hosts", hosts.slice(0, MAX_HOSTS).join(","));
   const resp = await a11y("get", `/memory?${params}`, auth);
   const data = resp.body?.data;
-  if (resp.status !== 200 || data?.groupMemory !== true) return undefined;
+  if (resp.status !== 200)
+    return {
+      ids: [],
+      savedBy: new Map(),
+      learningOf: new Map(),
+      partial: false,
+      unread: true,
+    };
+  if (data?.groupMemory !== true) return undefined;
   const savedBy = new Map<string, string[]>();
   const learningOf = new Map<string, string>();
   for (const group of (data.groups ?? []) as FpGroup[]) {
@@ -346,6 +376,8 @@ function teamFields(
 function teamConflict(
   placement: Extract<Placement, { kind: "ask" }>,
   team: TeamContext | undefined,
+  /** How to go ahead once the user agrees: a pending entry is confirmed again, not saved anew. */
+  retry = "save again",
 ): InvokeResult | undefined {
   const ids = (placement.conflictsWith ?? []).filter((id) =>
     team?.savedBy.has(id),
@@ -353,7 +385,7 @@ function teamConflict(
   if (!ids.length) return undefined;
   return refused(
     409,
-    `Memory agent: ${placement.question} This learning contradicts teammates' learnings (conflicts). Nothing was saved. Tell the user who decided what, and ask whether to keep theirs. Only after they say so in this conversation, save again with overrides naming those learning ids: the teammates' decisions are then hidden from them on this rule and these sites.`,
+    `Memory agent: ${placement.question} This learning contradicts teammates' learnings (conflicts). Nothing was saved. Tell the user who decided what, and ask whether to keep theirs. Only after they say so in this conversation, ${retry} with overrides naming those learning ids: the teammates' decisions are then hidden from them on this rule and these sites.`,
     {
       conflicts: ids.map((learningId) => ({
         learningId,
@@ -444,6 +476,8 @@ export const submit: LocalHandler = async (args, auth) => {
   let learningId: string | undefined;
   let learningTitle: string | undefined;
   let placed: Record<string, unknown> | undefined;
+  // A merge the memory agent applied in Atlas: it stays whatever happens to the save.
+  let merged: Record<string, unknown> | undefined;
   // Set below from what was decided, never passed through as the agent sent them.
   for (const key of [
     "learningTitle",
@@ -524,6 +558,7 @@ export const submit: LocalHandler = async (args, auth) => {
       );
     if (placement.kind === "placed") {
       if (team?.partial) warnings.push(TEAM_CHECK_PARTIAL);
+      if (team?.unread) warnings.push(TEAM_CHECK_SKIPPED);
       learningId = placement.item.id;
       learningTitle = placement.item.title;
       if (placement.action === "add") created = placement.item;
@@ -533,6 +568,7 @@ export const submit: LocalHandler = async (args, auth) => {
         title: placement.item.title,
         text: placement.item.text,
       };
+      if (placement.action === "merge") merged = { ...placed };
       if (placement.action === "merge" && !NOT_FP.test(placement.item.text))
         warnings.push(MERGED_WITHOUT_NOT_FP);
     } else if (placement.kind === "none") {
@@ -632,8 +668,27 @@ export const submit: LocalHandler = async (args, auth) => {
       "The accessibility API did not answer, so whether the decision was saved is unknown. Resubmit: if it was saved, the reply says so (alreadySaved).",
     );
   const ok = saved.status >= 200 && saved.status < 300;
-  if (!ok && created) await deleteLearning(auth, created.id);
-  if (!ok || !saved.body?.data) return answer(saved.status, saved.body);
+  if (!ok) {
+    // No decision entry was saved, but a merge the memory agent applied stays in Atlas: say so,
+    // and say when a learning added for it could not be removed.
+    const extra = {
+      ...(await removeAdded(auth, created)),
+      ...(merged
+        ? {
+            learningMerged: {
+              ...merged,
+              note: `The memory agent updated the user's learning '${String(merged.title)}' (${String(merged.id)}) before this decision was refused, and that change stays. Tell the user; they can change it with revise_fp_learnings.`,
+            },
+          }
+        : {}),
+    };
+    if (!Object.keys(extra).length) return answer(saved.status, saved.body);
+    return answer(saved.status, {
+      ...(saved.body ?? { success: false, error: [] }),
+      data: { ...(saved.body?.data ?? {}), ...extra },
+    });
+  }
+  if (!saved.body?.data) return answer(saved.status, saved.body);
   return answer(saved.status, {
     ...saved.body,
     data: {
@@ -716,6 +771,7 @@ async function placeForConfirm(
   item?: FpLearning;
   action?: string;
   teamPartial?: boolean;
+  teamUnread?: boolean;
 }> {
   const read = await a11y("get", `/feedback/${encodeURIComponent(id)}`, auth);
   const saved = read.body?.data as Record<string, unknown> | undefined;
@@ -744,7 +800,11 @@ async function placeForConfirm(
   if (placement.kind === "ask")
     return {
       refusal:
-        teamConflict(placement, team) ??
+        teamConflict(
+          placement,
+          team,
+          `confirm ${id} again (the same pending entry; a new save does not confirm it)`,
+        ) ??
         refused(
           422,
           `Memory agent: ${placement.question} Ask the person, then confirm again with their answer in learningNotes.`,
@@ -771,6 +831,7 @@ async function placeForConfirm(
     item: placement.item,
     action: placement.action,
     teamPartial: team?.partial,
+    teamUnread: team?.unread,
   };
 }
 
@@ -840,6 +901,7 @@ export const confirm: LocalHandler = async (args, auth) => {
       if (action === "merge" && !NOT_FP.test(fromAgent.item.text))
         warnings.push(MERGED_WITHOUT_NOT_FP);
       if (fromAgent.teamPartial) warnings.push(TEAM_CHECK_PARTIAL);
+      if (fromAgent.teamUnread) warnings.push(TEAM_CHECK_SKIPPED);
     } else {
       // The memory agent is not there, or its reply was lost after it stored the learning: link
       // an identical one if there is one, never a twin.
@@ -887,7 +949,18 @@ export const confirm: LocalHandler = async (args, auth) => {
   ) {
     const refusedLearning = placed;
     const stored = await storeAsWritten(auth, approved);
-    if (stored.refusal) return stored.refusal;
+    // Refused here too: the merge still stays in Atlas, so the reply still says what it changed.
+    if (stored.refusal) {
+      if (!merged) return stored.refusal;
+      const body = (stored.refusal.http_response?.body ?? {}) as Record<
+        string,
+        any
+      >;
+      return answer(stored.refusal.http_response?.status ?? 422, {
+        ...body,
+        data: { ...(body.data ?? {}), ...mergedOnFailure() },
+      });
+    }
     const at = warnings.indexOf(MERGED_WITHOUT_NOT_FP);
     if (at >= 0) warnings.splice(at, 1);
     if (refusedLearning.action === "merge")
@@ -924,12 +997,16 @@ export const confirm: LocalHandler = async (args, auth) => {
     );
   }
   const ok = resp.status >= 200 && resp.status < 300;
-  if (!ok && created) await deleteLearning(auth, created.id);
+  const notRemoved = ok ? {} : await removeAdded(auth, created);
   // A failed confirmation still says what the merge changed: the person's learning stays changed.
-  if (!ok && merged)
+  if (!ok && (merged || Object.keys(notRemoved).length))
     return answer(resp.status, {
       ...(resp.body ?? { success: false, error: [] }),
-      data: { ...(resp.body?.data ?? {}), ...mergedOnFailure() },
+      data: {
+        ...(resp.body?.data ?? {}),
+        ...(merged ? mergedOnFailure() : {}),
+        ...notRemoved,
+      },
     });
   if (!ok || !resp.body?.data || (!placed && !warnings.length))
     return answer(resp.status, resp.body);
@@ -1284,6 +1361,13 @@ export const revise: LocalHandler = async (args, auth) => {
       422,
       `The change was refused: ${revision.message ?? "invalid"}. Describe the pattern in words, without ids, URLs, selectors or personal data.`,
     );
+  if (revision.kind === "unavailable" && revision.status === NO_ANSWER)
+    // No answer: the memory agent may have applied the change (a forget included), so nothing
+    // else is written until the learnings are read again.
+    return refused(
+      503,
+      "The memory agent did not answer, so whether the change was applied is unknown. List the user's learnings with get_fp_learnings and compare before retrying: a learning that is gone was forgotten, and its entries still need detaching (retry the same change).",
+    );
   if (revision.kind === "unavailable") {
     // Until the memory agent is there, a rewrite the agent wrote itself is applied as given.
     if (!learningId || !learning)
@@ -1390,15 +1474,29 @@ function undoHint(
   entryIdsOf: Map<string, string[]> | undefined,
   partial: boolean,
 ): { teammates?: string } {
-  const undone = changes.filter(
-    (c) => c.op === "delete" || c.op === "removeSites",
-  );
-  if (!undone.length) return {};
-  const ids = [
-    ...new Set(undone.flatMap((c) => entryIdsOf?.get(String(c.id)) ?? [])),
+  const deleted = changes.filter((c) => c.op === "delete");
+  // A learning's entries on the other sites keep it: only the removed sites' entries are
+  // concerned, and which those are is not known here, so they are found rather than listed.
+  const removedSites = [
+    ...new Set(
+      changes
+        .filter((c) => c.op === "removeSites")
+        .flatMap((c) => (Array.isArray(c.sites) ? (c.sites as string[]) : [])),
+    ),
   ];
+  if (!deleted.length && !removedSites.length) return {};
+  const ids = [
+    ...new Set(deleted.flatMap((c) => entryIdsOf?.get(String(c.id)) ?? [])),
+  ];
+  const onSites = removedSites.length
+    ? ` For the sites removed (${removedSites.join(", ")}), find the entries concerned with get_false_positive_memory (hosts set to them); do not revoke the learning's entries on its other sites.`
+    : "";
   // A cut-short read may miss some (or all) of their entries: say so rather than stay silent.
-  if (!ids.length && !partial) return {};
+  if (!ids.length && !partial && !onSites) return {};
+  if (!deleted.length || (!ids.length && !partial))
+    return {
+      teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too).${onSites}`,
+    };
   const shown = ids.slice(0, UNDO_IDS_SHOWN).join(", ");
   const more =
     ids.length > UNDO_IDS_SHOWN
@@ -1408,7 +1506,7 @@ function undoHint(
     ? `: ${shown}${more}${partial ? ". This list may be incomplete; find the rest with get_false_positive_memory" : ""}`
     : "; find them with get_false_positive_memory";
   return {
-    teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too)${which}.`,
+    teammates: `With group memory, teammates' decisions these entries went against stay hidden from the user. Do not say they apply again. If the user wants them back, revoke the entries concerned with revoke_false_positive_feedback and restoreTeammates: true (an entry already revoked accepts it too)${which}.${onSites}`,
   };
 }
 

@@ -148,6 +148,23 @@ describe("the Atlas memory agent endpoint", () => {
     ).toBe("unavailable");
   });
 
+  it("drops a change whose op is not a plain update or delete string", async () => {
+    // String(["delete"]) is "delete": an array must not pass as one and skip the detach.
+    api.post.mockResolvedValue(
+      reply(200, {
+        changes: [
+          { op: ["delete"], id: "mem_a" },
+          { op: "delete", id: "mem_b" },
+        ],
+      }),
+    );
+    const revision = await reviseLearnings(AUTH, { brief: "forget", usage: [] });
+    expect(revision).toMatchObject({
+      kind: "done",
+      changes: [{ op: "delete", id: "mem_b" }],
+    });
+  });
+
   it("mints one token per request, and a new one for the next request", async () => {
     api.post.mockResolvedValue(reply(200, { action: "none" }));
     const request = { username: "u", password: "k" };

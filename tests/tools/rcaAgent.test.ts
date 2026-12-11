@@ -106,6 +106,34 @@ describe("RCA Agent Tools", () => {
       expect(parsed).toEqual([101, 102, 103]);
     });
 
+    it("adds the failure agent note only when failed tests were asked for and found", async () => {
+      const fyi = (r: any) =>
+        r.content
+          .map((c: any) => c.text)
+          .join("")
+          .includes("If the user asked");
+
+      (getTestIds as Mock).mockResolvedValue([{ test_id: 1, test_name: "a" }]);
+      const failed = await listTestIdsTool(
+        { buildId: "b", status: TestStatus.FAILED },
+        mockConfig,
+      );
+      expect(failed.content.at(-1).text).toMatch(
+        /^\nIf the user asked why these tests failed: testReportingAIAgents with agent 'analyse_test_failures' .*'analyse_low_code_test_failures'\. Pass the user's request, verbatim, as `query`\.$/s,
+      );
+
+      expect(fyi(await listTestIdsTool({ buildId: "b" }, mockConfig))).toBe(
+        false,
+      );
+
+      (getTestIds as Mock).mockResolvedValue([]);
+      const none = await listTestIdsTool(
+        { buildId: "b", status: TestStatus.FAILED },
+        mockConfig,
+      );
+      expect(fyi(none)).toBe(false);
+    });
+
     it("SUCCESS: defaults includeFailureDetail to undefined when omitted", async () => {
       (getTestIds as Mock).mockResolvedValue([
         { test_id: 101, test_name: "a" },
@@ -207,6 +235,14 @@ describe("RCA Agent Tools", () => {
       // The id stays alone in content[0]; how it was found follows.
       expect(result.content[0].text).toBe("build-xyz-789");
       expect(result.content[1].text).toContain("dashboard name");
+      // Joined with no separator, the two blocks must not read as one token.
+      expect(result.content[1].type).toBe("text");
+      expect(result.content[1].text).toBe(
+        '\nFound "junit" #3 by its dashboard name.',
+      );
+      expect(result.content.map((c: any) => c.text).join("")).toBe(
+        'build-xyz-789\nFound "junit" #3 by its dashboard name.',
+      );
       expect((resolveBuild as Mock).mock.calls[0][2]).toBeUndefined();
     });
 

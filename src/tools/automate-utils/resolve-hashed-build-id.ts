@@ -7,6 +7,7 @@ import logger from "../../logger.js";
 import { extractTestIds } from "../rca-agent-utils/get-failed-test-id.js";
 import { TestRun } from "../rca-agent-utils/types.js";
 import { getRegionalHost, sessionApiHost } from "../../lib/regional-host.js";
+import { rcaRoute } from "../ask-browserstack/agent-tools.js";
 
 // Automate build ids are hex; TRA build ids are base-36 (older ones UUIDs). A TRA
 // id can be all hex by chance, so hex only means "probably Automate".
@@ -43,7 +44,7 @@ export class NoSessionsError extends Error {
     super(
       `TRA build "${buildId}" has no BrowserStack sessions: its results were uploaded ` +
         "(e.g. a JUnit report), so it has no Automate sessions, logs or video. " +
-        "Use listTestIds and fetchRCA for this build instead.",
+        `Use ${rcaRoute()} for this build instead.`,
     );
     this.name = "NoSessionsError";
   }

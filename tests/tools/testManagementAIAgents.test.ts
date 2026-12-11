@@ -179,7 +179,7 @@ describe("testManagementAIAgents", () => {
         (t) => t.name === "askBrowserStackAI",
       )!.description!;
     expect(await describe([DEDUPE])).toMatch(
-      / To run a Test Management agent, use testManagementAIAgents\.$/,
+      / To run an agent, use testManagementAIAgents\.$/,
     );
     expect(await describe([])).not.toContain("AIAgents");
   });
@@ -190,7 +190,7 @@ describe("testManagementAIAgents", () => {
       (t) => t.name === "testManagementAIAgents",
     )!;
     expect(tool.description).toMatch(
-      /^Run a BrowserStack AI agent for Test Management, not askBrowserStackAI or single tools\./,
+      /^Run a BrowserStack AI agent for Test Management, not askBrowserStackAI or single tools\. It does the whole task and asks before saving\. Agents: see `agent`\.$/,
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
   });

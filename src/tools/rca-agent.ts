@@ -18,7 +18,13 @@ import { handleMCPError } from "../lib/utils.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
 import { trackMCP } from "../index.js";
 import { BuildIdArgs } from "./rca-agent-utils/types.js";
-import { NEEDS_BUILD_ID, NEEDS_TEST_IDS } from "./tool-handoff.js";
+import { NEEDS_BUILD_ID } from "./tool-handoff.js";
+import {
+  AgentNote,
+  agentFirst,
+  agentPointer,
+  agentResultNote,
+} from "./ask-browserstack/agent-tools.js";
 import {
   FETCH_RCA_PARAMS,
   GET_BUILD_ID_PARAMS,
@@ -29,7 +35,10 @@ function buildLookupResult(result: BuildLookupResult): CallToolResult {
   const content: CallToolResult["content"] = [
     { type: "text", text: result.buildId },
   ];
-  if (result.note) content.push({ type: "text", text: result.note });
+  // The note starts on its own line. Clients join content blocks with no separator,
+  // so "…nodsmy" + "Build #39 of …" reached the model as "…nodsmyBuild #39", and it
+  // passed "<id>Build" to the next tool (a 404, seen in six eval runs).
+  if (result.note) content.push({ type: "text", text: `\n${result.note}` });
   return { content };
 }
 
@@ -106,6 +115,14 @@ export async function fetchRCADataTool(
   }
 }
 
+/** TFA and LCA evals answered from the failed-test list without the agent; the note names it. */
+const FAILED_TESTS_NOTE: AgentNote = {
+  question: "why these tests failed",
+  agent: "tfa-triage",
+  adds: "finds each test's root cause, and returns an existing analysis where there is one",
+  alt: { agent: "tfa-lca-triage", when: "a Low Code Automation build" },
+};
+
 export async function listTestIdsTool(
   args: {
     buildId: string;
@@ -148,6 +165,14 @@ export async function listTestIdsTool(
       },
     ];
     if (note) content.push({ type: "text", text: note });
+    // Failed tests asked for and found: the client may be about to explain them itself.
+    const failing =
+      (status === TestStatus.FAILED || includeFailureDetail) &&
+      testIds.length > 0;
+    const agentNote = failing
+      ? agentResultNote("tra", FAILED_TESTS_NOTE)
+      : undefined;
+    if (agentNote) content.push(agentNote);
     return { content };
   } catch (error) {
     logger.error("Error listing test IDs", error);
@@ -165,6 +190,14 @@ export async function listTestIdsTool(
   }
 }
 
+/** Behind the agent tool when it is registered; on its own, the full scope. */
+function fetchRCADescription(): string {
+  const lead = agentFirst("tra", "RCA", "fetchRCA");
+  if (lead)
+    return `${lead}Stored AI root cause for up to 3 test ids from listTestIds. Fixes need user approval.`;
+  return "Stored AI root cause for failed Automate/App Automate tests, up to 3 test ids from listTestIds. Fixes need user approval.";
+}
+
 export default function addRCATools(
   server: McpServer,
   config: BrowserStackConfig,
@@ -173,8 +206,7 @@ export default function addRCATools(
 
   tools.fetchRCA = server.tool(
     "fetchRCA",
-    "AI root cause for failed Automate/App Automate tests. Suggests fixes only; never auto-apply, require explicit user approval." +
-      NEEDS_TEST_IDS,
+    fetchRCADescription(),
     FETCH_RCA_PARAMS,
     {
       title: "Fetch Root Cause Analysis",
@@ -252,7 +284,8 @@ export default function addRCATools(
 
   tools.listTestIds = server.tool(
     "listTestIds",
-    "List all tests of a BrowserStack build (each with its status and session id); optional status filter." +
+    "List a build's tests, each with status and session id; optional status filter." +
+      agentPointer("tra", "Why they fail") +
       NEEDS_BUILD_ID,
     LIST_TEST_IDS_PARAMS,
     {

@@ -9,11 +9,17 @@
  * askBrowserStackAI.
  */
 
-import { agentsOf } from "../capability-registry/agents.js";
+import {
+  agentHandle,
+  agentToolName,
+  agentsOf,
+} from "../capability-registry/agents.js";
 import { indexPaths } from "../capability-registry/config.js";
 import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
+import { isEnabled as askIsEnabled } from "./config.js";
 import { AgentRequest, AskResult } from "./types.js";
+import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 export interface AgentVia {
   /** The tool the call came through, e.g. `testManagementAIAgents`. */
@@ -79,4 +85,153 @@ export function indexedAgents(product: string): AgentDoc[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * A one-line pointer from a single-purpose tool to the product's agent tool, e.g.
+ * " Why it failed: testReportingAIAgents.", or "" when that tool is not registered (Ask AI
+ * off, or no agents indexed), so a description never names a missing tool. The tool's own
+ * description still leads, so a plain "list the failed tests" stays on the tool.
+ */
+export function agentPointer(product: string, ask: string): string {
+  if (!hasAgentTool(product)) return "";
+  return ` ${ask}: ${agentToolName(product)}.`;
+}
+
+/** Which agent a result note names, and what it adds over the tool's own data. */
+export interface AgentNote {
+  /** The user's question this note is for, e.g. "why this session failed". */
+  question: string;
+  /** The agent's index name, e.g. "tfa-debug-session". */
+  agent: string;
+  /** What the agent does beyond this result, from its own index description. */
+  adds: string;
+  /** A second agent for a narrower case, e.g. Low Code Automation builds. */
+  alt?: { agent: string; when: string };
+}
+
+/**
+ * A line appended to a single-purpose tool's result, naming the agent that answers the
+ * question the data was probably fetched for. `undefined` when the agent is not reachable,
+ * so a result never names a tool the caller cannot use.
+ *
+ * WHY IN THE RESULT. Claude Code loads tools by name and reads a description only after it
+ * has chosen the tool, so a pointer there arrives too late. The result is read exactly where
+ * the client decides whether to write the answer itself.
+ *
+ * WHY THIS SHAPE. Every note is built here, so the wording stays one routing signal:
+ *   1. a condition on the USER's question: a request for the data itself does not meet it,
+ *      so plain "get me the logs" stays on the tool and nothing is pushed;
+ *   2. the agent and what it adds over this data, taken from its index description so it
+ *      claims nothing the agent does not do;
+ *   3. how to call it, in the agent tool's own words ("verbatim, as `query`").
+ * Only on tools an eval showed being used to do an agent's job; nowhere else.
+ */
+export function agentResultNote(
+  product: string,
+  note: AgentNote,
+): { type: "text"; text: string } | undefined {
+  if (!askIsEnabled()) return undefined;
+  const agents = indexedAgents(product);
+  const handleOf = (name: string) => {
+    const agent = agents.find((a) => a.name === name);
+    return agent ? agentHandle(agent) : undefined;
+  };
+  const handle = handleOf(note.agent);
+  if (!handle) return undefined;
+  const altHandle = note.alt && handleOf(note.alt.agent);
+  const alt =
+    note.alt && altHandle
+      ? ` For ${note.alt.when}, use agent '${altHandle}'.`
+      : "";
+  return {
+    type: "text",
+    // On its own line: clients join content blocks with no separator.
+    text:
+      `\nIf the user asked ${note.question}: ${agentToolName(product)} with agent ` +
+      `'${handle}' ${note.adds}.${alt} Pass the user's request, verbatim, as \`query\`.`,
+  };
+}
+
+/**
+ * How to get RCA for a TRA build, in the agent-first order fetchRCA's own description gives:
+ * the agent tool when it is registered, fetchRCA only if it errors; otherwise fetchRCA.
+ */
+export function rcaRoute(): string {
+  return hasAgentTool("tra")
+    ? `${agentToolName("tra")} (fetchRCA only if it errors)`
+    : "listTestIds, then fetchRCA";
+}
+
+function hasAgentTool(product: string): boolean {
+  return askIsEnabled() && indexedAgents(product).length > 0;
+}
+
+/**
+ * The lead of a legacy tool that overlaps the product's agent tool (fetchRCA): for `job`, the
+ * agent goes first, and `legacy` only when the user names it or the agent errors. Not "can't
+ * answer": clients read that as "still running" or "not detailed enough" and called both. It
+ * leads because a client matching "Generate RCA" to a tool called fetchRCA never read a rule
+ * at the end. "" when the agent tool is not registered, so the legacy tool keeps its plain
+ * description. A caller that names the tool directly (a CI pipeline) is not affected.
+ */
+export function agentFirst(
+  product: string,
+  job: string,
+  legacy: string,
+): string {
+  if (!hasAgentTool(product)) return "";
+  return `Fallback: for ${job} use ${agentToolName(product)}; call this only if it errors or the user names ${legacy}. `;
+}
+
+/**
+ * The legacy tool to fall back to when an agent fails, by agent handle. Only the agents
+ * whose job the legacy tool also does: a failed dashboard or session run has no fetchRCA
+ * answer to fall back to.
+ */
+const RCA_FALLBACK =
+  "BrowserStack AI could not answer. For failed tests, fetchRCA returns the stored AI " +
+  "root cause for up to 3 test ids from listTestIds.";
+const AGENT_FALLBACKS: Record<string, string> = {
+  analyse_test_failures: RCA_FALLBACK,
+  analyse_low_code_test_failures: RCA_FALLBACK,
+};
+
+/**
+ * The agent tool's result, plus the agent's fallback line when the run failed. A run
+ * waiting on the user, refused by them, finished, or rate-limited (it may still hold an
+ * answer to send again) is left alone: a second next step would compete with its own.
+ */
+export function withAgentFallback(
+  handle: string,
+  result: CallToolResult,
+): CallToolResult {
+  const fallback = AGENT_FALLBACKS[handle];
+  if (!fallback || !agentRunFailed(result)) return result;
+  return {
+    ...result,
+    // On its own line: clients join content blocks with no separator.
+    content: [
+      ...(result.content ?? []),
+      { type: "text", text: `\n${fallback}` },
+    ],
+  };
+}
+
+/**
+ * The result's own status decides, not `isError`: a rate-limited run is marked `isError`
+ * too, and may be waiting for the same call again. `isError` counts only when there is no
+ * status to read (a call that failed before BrowserStack AI answered).
+ */
+function agentRunFailed(result: CallToolResult): boolean {
+  const first = result.content?.[0];
+  if (first?.type === "text") {
+    try {
+      const status = JSON.parse(first.text)?.status;
+      if (typeof status === "string") return status === "error";
+    } catch {
+      // Not a status block: fall through to isError.
+    }
+  }
+  return result.isError === true;
 }

@@ -339,7 +339,7 @@ describe("resolveBuild", () => {
     expect(result).toMatchObject({
       buildId: HASHED,
       note: expect.stringContaining(
-        "listTestIds and fetchRCA need a TRA build id",
+        "listTestIds and other tools that take a TRA build id do not apply",
       ),
     });
   });

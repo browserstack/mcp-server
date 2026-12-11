@@ -20,6 +20,7 @@ import { trackMCP } from "../index.js";
 import { BuildIdArgs } from "./rca-agent-utils/types.js";
 import { NEEDS_BUILD_ID } from "./tool-handoff.js";
 import {
+  AgentNote,
   agentFirst,
   agentPointer,
   agentResultNote,
@@ -114,6 +115,14 @@ export async function fetchRCADataTool(
   }
 }
 
+/** TFA and LCA evals answered from the failed-test list without the agent; the note names it. */
+const FAILED_TESTS_NOTE: AgentNote = {
+  question: "why these tests failed",
+  agent: "tfa-triage",
+  adds: "finds each test's root cause, and returns an existing analysis where there is one",
+  alt: { agent: "tfa-lca-triage", when: "a Low Code Automation build" },
+};
+
 export async function listTestIdsTool(
   args: {
     buildId: string;
@@ -156,18 +165,14 @@ export async function listTestIdsTool(
       },
     ];
     if (note) content.push({ type: "text", text: note });
-    // Failed tests asked for: the client is likely about to explain them itself.
-    const asksWhy =
+    // Failed tests asked for and found: the client may be about to explain them itself.
+    const failing =
       (status === TestStatus.FAILED || includeFailureDetail) &&
       testIds.length > 0;
-    const fyi = asksWhy
-      ? agentResultNote(
-          "tra",
-          "tfa-triage",
-          "BrowserStack's test failure agent can explain why these tests failed",
-        )
+    const agentNote = failing
+      ? agentResultNote("tra", FAILED_TESTS_NOTE)
       : undefined;
-    if (fyi) content.push(fyi);
+    if (agentNote) content.push(agentNote);
     return { content };
   } catch (error) {
     logger.error("Error listing test IDs", error);

@@ -106,12 +106,12 @@ describe("RCA Agent Tools", () => {
       expect(parsed).toEqual([101, 102, 103]);
     });
 
-    it("adds the failure agent FYI only when failed tests were asked for and found", async () => {
+    it("adds the failure agent note only when failed tests were asked for and found", async () => {
       const fyi = (r: any) =>
         r.content
           .map((c: any) => c.text)
           .join("")
-          .includes("FYI:");
+          .includes("If the user asked");
 
       (getTestIds as Mock).mockResolvedValue([{ test_id: 1, test_name: "a" }]);
       const failed = await listTestIdsTool(
@@ -119,7 +119,7 @@ describe("RCA Agent Tools", () => {
         mockConfig,
       );
       expect(failed.content.at(-1).text).toMatch(
-        /agent 'analyse_test_failures'.*To work from this data yourself, carry on\.$/s,
+        /^\nIf the user asked why these tests failed: testReportingAIAgents with agent 'analyse_test_failures' .*'analyse_low_code_test_failures'\. Pass the user's request, verbatim, as `query`\.$/s,
       );
 
       expect(fyi(await listTestIdsTool({ buildId: "b" }, mockConfig))).toBe(

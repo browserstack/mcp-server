@@ -14,6 +14,7 @@ import {
   withAgentFallback,
 } from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
+import { withSessionNote } from "../../src/tools/get-failure-logs.js";
 import {
   agentsOf,
   matchAgents,
@@ -404,31 +405,73 @@ describe("the one-line pointer on single-purpose tra tools", () => {
   });
 });
 
-describe("the FYI on single-purpose tra tool results", () => {
+describe("the agent note on single-purpose tra tool results", () => {
   afterEach(() => {
     delete process.env.ASK_BROWSERSTACK_DISABLED;
   });
 
-  it("names the agent tool and handle, and leaves the client its own way on", () => {
-    const note = agentResultNote(
-      "tra",
-      "tfa-debug-session",
-      "BrowserStack's session analysis agent can explain why this session failed",
+  const session = {
+    question: "why this session failed",
+    agent: "tfa-debug-session",
+    adds: "explains it",
+  };
+
+  it("is conditioned on the user's question, names the agent and says how to call it", () => {
+    expect(agentResultNote("tra", session)?.text).toBe(
+      "\nIf the user asked why this session failed: testReportingAIAgents with agent " +
+        "'debug_sessions' explains it. Pass the user's request, verbatim, as `query`.",
     );
-    expect(note?.text).toBe(
-      "\nFYI: BrowserStack's session analysis agent can explain why this session failed: " +
-        "call testReportingAIAgents with agent 'debug_sessions' and the user's request " +
-        "as `query`. To work from this data yourself, carry on.",
+  });
+
+  it("names a second agent for the narrower case", () => {
+    const text = agentResultNote("tra", {
+      question: "why these tests failed",
+      agent: "tfa-triage",
+      adds: "finds the cause",
+      alt: { agent: "tfa-lca-triage", when: "a Low Code Automation build" },
+    })?.text;
+    expect(text).toContain(
+      "'analyse_test_failures' finds the cause. For a Low Code Automation build, " +
+        "use agent 'analyse_low_code_test_failures'.",
     );
+  });
+
+  it("drops a second agent the index does not list, keeping the first", () => {
+    const text = agentResultNote("tra", {
+      ...session,
+      alt: { agent: "no-such-agent", when: "x" },
+    })?.text;
+    expect(text).not.toContain("For x");
+    expect(text).toContain("'debug_sessions'");
   });
 
   it("is absent when askBrowserStackAI is switched off", () => {
     process.env.ASK_BROWSERSTACK_DISABLED = "true";
-    expect(agentResultNote("tra", "tfa-debug-session", "x")).toBeUndefined();
+    expect(agentResultNote("tra", session)).toBeUndefined();
   });
 
   it("is absent for an agent the index does not list", () => {
-    expect(agentResultNote("tra", "no-such-agent", "x")).toBeUndefined();
+    expect(
+      agentResultNote("tra", { ...session, agent: "no-such-agent" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("getFailureLogs with the session agent note", () => {
+  const ok = { content: [{ type: "text" as const, text: "logs" }] };
+
+  it("adds it after the logs", () => {
+    const out = withSessionNote(["sessionLogs"], ok);
+    expect(out.content).toHaveLength(2);
+    expect((out.content[1] as any).text).toMatch(
+      /^\nIf the user asked why this session failed: testReportingAIAgents with agent 'debug_sessions' /,
+    );
+  });
+
+  it("leaves a video-only fetch and an error as they are", () => {
+    expect(withSessionNote(["video"], ok)).toBe(ok);
+    const err = { ...ok, isError: true };
+    expect(withSessionNote(["sessionLogs"], err)).toBe(err);
   });
 });
 

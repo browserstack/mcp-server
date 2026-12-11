@@ -223,9 +223,14 @@ async function learningUsage(auth: Auth): Promise<{
     usage.entries += Number(group.entryCount) || 0;
     byId.set(group.learningId, usage);
   }
-  const usage: Usage = [...byId.values()];
-  if (data.truncated === true || Object.keys(data.moreByRule ?? {}).length)
-    usage.partial = true;
+  const partial =
+    data.truncated === true || Object.keys(data.moreByRule ?? {}).length > 0;
+  // Said on each item too: the array's own flag is lost when it is sent as JSON, and the
+  // memory agent passes each item's fields to its model as given.
+  const usage: Usage = [...byId.values()].map((u) =>
+    partial ? { ...u, countsAreAtLeast: true } : u,
+  );
+  if (partial) usage.partial = true;
   return { usage, entryIdsOf };
 }
 
@@ -1035,14 +1040,20 @@ export const revoke: LocalHandler = async (args, auth) => {
     return answer(resp.status, resp.body);
   // Another save may have linked it since the revoke: delete it only if still unused.
   const { usage } = await learningUsage(auth);
-  if (
-    !usage ||
-    usage.partial ||
-    usage.some((u) => u.learningId === data.learningId)
-  )
+  if (usage?.some((u) => u.learningId === data.learningId))
     return answer(200, {
       ...resp.body,
       data: { ...data, learningDeleted: false },
+    });
+  if (!usage || usage.partial)
+    // Unread usage cannot prove it unused, so it is kept; it still counts in the user's memory.
+    return answer(200, {
+      ...resp.body,
+      data: {
+        ...data,
+        learningDeleted: false,
+        learningKept: `The learning ${data.learningId} was kept: the user's saved decisions could not be ${usage ? "read in full" : "read"}, so whether another one still uses it is unknown. It still counts toward their memory; if the user wants it gone, list it with get_fp_learnings and forget it with revise_fp_learnings.`,
+      },
     });
   const deleted = await deleteLearning(auth, data.learningId);
   return answer(200, {
@@ -1312,18 +1323,16 @@ export const revise: LocalHandler = async (args, auth) => {
         : "The memory agent made no change and asked nothing, so the user's learnings are unchanged. Retry, describing the change in the user's words. To change the sites a learning holds on, resend with learningId and addSites or removeSites. To remove a saved decision that is not a learning (confirmed_real, say), revoke it with revoke_false_positive_feedback.",
     );
   }
-  // As on save, the memory agent's answer is a model's: act only on the user's own FP learnings.
+  // The memory agent has already applied these in the user's own Atlas memory (the token is
+  // theirs). One on a learning not listed before was saved since, by another session: a
+  // delete still has its entries detached (only the user's own entries are touched), and it
+  // is named so the user hears of it.
   const ignored: string[] = [];
   const changes: Record<string, unknown>[] = [];
   const unfinished: string[] = [];
   for (const raw of revision.changes) {
     const change = { ...raw };
-    if (!mine.has(change.id)) {
-      ignored.push(
-        `${change.op} on ${change.id} (not one of the user's learnings)`,
-      );
-      continue;
-    }
+    if (!mine.has(change.id)) ignored.push(`${change.op} on ${change.id}`);
     if (change.op === "delete") {
       // The learning is already gone from Atlas; its entries still need detaching.
       const detached = await detachAll(auth, change.id);
@@ -1347,7 +1356,7 @@ export const revise: LocalHandler = async (args, auth) => {
       changes,
       ...(ignored.length
         ? {
-            ignored: `Not applied in the user's saved decisions: ${ignored.join("; ")}.`,
+            ignored: `Changed by the memory agent, but not one of the learnings read before (saved since, likely in another session): ${ignored.join("; ")}. Tell the user.`,
           }
         : {}),
       ...(unfinished.length

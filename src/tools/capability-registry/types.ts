@@ -240,6 +240,13 @@ export interface Capability {
    * Unset means the product's own `auth`, so every existing index is unaffected.
    */
   auth?: AuthScheme;
+  /**
+   * "mcp": this server answers it itself (a local handler), and no product host serves its
+   * path. It is never sent over HTTP: with no local handler for it, the call is refused,
+   * not sent to a path the product does not have. Other readers of the index check this
+   * rather than calling the path.
+   */
+  served_by?: "mcp";
   mode: Mode;
   entity: string;
   path_params?: WireParam[];

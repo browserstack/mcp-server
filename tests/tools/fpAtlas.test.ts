@@ -6,6 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 const mint = vi.hoisted(() => vi.fn());
+const transport = vi.hoisted(() => vi.fn());
+vi.mock("../../src/lib/central-oauth.js", () => ({
+  fetchTokenTransport: transport,
+}));
 vi.mock("../../src/lib/apiClient.js", () => ({ apiClient: api }));
 vi.mock("../../src/tools/ask-browserstack/central-oauth.js", () => ({
   mintCentralToken: mint,
@@ -28,6 +32,18 @@ const reply = (status: number, data: unknown) => ({ status, data });
 beforeEach(() => {
   vi.resetAllMocks();
   mint.mockResolvedValue("tok");
+  transport.mockReturnValue("transport");
+});
+
+describe("minting the user's token for Atlas", () => {
+  it("gives the mint the Atlas read's budget, not the 15s default", async () => {
+    // On a report the mint sits between the accessibility read and the Atlas read: a slow
+    // auth must not hold the issues back.
+    api.get.mockResolvedValue(reply(200, { items: [] }));
+    await readTeamLearnings(AUTH, ["mem_a"]);
+    expect(transport).toHaveBeenCalledWith(8_000);
+    expect(mint.mock.calls[0][2]).toBe("transport");
+  });
 });
 
 describe("the Atlas memory agent endpoint", () => {

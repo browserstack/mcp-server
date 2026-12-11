@@ -734,12 +734,35 @@ describe("revoke", () => {
       reply(200, { success: true, data: { groups: [], truncated: true } }),
     );
 
-    await revoke(
+    const result = await revoke(
       { path_params: { id: "fp_1" }, body: { reason: "No longer holds" } },
       AUTH,
     );
 
     expect(atlas.deleteLearning).not.toHaveBeenCalled();
+    const data = (result.http_response.body as any).data;
+    expect(data.learningDeleted).toBe(false);
+    // Says why it was kept and how to remove it, or the user's budget fills for no visible reason.
+    expect(data.learningKept).toContain("mem_z");
+    expect(data.learningKept).toContain("read in full");
+    expect(data.learningKept).toContain("revise_fp_learnings");
+  });
+
+  it("says nothing about keeping a learning that another entry still uses", async () => {
+    api.post.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { id: "fp_1", learningId: "mem_a", learningOrphaned: true },
+      }),
+    );
+    api.get.mockResolvedValue(memoryReply());
+
+    const result = await revoke(
+      { path_params: { id: "fp_1" }, body: { reason: "No longer holds" } },
+      AUTH,
+    );
+
+    expect((result.http_response.body as any).data.learningKept).toBeUndefined();
   });
 
   it("keeps a learning other entries still use, and passes a 403 through", async () => {
@@ -1425,23 +1448,73 @@ describe("the learnings", () => {
     expect(data.usageUnknown).toBeTruthy();
   });
 
-  it("applies a revision only to the user's own learnings", async () => {
+  it("tells the memory agent, on each usage item, when the usage read was cut short", async () => {
+    api.get.mockResolvedValue(
+      reply(200, {
+        success: true,
+        data: { groups: GROUPS, moreByRule: { "color-contrast": 3 } },
+      }),
+    );
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [] , question: "Which site?" });
+
+    await revise(
+      { body: { brief: "The user says it no longer holds on shop." } },
+      AUTH,
+    );
+
+    // Sent as JSON: a flag on the array itself would be dropped.
+    const sent = JSON.parse(
+      JSON.stringify(atlas.reviseLearnings.mock.calls[0][1]),
+    );
+    expect(sent.usage.length).toBeGreaterThan(0);
+    for (const item of sent.usage) expect(item.countsAreAtLeast).toBe(true);
+  });
+
+  it("sends no partial mark when the usage read is whole", async () => {
     api.get.mockResolvedValue(memoryReply());
     atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    atlas.reviseLearnings.mockResolvedValue({ kind: "done", changes: [], question: "Which site?" });
+
+    await revise(
+      { body: { brief: "The user says it no longer holds on shop." } },
+      AUTH,
+    );
+
+    for (const item of atlas.reviseLearnings.mock.calls[0][1].usage)
+      expect(item.countsAreAtLeast).toBeUndefined();
+  });
+
+  it("detaches a learning the memory agent forgot that was saved after the list, and names it", async () => {
+    api.get.mockResolvedValue(memoryReply());
+    atlas.listLearnings.mockResolvedValue([{ id: "mem_a", ...LEARNING }]);
+    // Atlas has already deleted it from the user's own memory: its entries must not stay
+    // linked to a learning that is gone.
     atlas.reviseLearnings.mockResolvedValue({
       kind: "done",
-      changes: [{ op: "delete", id: "mem_someone_else" }],
+      changes: [{ op: "delete", id: "mem_saved_since" }],
     });
+    api.post.mockResolvedValue(
+      reply(200, { success: true, data: { detachedEntries: 1 } }),
+    );
 
     const result = await revise(
       { body: { brief: "The user says to forget the shop one." } },
       AUTH,
     );
 
-    expect(api.post).not.toHaveBeenCalled();
-    expect((result.http_response.body as any).data.ignored).toContain(
-      "mem_someone_else",
+    expect(api.post.mock.calls[0][0].url).toContain(
+      "/api/fp-memory/v2/learnings/mem_saved_since/detach",
     );
+    const data = (result.http_response.body as any).data;
+    expect(data.changes[0]).toMatchObject({
+      op: "delete",
+      id: "mem_saved_since",
+      detachedEntries: 1,
+    });
+    expect(data.ignored).toContain("delete on mem_saved_since");
+    expect(data.ignored).toContain("not one of the learnings read before");
+    expect(data.ignored).not.toContain("Not applied");
   });
 
   it("changes a learning's sites directly, adding only the same company's hosts", async () => {

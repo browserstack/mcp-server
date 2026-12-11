@@ -8591,6 +8591,7 @@
         "name": "get_fp_learnings",
         "method": "GET",
         "path": "/api/fp-memory/v2/learnings",
+        "served_by": "mcp",
         "mode": "read",
         "entity": "false_positive_feedback",
         "intent": "List the user's false-positive learnings with the sites, rules and verdicts they are used on.",
@@ -8598,7 +8599,7 @@
           "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
           "Read-only: the memory agent places new learnings on save; change saved ones with revise_fp_learnings.",
           "A learning stays with its usedOnSites; when the user says a pattern holds on another site of the same company too, say so in learningNotes when saving there.",
-          "Learnings are the user's own; no one else reads them.",
+          "Only the user changes their learnings. With group memory, teammates on the same account can read them: a learning's text may show in a teammate's report.",
           "data.usagePartial or data.usageUnknown: the usage shown may be incomplete or missing, so a site not listed or a zero count does not prove a learning is unused there."
         ],
         "returns": [
@@ -8685,6 +8686,7 @@
         "name": "revise_fp_learnings",
         "method": "POST",
         "path": "/api/fp-memory/v2/learnings/revise",
+        "served_by": "mcp",
         "mode": "write",
         "entity": "false_positive_feedback",
         "body": [

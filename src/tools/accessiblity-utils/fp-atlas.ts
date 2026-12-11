@@ -60,7 +60,9 @@ async function headers(auth: Auth): Promise<Record<string, string>> {
     token = mintCentralToken(
       authTokenUrl(),
       { username: auth.username, accessKey: auth.password },
-      fetchTokenTransport(),
+      // The Atlas read's own budget, not the 15s default: on a report the mint sits between
+      // the accessibility read and the Atlas read, and a slow auth must not hold issues back.
+      fetchTokenTransport(ATLAS_TIMEOUT_MS),
     );
     tokens.set(auth, token);
     token.catch(() => tokens.delete(auth));
@@ -200,6 +202,8 @@ export interface LearningUsage {
   verdicts: string[];
   usedOnSites: string[];
   entries: number;
+  /** The read was cut short: this learning may be used on more sites, by more entries. */
+  countsAreAtLeast?: true;
 }
 
 export interface PlaceRequest {

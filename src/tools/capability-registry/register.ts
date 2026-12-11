@@ -1385,6 +1385,16 @@ export function addCapabilityRegistryTools(
         }
 
         const local = deps.localHandlerFor?.(product, capability.name);
+        // Served here only: its path is not the product's, so it is never sent over HTTP.
+        if (!local && capability.served_by === "mcp") {
+          return refuse(
+            "invokeCapability",
+            "capability_not_invocable",
+            `${capability.name ?? capability.path} is served by the BrowserStack MCP server itself and is not available here.`,
+            undefined,
+            identity,
+          );
+        }
         // A capability run here gets its arguments as bind checks and types them, reads
         // included: a misspelled filter is refused, never read as "no filter".
         const localArgs = local

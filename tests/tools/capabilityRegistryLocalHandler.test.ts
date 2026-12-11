@@ -36,11 +36,20 @@ const index = {
           intent: "Read things.",
           query: [{ name: "ruleCodes", type: "string" }],
         },
+        {
+          name: "list_mcp_things",
+          method: "GET",
+          path: "/placeholder/things",
+          served_by: "mcp",
+          mode: "read",
+          entity: "thing",
+          intent: "List things this server keeps.",
+        },
       ],
       entities: {
         thing: {
           description: "A thing",
-          capabilities: ["save_thing", "read_thing"],
+          capabilities: ["save_thing", "read_thing", "list_mcp_things"],
         },
       },
     },
@@ -132,5 +141,23 @@ describe("a capability this server runs itself", () => {
     await invoke({ name: "read_thing" });
     expect(local).not.toHaveBeenCalled();
     expect(sent).toEqual(["GET https://p.example/things"]);
+  });
+
+  it("never sends a capability only this server serves to the product's host", async () => {
+    // Its path is a placeholder: with no local handler for it here, it is refused rather
+    // than sent to a route the product does not have.
+    const { invoke, sent, local } = harness();
+    const answer: any = await invoke({ name: "list_mcp_things" });
+    expect(sent).toEqual([]);
+    expect(local).not.toHaveBeenCalled();
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toContain("served by the BrowserStack MCP server itself");
+  });
+
+  it("runs a capability only this server serves through its local handler", async () => {
+    const { invoke, sent, local } = harness("list_mcp_things");
+    await invoke({ name: "list_mcp_things" });
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
   });
 });

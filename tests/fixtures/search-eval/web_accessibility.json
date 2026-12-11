@@ -1,5 +1,24 @@
 {
   "product": "web_accessibility",
   "note": "Search-eval cases for web_accessibility: a typical user question, and the capability that should answer it. Write the question in the words a user would type, not the capability name. See tests/contract/indexEval.test.ts for the fields. Capabilities with no case are on allowlist.json until the backfill adds one.",
-  "cases": []
+  "cases": [
+    {
+      "group": "fp-memory",
+      "q": "a CI agent saved a false positive pending review, confirm it as mine",
+      "name": "confirm_false_positive_feedback",
+      "maxRank": 1
+    },
+    {
+      "group": "fp-memory",
+      "q": "what has the agent learned about false positives on my sites",
+      "name": "get_fp_learnings",
+      "maxRank": 3
+    },
+    {
+      "group": "fp-memory",
+      "q": "rewrite the false positive learning about decorative images",
+      "name": "revise_fp_learnings",
+      "maxRank": 1
+    }
+  ]
 }

@@ -7839,7 +7839,7 @@
       {
         "name": "submit_false_positive_feedback",
         "method": "POST",
-        "path": "/api/fp-memory/v1/feedback",
+        "path": "/api/fp-memory/v2/feedback",
         "mode": "write",
         "entity": "false_positive_feedback",
         "body": [
@@ -7847,14 +7847,14 @@
             "name": "ruleCode",
             "type": "string",
             "required": true,
-            "description": "The issue's issue_type from fetchAccessibilityIssues, e.g. role-required.",
+            "description": "The issue's issue_type from fetchAccessibilityIssues.",
             "example": "role-required"
           },
           {
             "name": "pageUrl",
             "type": "string",
             "required": true,
-            "description": "The issue's affected_page, an absolute URL; its host is the site the entry applies to."
+            "description": "The issue's affected_page; its host is the entry's site."
           },
           {
             "name": "component",
@@ -7864,14 +7864,19 @@
           {
             "name": "htmlSnippet",
             "type": "string",
-            "description": "The issue's HTML_snippet, as fetchAccessibilityIssues gave it."
+            "description": "The issue's HTML_snippet as given. Required for element and component scope, and always worth sending: a decision kept without a learning needs it."
           },
           {
             "name": "verdict",
             "type": "string",
             "required": true,
-            "values": ["false_positive", "not_applicable", "accepted_risk"],
-            "description": "false_positive unless the user says the issue is real but does not apply, or is a risk they accept."
+            "values": [
+              "false_positive",
+              "not_applicable",
+              "accepted_risk",
+              "confirmed_real"
+            ],
+            "description": "false_positive unless the user says it is real but does not apply (not_applicable) or a risk they accept (accepted_risk); confirmed_real when they say a flagged issue IS real (no learning)."
           },
           {
             "name": "scope",
@@ -7883,75 +7888,79 @@
               "component_family",
               "site_predicate"
             ],
-            "description": "The widest set of elements the user confirmed the root cause holds for. element alone recalls almost nothing on the next report."
+            "description": "The set of elements the user confirmed the reason holds for."
           },
           {
-            "name": "rootCause",
+            "name": "source",
             "type": "string",
             "required": true,
-            "minLength": 20,
-            "description": "Why the rule is wrong, in terms of how the element is built (e.g. its role is set inside its shadow root), not only that it works for the user."
+            "values": [
+              "user_confirmed",
+              "user_override",
+              "team_rule",
+              "agent_only"
+            ],
+            "description": "Who decided: the user agreed (user_confirmed), overruled you (user_override), a rules-file line (team_rule), or no person present (agent_only, saved pending review)."
           },
           {
-            "name": "pattern",
-            "type": "object",
-            "required": true,
-            "description": "What identifies the element and its kind. predicate is required; add what you observed.",
-            "fields": [
-              {
-                "name": "predicate",
-                "type": "string",
-                "required": true,
-                "minLength": 10
-              },
-              {
-                "name": "tag",
-                "type": "string"
-              },
-              {
-                "name": "tagPrefix",
-                "type": "string"
-              },
-              {
-                "name": "isCustomElement",
-                "type": "boolean"
-              },
-              {
-                "name": "hasShadowRoot",
-                "type": "boolean"
-              },
-              {
-                "name": "classes",
-                "type": "array"
-              },
-              {
-                "name": "designSystem",
-                "type": "string"
-              }
-            ]
+            "name": "sourceRule",
+            "type": "string",
+            "description": "For team_rule: the line, quoted from ./CLAUDE.md, AGENTS.md or .cursor/rules."
           },
           {
-            "name": "evidence",
-            "type": "object",
-            "description": "What you checked, as {observations: [...]}: computed role, shadow DOM content, screen reader output."
+            "name": "siteScope",
+            "type": "string",
+            "values": [
+              "this_site",
+              "listed_sites",
+              "all_my_sites"
+            ],
+            "default": "this_site",
+            "description": "Which of the user's sites it holds on. listed_sites: also the hosts in sites."
           },
           {
-            "name": "counterExamples",
+            "name": "sites",
             "type": "array",
-            "maxItems": 50,
-            "description": "Similar-looking elements the user says ARE real issues, as short strings; they are never removed."
+            "description": "For listed_sites: other hosts of the same company the user named, e.g. shop.example.com."
           },
           {
             "name": "userStatement",
             "type": "string",
             "required": true,
-            "description": "The user's own words, as they said them."
+            "description": "The user's own words, with their reason. For agent_only, say no person reviewed it."
           },
           {
-            "name": "global",
-            "type": "boolean",
-            "default": false,
-            "description": "True only when the user says it holds on all the account's sites; otherwise it applies to pageUrl's site."
+            "name": "learning",
+            "type": "object",
+            "description": "The pattern, written by you with the user. Required unless verdict is confirmed_real; the memory agent stores it as written or reuses or merges a learning that says the same.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "required": true,
+                "maxLength": 40,
+                "description": "'<rule> · <topic>', e.g. 'role-required · acme header buttons'."
+              },
+              {
+                "name": "text",
+                "type": "string",
+                "required": true,
+                "maxLength": 200,
+                "description": "Which elements, why the rule is wrong about them, and 'Not FP:' the look-alikes that are real. No ids, URLs or selectors."
+              }
+            ]
+          },
+          {
+            "name": "learningNotes",
+            "type": "string",
+            "maxLength": 600,
+            "description": "For the memory agent: the user's reason in their words, whether each 'Not FP' exception came from the user or from you, other sites the user named."
+          },
+          {
+            "name": "overrides",
+            "type": "array",
+            "maxItems": 20,
+            "description": "Teammates' decision or learning ids (strings) from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
           },
           {
             "name": "product",
@@ -7966,27 +7975,100 @@
           {
             "name": "reportReference",
             "type": "string",
-            "description": "The report the issue came from: its scanRunId, buildId or workflowReportId."
+            "description": "The report's scanRunId, buildId or workflowReportId."
           }
         ],
-        "intent": "Save an accessibility issue the user confirmed is a false positive, so later fetchAccessibilityIssues answers filter the same pattern without asking the user again.",
+        "intent": "Save the user's decision about an accessibility issue (a false positive, not applicable, an accepted risk, or confirmed real), so later fetchAccessibilityIssues answers apply it without asking again.",
         "guidance": [
-          "Before saving, inspect the element yourself (open the page if you can, else read the issue's HTML) and write rootCause and pattern.predicate from what you saw: a record that only says the element works for the user matches almost nothing on the next report.",
-          "Propose the widest scope the root cause supports (e.g. component_family for every custom element of one design system) and have the user confirm it; ask them for any similar element that is a real issue and send it in counterExamples.",
-          "Send the issue's fields as fetchAccessibilityIssues gave them; selectors are not taken, as they differ per page.",
-          "warnings in the reply ask you to re-check the scope with the user; resend at the wider scope if they agree.",
-          "A 409 reply means an active entry already covers this rule, site, scope and predicate: nothing was saved, and data.existingId names that entry; tell the user it is already saved."
+          "Propose the scope the user's reason supports and wait for them to confirm it before saving.",
+          "Send learning (and learningNotes) for every decision except confirmed_real. The memory agent decides whether it is new, already stored (reuse) or merged into one of the user's learnings; data.learning says which. Tell the user.",
+          "A 422 starting 'Memory agent:' is a question for the user: ask it, then resubmit with their answer in learningNotes.",
+          "A 409 with data.conflicts: teammates decided the opposite and no decision was saved. Tell the user who decided what and ask; save again with overrides only after the user says to keep theirs. A refusal can still carry data.learningMerged (one of the user's learnings the memory agent already changed, which stays) or data.learningNotRemoved: tell the user.",
+          "With no person present (CI, a bot) use source agent_only: the entry waits for a person to confirm it.",
+          "data.alreadySaved: the user already saved this decision, so no new entry was made; data.learning still says whether the memory agent reused or merged a learning for it.",
+          "Read warnings in the reply (no 'Not FP:' clause, saved without a learning) and tell the user."
         ],
         "returns": [
           "data.id",
           "data.ruleCode",
           "data.docsUrl",
           "data.site",
-          "data.global",
-          "data.activeEntriesForRule",
-          "data.warnings"
+          "data.siteScope",
+          "data.sites",
+          "data.status",
+          "data.learningId",
+          "data.learning",
+          "data.yourEntriesForRuleOnSite",
+          "data.warnings",
+          "data.alreadySaved"
         ],
         "responses": {
+          "200": {
+            "description": "Already saved: data.alreadySaved is true and no new entry was made; data.learning says what the memory agent did with the learning.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "ruleCode": {
+                      "type": "string"
+                    },
+                    "docsUrl": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string"
+                    },
+                    "siteScope": {
+                      "type": "string"
+                    },
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "learningId": {
+                      "type": "string"
+                    },
+                    "learning": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "yourEntriesForRuleOnSite": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "alreadySaved": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "201": {
             "description": "Saved.",
             "schema": {
@@ -8010,10 +8092,33 @@
                     "site": {
                       "type": "string"
                     },
-                    "global": {
-                      "type": "boolean"
+                    "siteScope": {
+                      "type": "string"
                     },
-                    "activeEntriesForRule": {
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "learningId": {
+                      "type": "string"
+                    },
+                    "learning": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "yourEntriesForRuleOnSite": {
                       "type": "integer"
                     },
                     "warnings": {
@@ -8021,23 +8126,26 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "alreadySaved": {
+                      "type": "boolean"
                     }
                   }
                 }
               }
             }
           },
+          "409": {
+            "$response": "FpTeamConflict"
+          },
+          "422": {
+            "$response": "FpFeedbackRejected"
+          },
           "401": {
             "$response": "Unauthorized"
           },
           "403": {
             "$response": "FpMemoryDisabled"
-          },
-          "409": {
-            "$response": "FpFeedbackDuplicate"
-          },
-          "422": {
-            "$response": "FpFeedbackRejected"
           },
           "500": {
             "$response": "InternalServerError"
@@ -8047,50 +8155,54 @@
       {
         "name": "get_false_positive_memory",
         "method": "GET",
-        "path": "/api/fp-memory/v1/memory",
+        "path": "/api/fp-memory/v2/memory",
         "mode": "read",
         "entity": "false_positive_feedback",
         "query": [
           {
             "name": "ruleCodes",
             "type": "string",
-            "description": "Comma-separated rule codes (issue_type) to read, at most 200; omit for every rule.",
+            "description": "Comma-separated rule codes (issue_type), at most 200; omit for every rule.",
             "example": "role-required,image-alt"
           },
           {
-            "name": "site",
+            "name": "hosts",
             "type": "string",
-            "description": "A host or page URL: only that site's entries, plus those saved for all sites."
+            "description": "Comma-separated hosts or page URLs, at most 50: only entries for those sites."
+          },
+          {
+            "name": "include",
+            "type": "string",
+            "values": [
+              "team"
+            ],
+            "description": "team: also teammates' entries, with who saved them. Default: only the user's own."
           },
           {
             "name": "limit",
             "type": "integer",
             "minimum": 1,
-            "maximum": 200,
-            "default": 100,
-            "description": "Entries per page, newest first."
-          },
-          {
-            "name": "cursor",
-            "type": "string",
-            "description": "The previous page's data.nextCursor, to read the next page."
+            "maximum": 100,
+            "default": 50,
+            "description": "Learnings per rule returned; the rest are counted in moreByRule."
           }
         ],
-        "intent": "Read the account's saved false positives, grouped by rule with each rule's docs link, to filter accessibility issues with or to find an entry's id.",
+        "intent": "Read the user's saved accessibility decisions, one row per learning and rule with its own words, to apply to issues or to find an entry to revoke or confirm.",
         "guidance": [
-          "fetchAccessibilityIssues already brings the memory for its issues' rules; read here only when it says some entries did not fit, or to find an entry to revoke.",
-          "Apply an entry only to issues of the same rule, on its site unless global, matching its pattern and rootCause, never the selector."
+          "fetchAccessibilityIssues already brings the memory for its issues; read here when it says not all fit, or to find an entry's id.",
+          "Entries are the user's own; teammates' are read only with include=team and are not applied to the user's reports. With group memory (data.groupMemory) reads also return teammates' decisions with savedBy: suggestions for the user, never applied without them."
         ],
         "returns": [
-          "data.rules.ruleCode",
-          "data.rules.docsUrl",
-          "data.rules.entryCount",
-          "data.rules.entries",
-          "data.nextCursor"
+          "data.groups",
+          "data.moreByRule",
+          "data.truncated",
+          "data.teammates",
+          "data.groupMemory",
+          "data.moreTeamByRule"
         ],
         "responses": {
           "200": {
-            "description": "The memory, grouped by rule; newest entries first, one page at a time.",
+            "description": "The user's memory for these rules and sites, one row per learning and rule.",
             "schema": {
               "type": "object",
               "properties": {
@@ -8100,84 +8212,138 @@
                 "data": {
                   "type": "object",
                   "properties": {
-                    "nextCursor": {
-                      "type": ["string", "null"],
-                      "description": "Set when more entries follow: pass it as cursor."
-                    },
-                    "rules": {
+                    "groups": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
+                          "learningId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "learning": {
+                            "type": "string"
+                          },
                           "ruleCode": {
                             "type": "string"
                           },
-                          "docsUrl": {
+                          "verdict": {
                             "type": "string"
                           },
                           "entryCount": {
                             "type": "integer"
                           },
-                          "entries": {
+                          "entryIds": {
                             "type": "array",
                             "items": {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string"
-                                },
-                                "site": {
-                                  "type": "string"
-                                },
-                                "global": {
-                                  "type": "boolean"
-                                },
-                                "verdict": {
-                                  "type": "string"
-                                },
-                                "scope": {
-                                  "type": "string"
-                                },
-                                "rootCause": {
-                                  "type": "string"
-                                },
-                                "pattern": {
-                                  "type": "object"
-                                },
-                                "counterExamples": {
-                                  "type": "array"
-                                },
-                                "userStatement": {
-                                  "type": "string"
-                                },
-                                "pageUrl": {
-                                  "type": "string"
-                                },
-                                "component": {
-                                  "type": "string"
-                                },
-                                "htmlSnippet": {
-                                  "type": "string"
-                                }
-                              }
+                              "type": "string"
                             }
+                          },
+                          "scopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "sites": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "savedByYou": {
+                            "type": "boolean"
+                          },
+                          "savedBy": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "pendingReview": {
+                            "type": "integer"
+                          },
+                          "examples": {
+                            "type": "array"
+                          },
+                          "element": {
+                            "type": "object"
+                          },
+                          "pendingLearning": {
+                            "type": "object"
+                          },
+                          "hiddenOn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "disagreesWithYou": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          },
+                          "conflictsWith": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          },
+                          "userStatement": {
+                            "type": "string",
+                            "description": "Group memory: a teammate's reason, in their words."
                           }
                         }
                       }
+                    },
+                    "moreByRule": {
+                      "type": "object"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "teammates": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "authors": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "groupMemory": {
+                      "type": "boolean"
+                    },
+                    "moreTeamByRule": {
+                      "type": "object"
                     }
                   }
                 }
               }
             }
           },
+          "422": {
+            "description": "Too many rule codes or hosts, or a host that cannot be read."
+          },
           "401": {
             "$response": "Unauthorized"
           },
           "403": {
             "$response": "FpMemoryDisabled"
-          },
-          "422": {
-            "description": "Invalid limit, or a cursor that is not an entry of the account."
           },
           "500": {
             "$response": "InternalServerError"
@@ -8187,7 +8353,7 @@
       {
         "name": "revoke_false_positive_feedback",
         "method": "POST",
-        "path": "/api/fp-memory/v1/feedback/{id}/revoke",
+        "path": "/api/fp-memory/v2/feedback/{id}/revoke",
         "mode": "write",
         "entity": "false_positive_feedback",
         "path_params": [
@@ -8199,11 +8365,35 @@
             "example": "fp_Ab12Cd34Ef56"
           }
         ],
-        "intent": "Remove a saved false positive the user no longer agrees with, so the issues it covered show again in later reports.",
-        "guidance": [
-          "Revoked entries are kept on the account's side but no longer returned or applied; there is no undo, so save a new entry instead if the user changes their mind."
+        "body": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true,
+            "minLength": 10,
+            "description": "Why it no longer holds, in the user's words."
+          },
+          {
+            "name": "restoreTeammates",
+            "type": "boolean",
+            "description": "True: show again the teammates' decisions this entry went against."
+          }
         ],
-        "returns": ["data.id", "data.status"],
+        "intent": "Remove a saved decision the user no longer agrees with, so the issues it covered show again in later reports.",
+        "guidance": [
+          "Only the user who saved an entry can revoke it (a 403 names them); a teammate who disagrees saves their own confirmed_real entry.",
+          "Anyone on the account may revoke an entry pending review.",
+          "learningDeleted: no other entry used its learning, so it was removed from the user's memory too.",
+          "Group memory: overridesKept says the teammates' decisions this entry went against stay hidden from the user. Ask whether to show them again; if yes, revoke the same id again with restoreTeammates (it works on an entry already revoked)."
+        ],
+        "returns": [
+          "data.id",
+          "data.status",
+          "data.learningOrphaned",
+          "data.learningDeleted",
+          "data.overridesKept",
+          "data.overridesRemoved"
+        ],
         "responses": {
           "200": {
             "description": "Revoked.",
@@ -8221,6 +8411,452 @@
                     },
                     "status": {
                       "type": "string"
+                    },
+                    "learningId": {
+                      "type": "string"
+                    },
+                    "learningOrphaned": {
+                      "type": "boolean"
+                    },
+                    "learningDeleted": {
+                      "type": "boolean"
+                    },
+                    "overridesKept": {
+                      "type": "integer"
+                    },
+                    "overridesRemoved": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No live entry with this id in the account (with restoreTeammates: nor one of the user's own revoked entries)."
+          },
+          "422": {
+            "description": "No reason, or one too short to say why."
+          },
+          "401": {
+            "$response": "Unauthorized"
+          },
+          "403": {
+            "$response": "FpMemoryDisabled"
+          },
+          "500": {
+            "$response": "InternalServerError"
+          }
+        }
+      },
+      {
+        "name": "confirm_false_positive_feedback",
+        "method": "POST",
+        "path": "/api/fp-memory/v2/feedback/{id}/confirm",
+        "mode": "write",
+        "entity": "false_positive_feedback",
+        "path_params": [
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "The entry's id (fp_…), from the memory or the save reply.",
+            "example": "fp_Ab12Cd34Ef56"
+          }
+        ],
+        "body": [
+          {
+            "name": "userStatement",
+            "type": "string",
+            "description": "The person's own words confirming it, with their reason."
+          },
+          {
+            "name": "learning",
+            "type": "object",
+            "description": "The learning the person approved: the agent's pending one as shown, or as they corrected it.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "required": true,
+                "maxLength": 40,
+                "description": "'<rule> · <topic>', e.g. 'role-required · acme header buttons'."
+              },
+              {
+                "name": "text",
+                "type": "string",
+                "required": true,
+                "maxLength": 200,
+                "description": "Which elements, why the rule is wrong about them, and 'Not FP:' the look-alikes that are real. No ids, URLs or selectors."
+              }
+            ]
+          },
+          {
+            "name": "learningNotes",
+            "type": "string",
+            "maxLength": 600,
+            "description": "For the memory agent: the person's reason in their words."
+          },
+          {
+            "name": "learningId",
+            "type": "string",
+            "description": "Instead of learning: one of the person's learnings that already describes it."
+          },
+          {
+            "name": "overrides",
+            "type": "array",
+            "maxItems": 20,
+            "description": "Teammates' decision or learning ids (strings) from a 409 conflict, once the user chose to go against them; they are then hidden for this user here."
+          }
+        ],
+        "intent": "Confirm, as a person, an entry an agent saved with no person present (pending review): it becomes theirs and is applied.",
+        "guidance": [
+          "Show the person the pending learning first; send it only as they approved it. Without a learning the entry applies to its own element only.",
+          "The memory agent places the approved learning as for a save (data.learning says how). A 409 with data.conflicts: teammates decided the opposite; ask the person, and confirm again with overrides only after they say to keep it."
+        ],
+        "returns": [
+          "data.id",
+          "data.status",
+          "data.source",
+          "data.learningId",
+          "data.learning"
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "learningId": {
+                      "type": "string"
+                    },
+                    "learning": {
+                      "type": "object",
+                      "properties": {
+                        "action": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entry pending review with this id in the account."
+          },
+          "409": {
+            "$response": "FpTeamConflict"
+          },
+          "401": {
+            "$response": "Unauthorized"
+          },
+          "403": {
+            "$response": "FpMemoryDisabled"
+          },
+          "500": {
+            "$response": "InternalServerError"
+          }
+        }
+      },
+      {
+        "name": "get_fp_learnings",
+        "method": "GET",
+        "path": "/api/fp-memory/v2/learnings",
+        "served_by": "mcp",
+        "mode": "read",
+        "entity": "false_positive_feedback",
+        "intent": "List the user's false-positive learnings with the sites, rules and verdicts they are used on.",
+        "guidance": [
+          "Served by this MCP server from the user's BrowserStack AI memory, not by an Accessibility endpoint.",
+          "Read-only: the memory agent places new learnings on save; change saved ones with revise_fp_learnings.",
+          "A learning stays with its usedOnSites; when the user says a pattern holds on another site of the same company too, say so in learningNotes when saving there.",
+          "Only the user changes their learnings. With group memory, teammates on the same account can read them: a learning's text may show in a teammate's report.",
+          "data.usagePartial or data.usageUnknown: the usage shown may be incomplete or missing, so a site not listed or a zero count does not prove a learning is unused there."
+        ],
+        "returns": [
+          "data.items",
+          "data.usagePartial",
+          "data.usageUnknown"
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's learnings.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "usedOnSites": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "rules": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "entries": {
+                            "type": "integer"
+                          },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "usagePartial": {
+                      "type": "string"
+                    },
+                    "usageUnknown": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The user's BrowserStack AI memory could not be read, or is off for them."
+          },
+          "401": {
+            "$response": "Unauthorized"
+          },
+          "403": {
+            "$response": "FpMemoryDisabled"
+          },
+          "500": {
+            "$response": "InternalServerError"
+          }
+        }
+      },
+      {
+        "name": "revise_fp_learnings",
+        "method": "POST",
+        "path": "/api/fp-memory/v2/learnings/revise",
+        "served_by": "mcp",
+        "mode": "write",
+        "entity": "false_positive_feedback",
+        "body": [
+          {
+            "name": "brief",
+            "type": "string",
+            "required": true,
+            "minLength": 10,
+            "maxLength": 600,
+            "description": "What the user wants changed about their learnings and why, in their words."
+          },
+          {
+            "name": "learningId",
+            "type": "string",
+            "description": "The learning to change, when you know which. Required with addSites/removeSites."
+          },
+          {
+            "name": "learning",
+            "type": "object",
+            "description": "The new text when the change rewrites a learning; stored as given.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "required": true,
+                "maxLength": 40,
+                "description": "'<rule> · <topic>'."
+              },
+              {
+                "name": "text",
+                "type": "string",
+                "required": true,
+                "maxLength": 200,
+                "description": "Which elements, why the rule is wrong, and 'Not FP:' real look-alikes."
+              }
+            ]
+          },
+          {
+            "name": "addSites",
+            "type": "array",
+            "description": "Hosts the user confirmed the learning also holds on (same company), e.g. shop.example.com."
+          },
+          {
+            "name": "removeSites",
+            "type": "array",
+            "description": "Hosts the learning should stop holding on; its entries saved there are revoked."
+          }
+        ],
+        "intent": "Widen, narrow, correct, merge or forget the user's false-positive learnings, or change the sites one holds on.",
+        "guidance": [
+          "This can forget (delete) a learning when the user asks for it: say so in change_summary. Changes apply only to the user's own learnings; sites are added only within the same company.",
+          "Served by this MCP server with the user's BrowserStack AI memory, not by an Accessibility endpoint.",
+          "Send what the user wants changed in their words; write the new title and text yourself when the change rewrites a learning.",
+          "To change the sites a learning holds on, send learningId with addSites or removeSites (hosts the user named); change its text in a separate call.",
+          "The reply lists what changed: entries linked to a rewritten learning follow its new text; a forgotten learning's entries apply to their own element only (revoke them too if they no longer hold); sites removed from a learning revoke the entries saved on them.",
+          "A question in the reply is for the user: ask it before resending."
+        ],
+        "returns": [
+          "data.changes",
+          "data.summary",
+          "data.question",
+          "data.note",
+          "data.ignored",
+          "data.unfinished"
+        ],
+        "responses": {
+          "200": {
+            "description": "Revised, or a question for the user: data.changes lists what was applied. success is false when part of it was not finished: data.unfinished names it (for a forgotten learning, the delete is applied and detachError says its entries were not detached), so report that part separately.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "op": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "sites": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "entries": {
+                            "type": "object",
+                            "description": "For addSites/removeSites: the result of the change in the user's saved decisions, or error if it was not applied.",
+                            "properties": {
+                              "learningId": {
+                                "type": "string"
+                              },
+                              "entriesChanged": {
+                                "type": "integer"
+                              },
+                              "entriesRevoked": {
+                                "type": "integer"
+                              },
+                              "duplicatesRevoked": {
+                                "type": "integer"
+                              },
+                              "sites": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "error": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "detachedEntries": {
+                            "type": "integer"
+                          },
+                          "detachError": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "ignored": {
+                      "type": "string"
+                    },
+                    "unfinished": {
+                      "type": "string"
                     }
                   }
                 }
@@ -8234,10 +8870,16 @@
             "$response": "FpMemoryDisabled"
           },
           "404": {
-            "description": "No active entry with this id in the account."
+            "description": "The learning is not one of the user's."
           },
-          "500": {
-            "$response": "InternalServerError"
+          "422": {
+            "description": "The revision was refused: the reason says why."
+          },
+          "502": {
+            "description": "The memory agent's answer could not be applied."
+          },
+          "503": {
+            "description": "The user's BrowserStack AI memory could not be read or written; retry."
           }
         }
       },
@@ -12308,7 +12950,7 @@
           "data.meta is the report; data.assistiveTests lists each assisted test (atType names the kind of assisted test, scope says whole page or a component, pageCount the pages it covered); the issues sit under data[<customId of that test>] as rules, each with nodes (the elements).",
           "Hidden issues stay in the payload with impact null; leave them out of counts the way the dashboard does.",
           "To hide an issue from this report use hide_issues or bulk_hide_issue_components with test_type AssistiveTest. Assisted Test issues have no needs-review step.",
-            "404 'Report Not Found': no such report in the caller's account. 403: the role lacks builds view."
+          "404 'Report Not Found': no such report in the caller's account. 403: the role lacks builds view."
         ],
         "returns": [
           "data.meta",
@@ -13340,7 +13982,7 @@
       "false_positive_feedback": {
         "entity": "false_positive_feedback",
         "title": "False-positive feedback",
-        "description": "One issue pattern a user confirmed is not a real problem, saved per rule to filter it from later reports.",
+        "description": "One user's decision about an issue pattern on their sites (false positive, accepted risk, real…), linked to a learning in their memory.",
         "aliases": [
           "false positive",
           "false positive memory",
@@ -13354,11 +13996,15 @@
         "capabilities": [
           "submit_false_positive_feedback",
           "get_false_positive_memory",
-          "revoke_false_positive_feedback"
+          "revoke_false_positive_feedback",
+          "confirm_false_positive_feedback",
+          "get_fp_learnings",
+          "revise_fp_learnings"
         ],
         "key_facts": [
-          "The memory belongs to the account: every user's agent reads it. An entry applies to the site it was saved on, or to all sites when global.",
-          "fetchAccessibilityIssues already brings the memory for the rules of the issues it answers with."
+          "Entries are per user: each user's reports apply only their own; an entry an agent saved with no person present waits for any person on the account to confirm it.",
+          "The pattern lives in a learning (≤200 chars) in the user's BrowserStack AI memory; one learning can back several entries.",
+          "fetchAccessibilityIssues already brings the memory for the rules and sites of the issues it answers with."
         ]
       }
     },
@@ -14132,15 +14778,46 @@
         }
       },
       "FpFeedbackRejected": {
-        "description": "The feedback was not saved: unknown rule, a root cause or predicate too thin to match later issues by, a pageUrl without a host, or the rule already holds 1000 entries. error says which.",
+        "description": "Not saved: unknown rule, a missing snippet or quoted rule line, a learning that backs another verdict or rule, a pageUrl without a host, or a cap reached (5,000 entries per user, 20,000 per account). error says which.",
         "schema": {
           "$schema": "Failure"
         }
       },
       "FpFeedbackDuplicate": {
-        "description": "Not saved: an active entry already covers the same rule, site (or all sites), scope and predicate. data.existingId names it.",
+        "description": "Not saved: the user already saved this decision for the same rule, sites, scope and learning (or element). data.existingId names it.",
         "schema": {
           "$schema": "Failure"
+        }
+      },
+      "FpTeamConflict": {
+        "description": "Not saved: the user already saved this decision (data.existingId), or teammates decided the opposite about the same elements (data.conflicts: their decision or learning ids and who saved them). error says which.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "existingId": {
+                  "type": "string"
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "error": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

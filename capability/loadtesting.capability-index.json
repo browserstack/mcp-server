@@ -361,7 +361,8 @@
         "guidance": [
           "metrics accepts dotted names or @ aliases; @vitals / @all expand to metric sets.",
           "windowRuns bounds how many recent runs are aggregated.",
-          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window."
+          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window.",
+          "@all excludes WebSocket metrics: add @websocket (or websocket.* names) for WebSocket series. A neutral trend is a change in load size: do not report it as a degradation or an improvement."
         ],
         "returns": [
           "metrics"
@@ -627,7 +628,11 @@
           "elapsedSec",
           "remainingSec",
           "pollAfterSeconds",
-          "slaBreachFlags"
+          "slaBreachFlags",
+          "executionStatus",
+          "result",
+          "displayStatus",
+          "resultReason"
         ],
         "responses": {
           "200": {
@@ -826,7 +831,9 @@
           "Answer a scoped question with the narrowest slice instead of the whole report: one metric → metrics=; error breakdown → errorCategory= (or slaOnly=true); a time window → sinceIso/untilIso; slowest transaction → detail=per-txn with groupBy=transaction and topN.",
           "One call with the right params returns everything for that question — do not re-fetch the same run with the same params. Fetch the full report (view=full / detail=full) only when the user explicitly asks for the raw or complete report.",
           "A plain 'summarize this run' / 'give me a summary' request is answered by getLoadTestInsightSummary, NOT this endpoint. Only call this when the user asks for specific KPIs, SLA verdicts, web vitals, transactions, or the raw/complete report.",
-          "durationSec is the run's wall-clock length in WHOLE SECONDS. When presenting it to the user, render it as minutes and seconds (e.g. 330 -> '5m 30s', 90 -> '1m 30s', 45 -> '45s'), not as a raw seconds count; keep the raw seconds only for calculations."
+          "durationSec is the run's wall-clock length in WHOLE SECONDS. When presenting it to the user, render it as minutes and seconds (e.g. 330 -> '5m 30s', 90 -> '1m 30s', 45 -> '45s'), not as a raw seconds count; keep the raw seconds only for calculations.",
+          "On a k6 script that uses WebSocket, k6 checks carry no protocol, so runSummary.assertions.byProtocol counts them all under all: say so rather than reporting zero WebSocket checks.",
+          "When runSummary.result is high_error (no thresholds set) or passed_high_error (thresholds met), the run's error rate was above the acceptable bar: report runSummary.resultReason, whose message names the cause, rather than inferring it."
         ],
         "returns": [
           "runId",
@@ -838,7 +845,8 @@
           "slaVerdicts",
           "transactions",
           "errorsByCategory",
-          "meta"
+          "meta",
+          "runSummary"
         ],
         "responses": {
           "200": {
@@ -1123,7 +1131,8 @@
           "pctChange is signed (candidate vs baseline); direction/regressed already account for whether higher or lower is better — report those, do not re-derive them. direction \"unknown\" (regressed null) means one or both runs have no value for that metric: report it as missing data, never as no change.",
           "Transaction deltas are computed on one metric: the first metrics entry that has a per-transaction value (latency.*, errors.rate, throughput.*), else latency.p95. groupBy picks the transaction axis.",
           "regressedOnly + pctChangeMin filter to material regressions; regressedOnly applies to transactionDeltas, pctChangeMin to kpiDeltas and transactionDeltas.",
-          "Check warnings before reporting: they name metrics with no data on a run, runs whose SLA thresholds were not evaluated, SLA definitions that changed between the runs, and requested metrics compare cannot serve (e.g. engine.*). Surface any warning to the user."
+          "Check warnings before reporting: they name metrics with no data on a run, runs whose SLA thresholds were not evaluated, SLA definitions that changed between the runs, and requested metrics compare cannot serve (e.g. engine.*). Surface any warning to the user.",
+          "To focus on WebSocket, pass metrics=@websocket or websocket.* names (with metrics omitted, the websocket.* rows are already included when a run used WebSocket). Before reporting an unknown websocket.* row, check webSocketPresence and warnings: one run may not have used WebSocket, or its WebSocket data could not be read. Report a neutral row as a change in load size, not as a regression or an improvement."
         ],
         "returns": [
           "baseline",
@@ -1131,7 +1140,8 @@
           "kpiDeltas",
           "transactionDeltas",
           "slaVerdictChanges",
-          "warnings"
+          "warnings",
+          "webSocketPresence"
         ],
         "responses": {
           "200": {
@@ -1605,7 +1615,8 @@
         "guidance": [
           "metrics accepts dotted names or @ aliases; @vitals / @all expand to metric sets.",
           "windowRuns bounds how many recent runs are aggregated.",
-          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window."
+          "Returns the whole windowed series across metrics in one call — request all needed metrics together; do not call once per metric or re-fetch the same window.",
+          "@all excludes WebSocket metrics: add @websocket (or websocket.* names) for WebSocket series. A neutral trend is a change in load size: do not report it as a degradation or an improvement."
         ],
         "returns": [
           "metrics"
@@ -1657,7 +1668,7 @@
         ],
         "intent": "Discover which metrics, @ aliases and groupBy options a test supports — call this before requesting a report, trend or comparison so metric names are valid.",
         "guidance": [
-          "Depends only on the test's type; cache the result client-side.",
+          "Depends on the test's type and on whether its script uses WebSocket; cache the result per test, client-side.",
           "Use the returned names/aliases in the metrics parameter of report, trends and compare."
         ],
         "returns": [
@@ -2090,7 +2101,7 @@
         "type": "object",
         "properties": {
           "metrics": {
-            "description": "Trend series payload; shape per getLoadTestMetricsManifest."
+            "description": "Trend series payload; shape per getLoadTestMetricsManifest. WebSocket series appear only when websocket.* names or @websocket are requested, in manifest units: websocket.connection.errors.percentage is a percent, 0-100; connect time and session duration are milliseconds; message rates are messages per second; sessions are a count. Points exist only for runs with WebSocket data, and a missing point is not zero: a run that used WebSocket can also lack one when its WebSocket results are not stored yet (they land shortly after the run finishes) or could not be read. sampleSize counts only runs with a point. trend treats websocket.connection.errors.* and websocket.connect.time.* as lower-is-better; websocket.sessions.total, the two message-rate series and websocket.session.duration.p95 track load size, so their trend is stable or neutral (a newer trend value), never improving or degrading."
           }
         }
       },
@@ -2125,6 +2136,26 @@
                 "verdict": {
                   "type": "string",
                   "nullable": true
+                },
+                "executionStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+                },
+                "result": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+                },
+                "displayStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+                },
+                "resultReason": {
+                  "type": "object",
+                  "nullable": true,
+                  "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
                 },
                 "vuHours": {
                   "type": "number",
@@ -2233,6 +2264,26 @@
           },
           "slaBreachFlags": {
             "type": "array"
+          },
+          "executionStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+          },
+          "result": {
+            "type": "string",
+            "nullable": true,
+            "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+          },
+          "displayStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+          },
+          "resultReason": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
           }
         }
       },
@@ -2271,7 +2322,8 @@
             "description": "Run wall-clock duration in whole seconds. Present to the user as minutes + seconds (e.g. 5m 30s)."
           },
           "kpis": {
-            "type": "object"
+            "type": "object",
+            "description": "Metric name -> value for the requested metrics, in the units getLoadTestMetricsManifest lists. websocket.* keys appear only when requested by name or through @websocket (the default selection and @all leave them out), and only for a run that used WebSocket; a metric with no value is absent, never 0. meta.notApplicable gives a reason when the run used no WebSocket, when its WebSocket results were not found or are past the time-range retention, or when the run sent no HTTP requests. Units: websocket.connection.errors.percentage is a percent, 0-100 (unlike errors.rate, a 0-1 ratio); websocket.connect.time.* and websocket.session.duration.p95 are milliseconds; websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg are messages per second; websocket.sessions.total is a count."
           },
           "slaVerdicts": {
             "type": "array"
@@ -2283,7 +2335,45 @@
             "type": "object"
           },
           "meta": {
-            "type": "object"
+            "type": "object",
+            "description": "Response metadata. notApplicable lists requested metrics that do not apply to this run, each as {metric, reason}. Relay each reason as written: some say a retry may help, others that the run had no such traffic or that the data is no longer kept for this run or time range."
+          },
+          "runSummary": {
+            "type": "object",
+            "description": "Run metadata (state, load, thresholds and more). Only the fields that need explaining are listed; the response carries others.",
+            "properties": {
+              "executionStatus": {
+                "type": "string",
+                "nullable": true,
+                "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+              },
+              "result": {
+                "type": "string",
+                "nullable": true,
+                "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+              },
+              "displayStatus": {
+                "type": "string",
+                "nullable": true,
+                "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+              },
+              "resultReason": {
+                "type": "object",
+                "nullable": true,
+                "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
+              },
+              "assertions": {
+                "type": "object",
+                "nullable": true,
+                "description": "k6 checks / JMeter assertions rollup {total, passed, failed, passRate}, not SLA thresholds; passRate is a percent, 0-100. Only on detail=per-txn or full.",
+                "properties": {
+                  "byProtocol": {
+                    "type": "object",
+                    "description": "Present only on runs whose script uses WebSocket: the same checks/assertions split into http, websocket and all buckets, each {total, passed, failed, passRate} with passRate a percent, 0-100. These are not SLA thresholds. JMeter assertions split into http and websocket by sampler; k6 checks carry no protocol, so on k6 every check counts under all. On those runs each assertionsByEndpoint row also carries its protocol."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -2377,7 +2467,7 @@
           },
           "kpiDeltas": {
             "type": "array",
-            "description": "Per-KPI baseline→candidate deltas.",
+            "description": "Per-KPI baseline→candidate deltas. When kpi is a dimension and at least one run used WebSocket, websocket.* rows are appended after the other rows, in manifest order and manifest units: websocket.connection.errors.percentage is a percent, 0-100; websocket.connect.time.* and websocket.session.duration.p95 are milliseconds; the websocket.messages.*.rate.avg rows are messages per second; websocket.sessions.total is a count. A row with direction \"unknown\" means one run has no value for it.",
             "items": {
               "type": "object",
               "properties": {
@@ -2410,9 +2500,10 @@
                     "improved",
                     "regressed",
                     "unchanged",
-                    "unknown"
+                    "unknown",
+                    "neutral"
                   ],
-                  "description": "\"unknown\" when either run has no value for the metric."
+                  "description": "\"unknown\" when either run has no value for the metric. \"neutral\" is a newer value carried only by websocket.sessions.total, websocket.session.duration.p95, websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg: they track the size of the load profile, not quality, so a change outside the unchanged band is neutral, never improved or regressed."
                 }
               }
             }
@@ -2501,8 +2592,29 @@
           },
           "warnings": {
             "type": "array",
+            "description": "Notes to surface before reporting: metrics with no data on a run (websocket.* names included), SLA thresholds not evaluated or changed between the runs, requested metrics compare cannot serve, and a note when one run's WebSocket data could not be read (its WebSocket deltas are then unknown; trying again in a few minutes may return them).",
             "items": {
               "type": "string"
+            }
+          },
+          "webSocketPresence": {
+            "type": "object",
+            "description": "Present only when at least one of the two runs used WebSocket (absent otherwise): which runs used it, so an unknown websocket.* row can be explained.",
+            "properties": {
+              "presentOn": {
+                "type": "string",
+                "enum": [
+                  "both",
+                  "baseline",
+                  "candidate"
+                ]
+              },
+              "baselineHasWebSocket": {
+                "type": "boolean"
+              },
+              "candidateHasWebSocket": {
+                "type": "boolean"
+              }
             }
           }
         }
@@ -2583,6 +2695,26 @@
                   "type": "string",
                   "nullable": true
                 },
+                "executionStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "How the run executed: queued, running, finalizing, completed, aborted_by_user, stopped_by_failure, timed_out or errored. Present when run verdicts are enabled for the account."
+                },
+                "result": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The completed run's verdict: passed, passed_high_error, failed, high_error, not_evaluated or evaluation_failed. null while the run is queued, running or finalizing, and on a run that did not complete (executionStatus says how it ended). Present when run verdicts are enabled for the account."
+                },
+                "displayStatus": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "The one status word to show: result when there is one, else executionStatus. Present when run verdicts are enabled for the account."
+                },
+                "resultReason": {
+                  "type": "object",
+                  "nullable": true,
+                  "description": "Why the run got its result or ended as it did: {code, message}, plus the error-rate figures on a completed run; relay message to the user. null while the run is in progress. Present when run verdicts are enabled for the account."
+                },
                 "vuHours": {
                   "type": "number",
                   "nullable": true,
@@ -2610,7 +2742,7 @@
         "type": "object",
         "properties": {
           "metrics": {
-            "description": "Trend series payload; shape per getLoadTestMetricsManifest."
+            "description": "Trend series payload; shape per getLoadTestMetricsManifest. WebSocket series appear only when websocket.* names or @websocket are requested, in manifest units: websocket.connection.errors.percentage is a percent, 0-100; connect time and session duration are milliseconds; message rates are messages per second; sessions are a count. Points exist only for runs with WebSocket data, and a missing point is not zero: a run that used WebSocket can also lack one when its WebSocket results are not stored yet (they land shortly after the run finishes) or could not be read. sampleSize counts only runs with a point. trend treats websocket.connection.errors.* and websocket.connect.time.* as lower-is-better; websocket.sessions.total, the two message-rate series and websocket.session.duration.p95 track load size, so their trend is stable or neutral (a newer trend value), never improving or degrading."
           }
         }
       },
@@ -2621,10 +2753,12 @@
             "type": "string"
           },
           "metrics": {
-            "type": "array"
+            "type": "array",
+            "description": "Metrics this test supports, each {name, group, unit, aggregations, groupByOptions}. A test whose script uses WebSocket also lists, in group websocket: websocket.sessions.total (count), websocket.connection.errors.percentage (a percent, 0-100), websocket.connect.time.avg, websocket.connect.time.p90, websocket.connect.time.p95, websocket.connect.time.p99, websocket.connect.time.max, websocket.connect.time.min and websocket.session.duration.p95 (ms, milliseconds), and websocket.messages.sent.rate.avg and websocket.messages.received.rate.avg (msgPerSec, messages per second). On JMeter runs the two message rates count WebSocket frames, Ping/Pong control frames included. groupBy does not accept websocket.* metrics."
           },
           "aliases": {
-            "type": "object"
+            "type": "object",
+            "description": "The @ aliases and the metrics each expands to. A test whose script uses WebSocket also lists @websocket, which expands to its websocket.* metrics. @all does not include them."
           }
         }
       },
@@ -2842,7 +2976,9 @@
           "metrics report",
           "run report",
           "summary",
-          "kpis"
+          "kpis",
+          "websocket",
+          "websocket metrics"
         ],
         "id_convention": "A report is not independently identified — it is addressed by the run's runId (jobId). Fetch it only after a run reaches a terminal state.",
         "parents": [
@@ -2961,7 +3097,8 @@
           "manifest",
           "available metrics",
           "metric names",
-          "aliases"
+          "aliases",
+          "websocket metrics"
         ],
         "id_convention": "Not an instance — a per-testType catalogue of the metric names, @ aliases and groupBy options a test supports. Scoped by testId; fetch once and cache client-side.",
         "parents": [

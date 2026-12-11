@@ -106,6 +106,34 @@ describe("RCA Agent Tools", () => {
       expect(parsed).toEqual([101, 102, 103]);
     });
 
+    it("adds the failure agent FYI only when failed tests were asked for and found", async () => {
+      const fyi = (r: any) =>
+        r.content
+          .map((c: any) => c.text)
+          .join("")
+          .includes("FYI:");
+
+      (getTestIds as Mock).mockResolvedValue([{ test_id: 1, test_name: "a" }]);
+      const failed = await listTestIdsTool(
+        { buildId: "b", status: TestStatus.FAILED },
+        mockConfig,
+      );
+      expect(failed.content.at(-1).text).toMatch(
+        /agent 'analyse_test_failures'.*To work from this data yourself, carry on\.$/s,
+      );
+
+      expect(fyi(await listTestIdsTool({ buildId: "b" }, mockConfig))).toBe(
+        false,
+      );
+
+      (getTestIds as Mock).mockResolvedValue([]);
+      const none = await listTestIdsTool(
+        { buildId: "b", status: TestStatus.FAILED },
+        mockConfig,
+      );
+      expect(fyi(none)).toBe(false);
+    });
+
     it("SUCCESS: defaults includeFailureDetail to undefined when omitted", async () => {
       (getTestIds as Mock).mockResolvedValue([
         { test_id: 101, test_name: "a" },

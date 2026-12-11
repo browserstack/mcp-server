@@ -19,7 +19,11 @@ import { wrapUntrusted } from "../lib/untrusted-content.js";
 import { trackMCP } from "../index.js";
 import { BuildIdArgs } from "./rca-agent-utils/types.js";
 import { NEEDS_BUILD_ID } from "./tool-handoff.js";
-import { agentFirst, agentPointer } from "./ask-browserstack/agent-tools.js";
+import {
+  agentFirst,
+  agentPointer,
+  agentResultNote,
+} from "./ask-browserstack/agent-tools.js";
 import {
   FETCH_RCA_PARAMS,
   GET_BUILD_ID_PARAMS,
@@ -152,6 +156,18 @@ export async function listTestIdsTool(
       },
     ];
     if (note) content.push({ type: "text", text: note });
+    // Failed tests asked for: the client is likely about to explain them itself.
+    const asksWhy =
+      (status === TestStatus.FAILED || includeFailureDetail) &&
+      testIds.length > 0;
+    const fyi = asksWhy
+      ? agentResultNote(
+          "tra",
+          "tfa-triage",
+          "BrowserStack's test failure agent can explain why these tests failed",
+        )
+      : undefined;
+    if (fyi) content.push(fyi);
     return { content };
   } catch (error) {
     logger.error("Error listing test IDs", error);

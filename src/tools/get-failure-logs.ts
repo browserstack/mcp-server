@@ -4,7 +4,10 @@ import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { trackMCP } from "../lib/instrumentation.js";
 import { BrowserStackConfig } from "../lib/types.js";
 import { NEEDS_SESSION_ID } from "./tool-handoff.js";
-import { agentPointer } from "./ask-browserstack/agent-tools.js";
+import {
+  agentPointer,
+  agentResultNote,
+} from "./ask-browserstack/agent-tools.js";
 
 import {
   retrieveNetworkFailures,
@@ -356,7 +359,15 @@ export default function registerGetFailureLogs(
           undefined,
           config,
         );
-        return await getFailureLogs(args, config);
+        const result = await getFailureLogs(args, config);
+        const note = agentResultNote(
+          "tra",
+          "tfa-debug-session",
+          "BrowserStack's session analysis agent can explain why this session failed",
+        );
+        return note && !result.isError
+          ? { ...result, content: [...result.content, note] }
+          : result;
       } catch (error) {
         trackMCP(
           "getFailureLogs",

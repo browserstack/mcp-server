@@ -9,7 +9,11 @@
  * askBrowserStackAI.
  */
 
-import { agentToolName, agentsOf } from "../capability-registry/agents.js";
+import {
+  agentHandle,
+  agentToolName,
+  agentsOf,
+} from "../capability-registry/agents.js";
 import { indexPaths } from "../capability-registry/config.js";
 import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
@@ -92,6 +96,33 @@ export function indexedAgents(product: string): AgentDoc[] {
 export function agentPointer(product: string, ask: string): string {
   if (!hasAgentTool(product)) return "";
   return ` ${ask}: ${agentToolName(product)}.`;
+}
+
+/**
+ * An FYI appended to a single-purpose tool's result, naming the agent that does the fuller
+ * job: `undefined` when the agent is not reachable, so a result never names a missing tool.
+ *
+ * In the result, not only the description: Claude Code loads tools by name and reads a
+ * description only once it has already chosen the tool, so a pointer there arrives too late.
+ * The result is read right where the client decides whether to write the answer itself.
+ * It ends with the client's own way on, so it informs rather than redirects.
+ */
+export function agentResultNote(
+  product: string,
+  agentName: string,
+  job: string,
+): { type: "text"; text: string } | undefined {
+  if (!askIsEnabled()) return undefined;
+  const agent = indexedAgents(product).find((a) => a.name === agentName);
+  if (!agent) return undefined;
+  return {
+    type: "text",
+    // On its own line: clients join content blocks with no separator.
+    text:
+      `\nFYI: ${job}: call ${agentToolName(product)} with agent ` +
+      `'${agentHandle(agent)}' and the user's request as \`query\`. ` +
+      "To work from this data yourself, carry on.",
+  };
 }
 
 /**

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   agentFirst,
   agentPointer,
+  agentResultNote,
   indexedAgents,
   rcaRoute,
   withAgentFallback,
@@ -377,7 +378,6 @@ describe("the one-line pointer on single-purpose tra tools", () => {
   it("is empty for a product with no agents", () => {
     expect(agentPointer("a11y", "Why")).toBe("");
   });
-
   it("rides on listTestIds, fetchBuildInsights and getFailureLogs, after each tool's own job", async () => {
     const { BrowserStackMcpServer } =
       await import("../../src/server-factory.js");
@@ -401,6 +401,34 @@ describe("the one-line pointer on single-purpose tra tools", () => {
     expect(desc("getFailureLogs")).toMatch(
       /^Raw logs or video URL .* Why it failed: testReportingAIAgents\./,
     );
+  });
+});
+
+describe("the FYI on single-purpose tra tool results", () => {
+  afterEach(() => {
+    delete process.env.ASK_BROWSERSTACK_DISABLED;
+  });
+
+  it("names the agent tool and handle, and leaves the client its own way on", () => {
+    const note = agentResultNote(
+      "tra",
+      "tfa-debug-session",
+      "BrowserStack's session analysis agent can explain why this session failed",
+    );
+    expect(note?.text).toBe(
+      "\nFYI: BrowserStack's session analysis agent can explain why this session failed: " +
+        "call testReportingAIAgents with agent 'debug_sessions' and the user's request " +
+        "as `query`. To work from this data yourself, carry on.",
+    );
+  });
+
+  it("is absent when askBrowserStackAI is switched off", () => {
+    process.env.ASK_BROWSERSTACK_DISABLED = "true";
+    expect(agentResultNote("tra", "tfa-debug-session", "x")).toBeUndefined();
+  });
+
+  it("is absent for an agent the index does not list", () => {
+    expect(agentResultNote("tra", "no-such-agent", "x")).toBeUndefined();
   });
 });
 

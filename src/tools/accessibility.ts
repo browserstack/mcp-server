@@ -120,7 +120,7 @@ import {
   type ScanArgs,
 } from "./accessiblity-utils/scan-rerun.js";
 import { CallerError } from "../lib/error.js";
-import { markCallerFault } from "../lib/upstream-status.js";
+import { markCallerFault, markUpstreamFault } from "../lib/upstream-status.js";
 
 interface FormAuthArgs {
   name: string;
@@ -952,7 +952,10 @@ async function fetchAccessibilityIssues(
       source = await reportFetcher.findScanRun(source);
     }
     if (source.kind === "scan") {
-      return compareScanRuns(source, compareWith, config, context);
+      return compareScanRuns(source, compareWith, config, context, cursor, {
+        pageUrl,
+        exportTaskId,
+      });
     }
     if (source.kind === "build") {
       return compareWebBuilds(
@@ -1336,6 +1339,8 @@ async function compareScanRuns(
   compareWith: string,
   config: BrowserStackConfig,
   context?: ScanProgressContext,
+  cursor = 0,
+  page: { pageUrl?: string; exportTaskId?: string } = {},
 ): Promise<CallToolResult> {
   const reportFetcher = await initializeReportFetcher(config);
   const named =
@@ -1365,13 +1370,99 @@ async function compareScanRuns(
       source.scanId,
       source.scanRunId,
     );
-    if (!previous) {
+    if (previous.kind === "first") {
+      // Nothing to compare is an answer, not a failure: the run read on its own, with the
+      // caller's paging. Its issues are not labelled new, which the fix workflow would read as
+      // regressions to revert. That read may hold no issues (an export still pending, a run
+      // that failed), and says so itself, so the note does not promise any.
+      const issues = await fetchAccessibilityIssues(
+        source,
+        config,
+        cursor,
+        context,
+        undefined,
+        page,
+      );
+      const notes = [
+        ...preface,
+        `Not compared: run ${source.scanRunId} is the first run of scan ${source.scanId}, so it has no earlier run, and none of its issues can be called resolved, new or still open. Below is what reading this run on its own returns. If this run was a re-run to verify fixes, those fixes are not verified: this is a different scan from the one the issues came from.`,
+      ];
+      return {
+        ...issues,
+        content: [
+          ...notes.map((text) => ({
+            type: "text" as const,
+            text: `${text}\n`,
+          })),
+          ...(issues.content ?? []),
+        ],
+      };
+    }
+    if (previous.kind === "notInList") {
+      // A run the scan answers for is its own, only not listed yet (one just started); a run
+      // it answers 404 for is another scan's, the caller's to correct. Any other failed
+      // read says nothing about the run, and is attributed by its status.
+      const { httpStatus, status } = await reportFetcher.scanRunStatus(
+        source.scanId,
+        source.scanRunId,
+      );
+      if (status !== undefined && PROCESSING_STATUSES.has(status)) {
+        return notReadyToCompare(
+          `Run ${source.scanRunId} of Website Scanner scan ${source.scanId}`,
+          status,
+          preface,
+        );
+      }
+      if (httpStatus === 404) {
+        markCallerFault();
+        return createErrorResponse(
+          `Run ${source.scanRunId} is not a run of scan ${source.scanId}, so nothing was compared. Pass a scanRunId of this scan, or the run's report link.`,
+        );
+      }
+      if (status === undefined) {
+        // A 2xx without a status is the product's own failure; any other status is
+        // attributed as recorded.
+        if (httpStatus >= 200 && httpStatus < 300) markUpstreamFault();
+        return createErrorResponse(
+          `Could not read the status of run ${source.scanRunId} of scan ${source.scanId} (${httpStatus ? `HTTP ${httpStatus}` : "no answer"}), and the run is not in the scan's run list, so nothing was compared. Try again, or pass the earlier run's scanRunId as compareWith.`,
+        );
+      }
+      // A finished run of the scan that its fully read run list leaves out: the product's
+      // list and its status disagree.
+      markUpstreamFault();
       return createErrorResponse(
-        `Run ${source.scanRunId} is the first run of scan ${source.scanId}; there is no earlier run to compare it with.`,
+        `Run ${source.scanRunId} of scan ${source.scanId} (status: ${status}) is not in the scan's run list yet, so the run before it is not known and nothing was compared. Try again in a few minutes, or pass the earlier run's scanRunId as compareWith.`,
       );
     }
-    before = String(previous.id);
-    beforeDate = previous.scanDate;
+    if (previous.kind === "unreadable") {
+      // Attributed by the status of the page that failed, as any read is. What to do next
+      // depends on why the list stopped: a retry only helps a failure that can pass.
+      const { status } = previous;
+      const unknownPrevious = `so the run before run ${source.scanRunId} is not known and nothing was compared`;
+      // A page that answered 2xx without its runs: the product's failure, as a 5xx is.
+      if (status !== undefined && status >= 200 && status < 300)
+        markUpstreamFault();
+      if (status === undefined) {
+        return createErrorResponse(
+          `Scan ${source.scanId} has more runs than are read here, and the run before run ${source.scanRunId} is not among those read, so nothing was compared. Pass the earlier run's scanRunId as compareWith.`,
+        );
+      }
+      if (status === 403 || status === 404) {
+        return createErrorResponse(
+          `The run list of scan ${source.scanId} answered HTTP ${status}: the scan was not found, or is not visible to this account, ${unknownPrevious}. Check the scanId, or pass the run's report link.`,
+        );
+      }
+      if (status === 401) {
+        return createErrorResponse(
+          `The run list of scan ${source.scanId} answered HTTP 401: the BrowserStack username and access key were not accepted, ${unknownPrevious}. Check the credentials this server is configured with.`,
+        );
+      }
+      return createErrorResponse(
+        `Could not read the whole run list of scan ${source.scanId} (HTTP ${status}), ${unknownPrevious}. Try again, or pass the earlier run's scanRunId as compareWith.`,
+      );
+    }
+    before = String(previous.run.id);
+    beforeDate = previous.run.scanDate;
     againstPrevious = true;
   } else {
     const other = await scanRunToCompare(reportFetcher, source, compareWith);

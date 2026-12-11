@@ -750,7 +750,8 @@ export function addAskBrowserStackAITool(
     const toolName = via?.tool ?? "askBrowserStackAI";
     // The product the question is for, so the row can be sliced by product like a
     // capability call's; without it every askBrowserStackAI row read as no product.
-    track(toolName, { product });
+    // Through an agent tool, the agent too: usage and failures are per agent, not per door.
+    track(toolName, via ? { product, agent: via.handle } : { product });
     // Through a product's agent tool, its own next call is that tool again.
     const render = (payload: AskResult): CallToolResult =>
       toResult(via ? viaAgentTool(payload, via) : payload);

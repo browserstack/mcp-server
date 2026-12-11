@@ -149,7 +149,7 @@ describe("getTMBaseURL — account region", () => {
   });
 
   it.each([undefined, "us", "unknown"])(
-    "%s keeps the US → EU → IN probe",
+    "%s keeps the US → EU → UK → IN → AU probe",
     async (region) => {
       const { apiClient, getTMBaseURL } = await loadWithRegion(region);
       (apiClient.get as any)

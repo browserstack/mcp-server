@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CallerError, HttpError } from "../../src/lib/error.js";
 import {
+  UpstreamScope,
+  withUpstreamScope,
+} from "../../src/lib/upstream-status.js";
+import {
   MAX_FILES,
   UploadError,
   readUploadFile,
@@ -308,6 +312,21 @@ describe("uploadFiles", () => {
     const error = await uploadFiles(["notes.md"], deps(impl)).catch((e) => e);
     expect(error).toBeInstanceOf(HttpError);
     expect(error.status).toBe(503);
+  });
+
+  it("files a storage refusal as upstream's, not the account's", async () => {
+    const { impl } = fakeFetch({
+      put: new Response("AccessDenied", { status: 403 }),
+    });
+    const scope: UpstreamScope = {};
+    const error = await withUpstreamScope(scope, () =>
+      uploadFiles(["notes.md"], deps(impl)),
+    ).catch((e) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.status).toBe(403);
+    expect(error).not.toBeInstanceOf(CallerError);
+    expect(scope.upstreamFault).toBe(true);
+    expect(scope.callerFault).toBeUndefined();
   });
 
   it("does not call a slot this server will not use the caller's", async () => {

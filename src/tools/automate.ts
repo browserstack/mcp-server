@@ -41,8 +41,9 @@ export async function fetchAutomationScreenshotsTool(
     );
 
     // The session was run without visual logs: the caller's set-up, not a failure here.
-    // (An empty result once also came from a parsing bug in our own log reader, fixed
-    // in #545; the log is now read in full, so empty means nothing was captured.)
+    // The two ways this server could once produce an empty result on its own are closed:
+    // the log is read in full since #545, and screenshot lines whose hosts it does not
+    // trust now throw from the reader instead of arriving here as nothing.
     if (screenshots.length === 0) {
       markCallerFault();
       return {

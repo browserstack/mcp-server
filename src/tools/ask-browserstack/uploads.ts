@@ -11,6 +11,7 @@ import path from "path";
 
 import { CallerError, HttpError } from "../../lib/error.js";
 import { validateUploadPath } from "../../lib/upload-validator.js";
+import { markUpstreamFault } from "../../lib/upstream-status.js";
 
 const MB = 1024 * 1024;
 
@@ -48,8 +49,9 @@ const ATTACHMENT_ID = /^att_[0-9a-f]{32}$/;
 /**
  * A file the caller named cannot be attached as asked: no upload folder, a name that is
  * not there, a type or size BrowserStack AI would not take. The caller's in telemetry.
- * What BrowserStack AI or storage answered is thrown as `HttpError`, with its status,
- * so it is attributed by that status like any other product answer.
+ * What BrowserStack AI answered is thrown as `HttpError`, with its status, so it is
+ * attributed by that status like any other product answer; a storage answer keeps its
+ * status too but is always upstream's.
  */
 export class UploadError extends CallerError {}
 
@@ -97,7 +99,10 @@ export function readUploadFile(
       allowedBaseDir: baseDir,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    // Only the validator's own refusals are the caller's; anything else it lets
+    // through is a fault here and keeps its class.
+    if (!(error instanceof CallerError)) throw error;
+    const message = error.message;
     // The validator refuses anything that does not resolve to a file inside the
     // upload folder with one uniform message (so it cannot be used to probe
     // paths elsewhere). List the folder's actual files instead, which only ever
@@ -221,6 +226,10 @@ async function uploadOne(file: LocalFile, deps: UploadDeps): Promise<string> {
   );
   const put = await fetchImpl(url, { method: "POST", body: form });
   if (!put.ok) {
+    // Storage checks the slot BrowserStack AI signed, never the account: its 4xx (an
+    // expired or mismatched signature) is between the two of them, so the status is
+    // kept for the record but the fault is upstream whatever the number.
+    markUpstreamFault();
     throw new HttpError(
       `Uploading ${file.name} failed (storage answered ${put.status}).`,
       put.status,

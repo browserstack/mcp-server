@@ -43,6 +43,40 @@ describe("startScan surfaces the API's reason when success is false", () => {
     );
     expect(err.message).toContain('{"success":false,"errors":[]}');
   });
+
+  // On 11 Dec 2026 a 200 came back as {success: false, data: null, error: {…}}, and the
+  // user was shown the whole body instead of the reason inside `error`.
+  it("reports the message of an error object", async () => {
+    const err = await start({
+      success: false,
+      data: null,
+      error: { message: "Scan limit reached for your plan", details: ["50"] },
+    }).catch((e: Error) => e);
+    expect(err.message).toBe(
+      "Failed to start scan: Unable to start scan: Scan limit reached for your plan",
+    );
+  });
+
+  it("quotes an error object with no message, not the whole body", async () => {
+    const err = await start({
+      success: false,
+      data: null,
+      error: { code: "SCAN_REFUSED", details: ["x"] },
+    }).catch((e: Error) => e);
+    expect(err.message).toBe(
+      'Failed to start scan: Unable to start scan: {"code":"SCAN_REFUSED","details":["x"]}',
+    );
+  });
+
+  it("joins an errors array of objects by their messages, never [object Object]", async () => {
+    const err = await start({
+      success: false,
+      errors: [{ message: "Bad URL" }, { message: "Bad name" }],
+    }).catch((e: Error) => e);
+    expect(err.message).toBe(
+      "Failed to start scan: Unable to start scan: Bad URL, Bad name",
+    );
+  });
 });
 
 // A refusal whose reason is an object reached the user as "Failed to start scan:

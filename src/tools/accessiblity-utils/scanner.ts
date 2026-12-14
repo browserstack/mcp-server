@@ -402,10 +402,15 @@ export class AccessibilityScanner {
       const data = response.data;
       // A 2xx with success:false carries whatever the product could not do: a bad setting
       // is the caller's, "user info missing" or an internal error is not. Left untagged
-      // until the body says which, so it is not counted as the caller's by default.
+      // until the body says which, so it is not counted as the caller's by default. The
+      // reason can come in `errors` or, as an object, in `error`.
       if (!data.success)
         throw new Error(
-          `Unable to start scan: ${data.errors?.join(", ") || JSON.stringify(data)}`,
+          `Unable to start scan: ${
+            reasonText(data.errors) ||
+            reasonText((data as { error?: unknown }).error) ||
+            JSON.stringify(data)
+          }`,
         );
       return data;
     };

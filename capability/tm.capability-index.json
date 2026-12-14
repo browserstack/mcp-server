@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "8a75ec86_2026-12-09T06:38:28Z",
+  "build_id": "a1af3c78_2026-12-14T06:35:21Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -7161,6 +7161,15 @@
             "name": "build_group_id",
             "type": "integer",
             "json_path": "/test_run/build_group_id"
+          },
+          {
+            "name": "custom_fields",
+            "type": "object",
+            "example": {
+              "12": "Staging"
+            },
+            "json_path": "/test_run/custom_fields",
+            "description": "Test Run field values keyed by the field's numeric id (as a string); the keys are data, not fixed properties. An unknown field id or a value that fails validation is refused with 400, and so is any value for a workspace that does not have Test Run fields."
           },
           {
             "name": "trtc_configuration_mappings",
@@ -27408,7 +27417,7 @@
           {
             "name": "feature",
             "type": "string",
-            "description": "Gherkin Feature text. REQUIRED when template is `test_case_bdd` (422 if blank); refused with 422 on a non-BDD case.",
+            "description": "Gherkin Feature text; optional, BDD cases only (422 otherwise).",
             "json_path": "/test_case/feature"
           },
           {
@@ -27546,7 +27555,7 @@
         "intent": "Create a test case in a folder.",
         "guidance": [
           "Resolve the project's PR-NNN identifier and the destination folder's integer id first; the folder in the path is authoritative and a folder id in the body is ignored.",
-          "Decide the step style before writing: a Gherkin case needs template=test_case_bdd plus feature and scenario and must carry no test_case_steps; a classic case must carry no feature/background/scenario. Either mix is refused with 422, and a template_id whose step_type disagrees is the usual cause.",
+          "Decide the step style before writing: a Gherkin case needs template=test_case_bdd plus scenario (feature is optional) and must carry no test_case_steps; a classic case must carry no feature/background/scenario. Either mix is refused with 422, and a template_id whose step_type disagrees is the usual cause.",
           "status, priority and case_type take the project's DISPLAY values (e.g. 'Active', 'High', 'Functional'), which a workspace can rename or extend — resolve them with get_system_field_values rather than guessing; unknown values are refused with 400.",
           "custom_fields is keyed by display name and an unknown name is dropped without error, so confirm each field exists on the project (get_project_form_fields) and verify the response's custom_fields before reporting them saved.",
           "The response echoes the case with `title` (not name), `steps` as [{step, result}] and `owner` as an email, and carries NO integer id — carry data.test_case.identifier forward for later reads, updates and moves.",
@@ -52229,6 +52238,6 @@
         ]
       }
     },
-    "version": "1.48"
+    "version": "1.49"
   }
 }

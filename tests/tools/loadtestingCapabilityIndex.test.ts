@@ -297,6 +297,14 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(idConvention).not.toContain("per-testType");
       expect(idConvention).toContain("a per-test catalogue");
       expect(idConvention).toContain("whether its newest script uses WebSocket");
+      const entityDesc = lt.entities.metrics.description;
+      expect(entityDesc).not.toContain("per-testType");
+      expect(entityDesc).toContain("The per-test catalogue");
+      expect(entityDesc).toContain("whether its newest script uses WebSocket");
+      expect(guidance("getLoadTestRunReport")).not.toContain("what applies to this test type");
+      expect(guidance("getLoadTestRunReport")).toContain(
+        "see getLoadTestMetricsManifest for what applies to this test.",
+      );
     });
   });
 

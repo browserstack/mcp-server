@@ -283,6 +283,17 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(g).not.toContain("Depends only on the test's type");
       expect(g).toContain("WebSocket");
     });
+
+    // The manifest follows the test's newest script, and an edit keeps the testId,
+    // so a cache keyed by testId must not outlive a script or config change.
+    it("caching guidance ends the cache at a script or config change", () => {
+      const g = guidance("getLoadTestMetricsManifest");
+      const idConvention = lt.entities.metrics.id_convention;
+      expect(g).not.toContain("cache the result per test, client-side.");
+      expect(g).toContain("fetch it again after the test's script or config changes");
+      expect(idConvention).not.toContain("fetch once");
+      expect(idConvention).toContain("fetch it again after the test's script or config changes");
+    });
   });
 
   describe.each([

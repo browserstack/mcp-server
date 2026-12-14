@@ -1668,7 +1668,7 @@
         ],
         "intent": "Discover which metrics, @ aliases and groupBy options a test supports — call this before requesting a report, trend or comparison so metric names are valid.",
         "guidance": [
-          "Depends on the test's type and on whether its script uses WebSocket; cache the result per test, client-side.",
+          "Depends on the test's type and on whether its newest script uses WebSocket; cache it per test, client-side, and fetch it again after the test's script or config changes.",
           "Use the returned names/aliases in the metrics parameter of report, trends and compare."
         ],
         "returns": [
@@ -3100,7 +3100,7 @@
           "aliases",
           "websocket metrics"
         ],
-        "id_convention": "Not an instance — a per-testType catalogue of the metric names, @ aliases and groupBy options a test supports. Scoped by testId; fetch once and cache client-side.",
+        "id_convention": "Not an instance — a per-testType catalogue of the metric names, @ aliases and groupBy options a test supports. Scoped by testId; cache it client-side and fetch it again after the test's script or config changes.",
         "parents": [
           "loadTest"
         ],

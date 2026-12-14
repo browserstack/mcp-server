@@ -25,8 +25,12 @@ export const PROBED_TTL_MS = 5 * 60_000;
 const PROBE_HOSTS: ReadonlyArray<[GrrRegion, string]> = [
   ["us", "https://test-management.browserstack.com"],
   ["eu", "https://test-management-eu.browserstack.com"],
+  ["uk", "https://test-management-uk.browserstack.com"],
   ["in", "https://test-management-in.browserstack.com"],
+  ["au", "https://test-management-au.browserstack.com"],
 ];
+/** A host's answer that is about the account, not the probe: wrong key, no product, forbidden. */
+const REFUSED = new Set([401, 402, 403]);
 const MAX_ENTRIES = 1_000;
 
 interface Lookup {
@@ -65,18 +69,23 @@ export function regionFromToken(token: string): AccountRegion {
   const raw = payload?.user?.grr?.region;
   if (raw === undefined || raw === null || raw === "") return "us";
   const region = String(raw).toLowerCase();
-  return (GRR_REGIONS as readonly string[]).includes(region)
-    ? (region as GrrRegion)
-    : "unknown";
+  if ((GRR_REGIONS as readonly string[]).includes(region)) {
+    return region as GrrRegion;
+  }
+  logger.warn(
+    `BrowserStack auth names a region this server does not know: ${region}`,
+  );
+  return "unknown";
 }
 
 /**
  * The account's region from BrowserStack auth; "refused" when auth rejects the
- * credentials, null when it can't answer or names a region not known here.
+ * credentials, "unlisted" when it names a region not known here, null when it can't
+ * answer.
  */
 async function fromToken(
   config: BrowserStackConfig,
-): Promise<GrrRegion | "refused" | null> {
+): Promise<GrrRegion | "refused" | "unlisted" | null> {
   try {
     const token = await mintCentralToken({
       url: AUTH_TOKEN_URL,
@@ -90,7 +99,7 @@ async function fromToken(
       cacheEnabled: false,
     });
     const region = regionFromToken(token);
-    return region === "unknown" ? null : region;
+    return region === "unknown" ? "unlisted" : region;
   } catch (error) {
     logger.warn(
       `Could not look up the account's region: ${(error as Error)?.message}`,
@@ -108,7 +117,8 @@ async function fromToken(
 
 /**
  * The region whose Test Management host accepts the account; "rejected" when every host
- * answers 401, null when none accepts it for any other reason.
+ * refuses the account itself (401, 402, 403), null when none accepts it for any other
+ * reason (a timeout, a 5xx), which says nothing about the account.
  */
 async function probe(
   config: BrowserStackConfig,
@@ -129,7 +139,7 @@ async function probe(
         raise_error: false,
       });
       if (res.ok) return region;
-      if (res.status === 401) rejected++;
+      if (REFUSED.has(res.status)) rejected++;
       answers.push(`${region} ${res.status}`);
     } catch (error) {
       logger.debug(`Region probe failed for ${host}: ${error}`);
@@ -143,21 +153,28 @@ async function probe(
 interface Answer {
   region: GrrRegion;
   ttl: number;
+  /** The default host for want of an answer, not the account's region: never replaces a known one. */
+  fallback?: true;
 }
 
 /** BrowserStack auth's answer, else a probe's; null when neither names a known region. */
 async function lookUp(config: BrowserStackConfig): Promise<Answer | null> {
   const region = await fromToken(config);
-  if (region && region !== "refused") return { region, ttl: REGION_TTL_MS };
+  if (region && region !== "refused" && region !== "unlisted") {
+    return { region, ttl: REGION_TTL_MS };
+  }
   const probed = await probe(config);
   if (probed && probed !== "rejected") {
     return { region: probed, ttl: PROBED_TTL_MS };
   }
-  // Credentials that auth refuses and every host answers 401 to are wrong, not unlucky:
-  // send the call to the default host so the product reports them, rather than telling
-  // the user to retry. Any other answer keeps the region unknown.
-  return region === "refused" && probed === "rejected"
-    ? { region: "us", ttl: PROBED_TTL_MS }
+  // Auth answered (refusing the key, or naming a region not known here) and every host
+  // refused the account (401, 402, 403): that is about the account, not the lookup, a
+  // wrong key or no Test Management plan, which an Automate-only account never has.
+  // Send the call to the default host so the product reports the real problem, instead
+  // of telling the user to retry a lookup that cannot change. When auth could not be
+  // reached the region stays unknown, and the next call looks up again.
+  return region !== null && probed === "rejected"
+    ? { region: "us", ttl: PROBED_TTL_MS, fallback: true }
     : null;
 }
 
@@ -199,7 +216,7 @@ export function accountRegion(
   };
   entry.pending = lookUp(config).then((answer) => {
     entry.pending = undefined;
-    if (answer === null) {
+    if (answer === null || (answer.fallback && entry.settled)) {
       entry.failedAt = Date.now();
       return entry.settled ?? "unknown";
     }

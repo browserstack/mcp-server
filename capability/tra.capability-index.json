@@ -36,7 +36,9 @@
     "base_urls": [
       "https://api-observability.browserstack.com",
       "https://api-observability-eu.browserstack.com",
-      "https://api-observability-in.browserstack.com"
+      "https://api-observability-uk.browserstack.com",
+      "https://api-observability-in.browserstack.com",
+      "https://api-observability-au.browserstack.com"
     ],
     "probe_path": "/api/v1/access",
     "capabilities": [

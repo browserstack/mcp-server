@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import logger from "../logger.js";
 import { getBrowserStackAuth } from "../lib/get-auth.js";
+import { markUpstreamFault } from "../lib/upstream-status.js";
 import { BrowserStackConfig } from "../lib/types.js";
 import { trackMCP } from "../lib/instrumentation.js";
 import { maybeCompressBase64 } from "../lib/utils.js";
@@ -145,6 +146,9 @@ async function takeAppScreenshot(args: {
       });
     } catch (error) {
       logger.error("Error initializing WebDriver:", error);
+      // The hub did not start the session (a timeout, or its own refusal): the
+      // product's answer, which the WebDriver client reports without an HTTP status.
+      markUpstreamFault();
       throw new Error(
         "Failed to initialize the WebDriver or a timeout occurred. Please try again.",
       );

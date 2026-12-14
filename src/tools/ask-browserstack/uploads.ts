@@ -9,6 +9,7 @@
 import fs from "fs";
 import path from "path";
 
+import { CallerError, HttpError } from "../../lib/error.js";
 import { validateUploadPath } from "../../lib/upload-validator.js";
 
 const MB = 1024 * 1024;
@@ -44,7 +45,13 @@ export const MAX_FILES = 10;
 const LISTED_FILES = 20;
 const ATTACHMENT_ID = /^att_[0-9a-f]{32}$/;
 
-export class UploadError extends Error {}
+/**
+ * A file the caller named cannot be attached as asked: no upload folder, a name that is
+ * not there, a type or size BrowserStack AI would not take. The caller's in telemetry.
+ * What BrowserStack AI or storage answered is thrown as `HttpError`, with its status,
+ * so it is attributed by that status like any other product answer.
+ */
+export class UploadError extends CallerError {}
 
 export interface UploadedFile {
   id: string;
@@ -189,8 +196,9 @@ async function requestSlot(
   const upload = (slot.upload ?? {}) as Record<string, unknown>;
   const id = String(slot.id ?? "");
   const url = String(upload.url ?? "");
+  // Not the caller's: the slot came back in a shape this server does not accept.
   if (!ATTACHMENT_ID.test(id)) {
-    throw new UploadError("BrowserStack AI returned an unusable upload slot.");
+    throw new Error("BrowserStack AI returned an unusable upload slot.");
   }
   assertStorageUrl(url);
   return { id, url, fields: (upload.fields ?? {}) as Record<string, unknown> };
@@ -213,8 +221,9 @@ async function uploadOne(file: LocalFile, deps: UploadDeps): Promise<string> {
   );
   const put = await fetchImpl(url, { method: "POST", body: form });
   if (!put.ok) {
-    throw new UploadError(
+    throw new HttpError(
       `Uploading ${file.name} failed (storage answered ${put.status}).`,
+      put.status,
     );
   }
   return id;
@@ -332,9 +341,7 @@ function assertStorageUrl(url: string): void {
     host = "";
   }
   if (!host || !(host === "amazonaws.com" || host.endsWith(".amazonaws.com"))) {
-    throw new UploadError(
-      "BrowserStack AI returned an unexpected upload location.",
-    );
+    throw new Error("BrowserStack AI returned an unexpected upload location.");
   }
 }
 
@@ -352,8 +359,9 @@ async function atlasJson(
   }
   if (!res.ok) {
     const detail = String(body.detail || body.error || res.statusText || "");
-    throw new UploadError(
+    throw new HttpError(
       `BrowserStack AI refused the upload (${res.status})${detail ? `: ${detail}` : ""}.`,
+      res.status,
     );
   }
   return body;

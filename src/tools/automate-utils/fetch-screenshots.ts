@@ -297,8 +297,9 @@ async function frameworkScreenshots(
   const withShots = failedFirst(cases).find((c) =>
     isBrowserStackUrl(c.fields.screenshots),
   );
+  // The framework captured none: the run's own set-up, so the caller's in telemetry.
   if (!withShots) {
-    throw new Error(
+    throw new CallerError(
       `This ${build.framework.name} session has no screenshots. Use getFailureLogs ` +
         "for its test logs, or the video log type for its recording.",
     );

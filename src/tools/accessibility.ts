@@ -1446,6 +1446,7 @@ async function compareScanRuns(
     const other = await scanRunToCompare(reportFetcher, source, compareWith);
     if ("content" in other) return other;
     if (other.scanRunId === source.scanRunId) {
+      markCallerFault();
       return createErrorResponse(
         `compareWith names this run itself. Pass another run's scanRunId or link, or "previous".`,
       );

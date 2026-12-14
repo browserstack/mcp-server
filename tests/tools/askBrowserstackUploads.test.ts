@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { CallerError, HttpError } from "../../src/lib/error.js";
 import {
   MAX_FILES,
   UploadError,
@@ -89,6 +90,16 @@ describe("readUploadFile", () => {
     expect(() => readUploadFile("checkout-prd.pdf", undefined)).toThrow(
       /MCP_UPLOAD_BASE_DIR/,
     );
+  });
+
+  it("files a file it cannot attach as the caller's, for telemetry", () => {
+    for (const thrown of [
+      () => readUploadFile("checkout-prd.pdf", undefined),
+      () => readUploadFile("missing.pdf", dir),
+    ]) {
+      expect(thrown).toThrow(UploadError);
+      expect(thrown).toThrow(CallerError);
+    }
   });
 
   it("names the files that are there when the name is wrong", () => {
@@ -276,5 +287,34 @@ describe("uploadFiles", () => {
     await expect(uploadFiles(["notes.md"], deps(impl))).rejects.toThrow(
       "BrowserStack AI refused the upload (502): Bad Gateway.",
     );
+  });
+
+  it("keeps the status of a refusal, and does not call it the caller's", async () => {
+    const { impl } = fakeFetch({
+      slot: json(403, {
+        detail: "Atlas is currently disabled for your account.",
+      }),
+    });
+    const error = await uploadFiles(["notes.md"], deps(impl)).catch((e) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.status).toBe(403);
+    expect(error).not.toBeInstanceOf(CallerError);
+  });
+
+  it("keeps the status of a failed storage upload", async () => {
+    const { impl } = fakeFetch({
+      put: new Response("unavailable", { status: 503 }),
+    });
+    const error = await uploadFiles(["notes.md"], deps(impl)).catch((e) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.status).toBe(503);
+  });
+
+  it("does not call a slot this server will not use the caller's", async () => {
+    const { impl } = fakeFetch({ slot: json(200, { id: AID }) });
+    const error = await uploadFiles(["notes.md"], deps(impl)).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(CallerError);
+    expect(error).not.toBeInstanceOf(HttpError);
   });
 });

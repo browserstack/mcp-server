@@ -293,6 +293,10 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(g).toContain("fetch it again after the test's script or config changes");
       expect(idConvention).not.toContain("fetch once");
       expect(idConvention).toContain("fetch it again after the test's script or config changes");
+      // Two tests of the same type can differ in WebSocket use, so the catalogue is per test.
+      expect(idConvention).not.toContain("per-testType");
+      expect(idConvention).toContain("a per-test catalogue");
+      expect(idConvention).toContain("whether its newest script uses WebSocket");
     });
   });
 

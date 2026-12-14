@@ -3100,7 +3100,7 @@
           "aliases",
           "websocket metrics"
         ],
-        "id_convention": "Not an instance — a per-testType catalogue of the metric names, @ aliases and groupBy options a test supports. Scoped by testId; cache it client-side and fetch it again after the test's script or config changes.",
+        "id_convention": "Not an instance — a per-test catalogue of the metric names, @ aliases and groupBy options a test supports, set by its type and by whether its newest script uses WebSocket. Scoped by testId; cache it client-side and fetch it again after the test's script or config changes.",
         "parents": [
           "loadTest"
         ],

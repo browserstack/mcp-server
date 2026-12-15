@@ -547,6 +547,33 @@ const GROUPS: { group: keyof GroupedArguments; declared: keyof Capability }[] =
     { group: "body", declared: "body" },
   ];
 
+/**
+ * The arguments a capability this server runs itself receives: checked as an endpoint call's
+ * are (bind throws on what it would refuse), every name resolved to the declared one, and
+ * each declared value coerced to its type, so the handler never sees a raw spelling or type.
+ */
+export function boundArguments(
+  capability: Capability,
+  given: GroupedArguments,
+): GroupedArguments {
+  bind(capability, given);
+  const args = normalise(capability, given);
+  const out: GroupedArguments = {};
+  for (const { group, declared } of GROUPS) {
+    const sent = args[group];
+    if (typeof sent !== "object" || sent === null) continue;
+    const params = (capability[declared] as WireParam[] | undefined) || [];
+    const byName = new Map(params.map((param) => [param.name, param]));
+    out[group] = Object.fromEntries(
+      Object.entries(sent).map(([name, value]) => {
+        const param = byName.get(name);
+        return [name, param ? coerce(value, param) : value];
+      }),
+    );
+  }
+  return out;
+}
+
 /** `sessionId`, `session-id` and `Session_ID` all become `session_id`. */
 function snake(name: string): string {
   return name

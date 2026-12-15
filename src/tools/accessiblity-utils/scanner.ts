@@ -227,7 +227,22 @@ function nameIsTaken(err: any): boolean {
  */
 const SCOPE_NOT_ENABLED = /part-of-page scan is not enabled/i;
 
+/**
+ * The API's refusal of the page addresses it names in `error.invalidUrls`, or undefined for
+ * any other answer. It comes as a 200, so the body is the only sign it is the caller's.
+ */
+function addressRefusal(data: any): ScanRefusedError | undefined {
+  const refused = data?.error?.invalidUrls;
+  if (!Array.isArray(refused) || refused.length === 0) return undefined;
+  return new ScanRefusedError(
+    `No scan was started: the API did not accept the page address (${reasonText(data.error)}: ${reasonText(refused)}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`,
+  );
+}
+
 function scanStartError(err: any): Error {
+  if (err instanceof ScanRefusedError) return err;
+  const refusal = addressRefusal(err?.response?.data);
+  if (refusal) return refusal;
   // apiClient throws generic errors, try to extract message.
   const reason = refusalReason(err);
   const said = reason ?? "";
@@ -405,12 +420,15 @@ export class AccessibilityScanner {
       // until the body says which, so it is not counted as the caller's by default. The
       // reason can come in `errors` or, as an object, in `error`.
       if (!data.success)
-        throw new Error(
-          `Unable to start scan: ${
-            reasonText(data.errors) ||
-            reasonText((data as { error?: unknown }).error) ||
-            JSON.stringify(data)
-          }`,
+        throw (
+          addressRefusal(data) ??
+          new Error(
+            `Unable to start scan: ${
+              reasonText(data.errors) ||
+              reasonText((data as { error?: unknown }).error) ||
+              JSON.stringify(data)
+            }`,
+          )
         );
       return data;
     };

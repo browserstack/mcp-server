@@ -79,6 +79,73 @@ describe("startScan surfaces the API's reason when success is false", () => {
   });
 });
 
+// The API answers a page address it does not take with a 200 and the addresses in
+// `error.invalidUrls`. With no 4xx behind it the row was filed `unknown`, which reads as
+// this server's own failure, and the user was told the scan failed to start.
+describe("startScan when the API does not accept the page address", () => {
+  beforeEach(() => vi.resetModules());
+
+  const ADDRESS = "http://203.0.113.5:8884/app";
+  const REFUSAL = {
+    success: false,
+    data: null,
+    error: {
+      message: "urlList must contain at least 1 valid URL",
+      invalidUrls: [ADDRESS],
+    },
+  };
+  const ANSWER = `No scan was started: the API did not accept the page address (urlList must contain at least 1 valid URL: ${ADDRESS}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`;
+
+  async function attributed(response: unknown) {
+    const { withUpstreamScope } =
+      await import("../../src/lib/upstream-status.js");
+    const { AccessibilityScanner } =
+      await import("../../src/tools/accessiblity-utils/scanner.js");
+    nextResponse = response;
+    const scanner = new AccessibilityScanner();
+    scanner.setAuth({ username: "u", password: "p" });
+    const scope: Record<string, unknown> = {};
+    const error = await withUpstreamScope(scope, () =>
+      scanner
+        .startScan("scan", ["https://example.com"])
+        .catch((e: Error) => e as any),
+    );
+    return { error, scope };
+  }
+
+  it("names the refused address in a plain refusal, filed as the caller's", async () => {
+    const { error, scope } = await attributed({ data: REFUSAL });
+    expect(error.name).toBe("ScanRefusedError");
+    expect(error.message).toBe(ANSWER);
+    expect(scope).toEqual({ callerFault: true });
+  });
+
+  it("answers the same when the API refuses it with a 422", async () => {
+    const { error, scope } = await attributed(
+      Object.assign(new Error("Request failed with status code 422"), {
+        response: { status: 422, data: REFUSAL },
+      }),
+    );
+    expect(error.name).toBe("ScanRefusedError");
+    expect(error.message).toBe(ANSWER);
+    expect(scope).toEqual({ callerFault: true });
+  });
+
+  it("leaves a failure that names no address untagged", async () => {
+    const { error, scope } = await attributed({
+      data: {
+        success: false,
+        error: { message: "Internal error", invalidUrls: [] },
+      },
+    });
+    expect(error.name).toBe("Error");
+    expect(error.message).toBe(
+      "Failed to start scan: Unable to start scan: Internal error",
+    );
+    expect(scope).toEqual({});
+  });
+});
+
 // A refusal whose reason is an object reached the user as "Failed to start scan:
 // [object Object]" (prod, 10 Dec 2026, a 403), so they never learnt why.
 describe("startScan says why the API refused it when the reason is an object", () => {

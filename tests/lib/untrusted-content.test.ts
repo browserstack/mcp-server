@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   wrapUntrusted,
   stripUntrusted,
+  containsUntrusted,
 } from "../../src/lib/untrusted-content.js";
 
 describe("wrapUntrusted", () => {
@@ -29,6 +30,17 @@ describe("wrapUntrusted", () => {
     expect(nonceA).toBeTruthy();
     expect(nonceB).toBeTruthy();
     expect(nonceA).not.toBe(nonceB);
+  });
+});
+
+describe("containsUntrusted", () => {
+  it("detects a wrapped block and ignores plain text", () => {
+    expect(containsUntrusted(wrapUntrusted("API response", "x"))).toBe(true);
+    expect(
+      containsUntrusted(`prefix ${wrapUntrusted("logs", "y")} suffix`),
+    ).toBe(true);
+    expect(containsUntrusted("just a plain error message")).toBe(false);
+    expect(containsUntrusted("")).toBe(false);
   });
 });
 

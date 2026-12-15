@@ -27,6 +27,16 @@ export function wrapUntrusted(source: string, content: string): string {
 }
 
 /**
+ * Whether `text` already carries a wrapped block (its open marker). Lets callers
+ * that assemble a message from mixed parts avoid wrapping or length-clipping a
+ * string whose untrusted segment was already fenced at the source, which would
+ * otherwise nest a second wrapper or cut through a closing marker.
+ */
+export function containsUntrusted(text: string): boolean {
+  return text.includes("«UNTRUSTED ");
+}
+
+/**
  * Remove the untrusted-content wrapper (preamble, open and close markers),
  * leaving just the quarantined text. For telemetry only — never for LLM output —
  * so wrapped error bodies read cleanly and group by their real content instead of

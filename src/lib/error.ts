@@ -5,7 +5,7 @@ import {
   markCallerFault,
   recordRegionProbeFailure,
 } from "./upstream-status.js";
-import { wrapUntrusted } from "./untrusted-content.js";
+import { containsUntrusted, wrapUntrusted } from "./untrusted-content.js";
 
 const MAX_ERROR_TEXT = 500;
 const BODY_FIELDS = ["message", "error", "errors"] as const;
@@ -72,7 +72,18 @@ export function errorText(err: unknown, defaultText: string): string {
     if (text) return wrapUntrusted("API response", text);
     return clip(err.message || defaultText);
   }
-  if (err instanceof Error) return clip(err.message || defaultText);
+  if (err instanceof Error) {
+    const message = err.message || defaultText;
+    // A segment fenced at its source is already quarantined; return it unchanged
+    // so we never nest a second wrapper or clip through a closing marker.
+    if (containsUntrusted(message)) return message;
+    // An HttpError can carry upstream response text in its message, so fence it;
+    // other Error types here are server-authored and returned plain.
+    if (err instanceof HttpError) {
+      return wrapUntrusted("API response", clip(message));
+    }
+    return clip(message);
+  }
   return defaultText;
 }
 

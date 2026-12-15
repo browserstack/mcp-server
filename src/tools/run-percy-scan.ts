@@ -5,6 +5,8 @@ import {
   getFrameworkTestCommand,
   PERCY_FALLBACK_STEPS,
 } from "./sdk-utils/percy-web/constants.js";
+import { dropUnsafePaths } from "../lib/safe-path.js";
+import { wrapUntrusted } from "../lib/untrusted-content.js";
 import path from "path";
 
 export async function runPercyScan(args: {
@@ -87,7 +89,11 @@ function generateUpdatedFilesSteps(
   stored: any,
   updatedFiles: string[],
 ): string[] {
-  const filesToRun = updatedFiles.map(toAbs).filter(Boolean) as string[];
+  // Drop any path carrying a control character (it could forge an extra step or
+  // break the shell command line), then surface the rest as untrusted data.
+  const filesToRun = dropUnsafePaths(
+    updatedFiles.map(toAbs).filter(Boolean) as string[],
+  );
   const { detectedLanguage, detectedTestingFramework } = stored;
   const exampleCommand = getFrameworkTestCommand(
     detectedLanguage,
@@ -97,7 +103,7 @@ function generateUpdatedFilesSteps(
   return [
     `Run only the updated files with Percy:\n` +
       `Example: ${exampleCommand} <file1> <file2> ...`,
-    `Updated files to run:\n${filesToRun.join("\n")}`,
+    `Updated files to run:\n${wrapUntrusted("repo file paths", filesToRun.join("\n"))}`,
   ];
 }
 

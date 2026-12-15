@@ -1,3 +1,32 @@
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+/**
+ * Whether this server runs from a checkout of its repository rather than from the
+ * published package: the package ships only `dist` and `capability`, so a `.git` entry
+ * beside `package.json` (a directory, or a file in a worktree) means a checkout.
+ */
+export function runsFromCheckout(packageRoot: string): boolean {
+  return fs.existsSync(path.join(packageRoot, ".git"));
+}
+
+const PACKAGE_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+
+/**
+ * A checkout is a development build unless DEV_MODE says otherwise; an installed
+ * package is not unless DEV_MODE says so.
+ */
+function devMode(): boolean {
+  const flag = process.env.DEV_MODE;
+  if (flag === "true") return true;
+  if (flag === "false") return false;
+  return runsFromCheckout(PACKAGE_ROOT);
+}
+
 // List of supported BrowserStack Local option names (as per SDK)
 const BROWSERSTACK_LOCAL_OPTION_KEYS = [
   "proxyHost",
@@ -44,7 +73,8 @@ const DEFAULT_BROWSERSTACK_O11Y_UI_BASE_URL =
 /**
  * DEV_MODE:
  *   If true, this is a development build: no telemetry is sent, so testing the server
- *   does not count as usage.
+ *   does not count as usage. On by default in a checkout of the repository, off in the
+ *   published package; DEV_MODE=true or DEV_MODE=false overrides either.
  *
  * USE_OWN_LOCAL_BINARY_PROCESS:
  *   If true, the system will not start a new local binary process, but will use the user's own process.
@@ -91,7 +121,7 @@ export class Config {
 }
 
 const config = new Config(
-  process.env.DEV_MODE === "true",
+  devMode(),
   browserstackLocalOptions,
   process.env.USE_OWN_LOCAL_BINARY_PROCESS === "true",
   process.env.REMOTE_MCP === "true",

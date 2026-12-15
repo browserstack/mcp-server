@@ -32,10 +32,10 @@ Make sure you have the following installed:
    > file in the working directory. To run `npm run dev` with credentials kept
    > in a file, point at it explicitly: `DOTENV_CONFIG_PATH=.env npm run dev`.
 
-   > **Telemetry:** set `DEV_MODE=true` in that same `env` block (or the
-   > environment of `npm run dev`) while developing or testing. The server
-   > then sends no usage telemetry, so your test calls are not counted as
-   > real usage.
+   > **Telemetry:** a server run from a checkout of this repository sends no
+   > usage telemetry, so your test calls are not counted as real usage. To
+   > send it anyway (for example to work on the telemetry itself), set
+   > `DEV_MODE=false` in the `env` block below.
 
 3. **Configure MCP for your editor:**
 

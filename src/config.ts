@@ -42,6 +42,10 @@ const DEFAULT_BROWSERSTACK_O11Y_UI_BASE_URL =
   "https://automation.browserstack.com";
 
 /**
+ * DEV_MODE:
+ *   If true, this is a development build: no telemetry is sent, so testing the server
+ *   does not count as usage.
+ *
  * USE_OWN_LOCAL_BINARY_PROCESS:
  *   If true, the system will not start a new local binary process, but will use the user's own process.
  */

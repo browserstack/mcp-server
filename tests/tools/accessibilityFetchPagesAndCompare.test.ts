@@ -253,6 +253,14 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(m.markCallerFault).not.toHaveBeenCalled();
   });
 
+  it("files compareWith naming the run itself as the caller's", async () => {
+    const result = await fetchIssues()({ ...RUN, compareWith: RUN.scanRunId });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/compareWith names this run itself/);
+    expect(m.markCallerFault).toHaveBeenCalled();
+  });
+
   it("pages a first run's issues with the cursor and page it was given", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "first" });
     m.getReportLink.mockResolvedValue("https://csv");

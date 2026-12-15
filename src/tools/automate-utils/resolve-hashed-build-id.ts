@@ -1,4 +1,4 @@
-import { HttpError } from "../../lib/error.js";
+import { CallerError, HttpError } from "../../lib/error.js";
 import { SessionType } from "../../lib/constants.js";
 import { getBrowserStackAuth } from "../../lib/get-auth.js";
 import { BrowserStackConfig } from "../../lib/types.js";
@@ -38,7 +38,8 @@ export function otherSessionType(sessionType: SessionType): SessionType {
     : SessionType.Automate;
 }
 
-export class NoSessionsError extends Error {
+/** A build that never had sessions to list: the build's own kind, so the caller's. */
+export class NoSessionsError extends CallerError {
   constructor(buildId: string) {
     super(
       `TRA build "${buildId}" has no BrowserStack sessions: its results were uploaded ` +

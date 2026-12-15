@@ -82,15 +82,30 @@ async function extractScreenshotUrls(
   }
 
   const body: unknown = response.data;
+  const scanner = new ScreenshotUrlScanner();
   if (isReadable(body)) {
-    const scanner = new ScreenshotUrlScanner();
     await scanLines(body, scanner);
-    return scanner.urls();
+  } else {
+    // A body already in memory, which a mocked client or a non-stream answer gives.
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    for (const line of text.split("\n")) scanner.push(line);
   }
-  // A body already in memory, which a mocked client or a non-stream answer gives.
-  return parseScreenshotUrls(
-    typeof body === "string" ? body : JSON.stringify(body),
-  );
+  return trustedUrls(scanner);
+}
+
+/**
+ * The scanner's URLs, or an error when it matched screenshot lines but trusts none of
+ * their hosts. That is this server's allowlist or patterns lagging behind the logs, not
+ * a session without screenshots, so it must not pass for an empty result.
+ */
+function trustedUrls(scanner: ScreenshotUrlScanner): string[] {
+  const urls = scanner.urls();
+  if (urls.length === 0 && scanner.sawScreenshots()) {
+    throw new Error(
+      "This session's screenshots are on a host this server does not recognise. Open the session in the BrowserStack dashboard to view them.",
+    );
+  }
+  return urls;
 }
 
 function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
@@ -198,6 +213,11 @@ export class ScreenshotUrlScanner {
 
   urls(): string[] {
     return [...new Set(this.found)].filter(isTrustedAssetUrl);
+  }
+
+  /** Whether any line carried a screenshot URL, trusted or not. */
+  sawScreenshots(): boolean {
+    return this.found.length > 0;
   }
 }
 
@@ -383,8 +403,9 @@ async function frameworkScreenshots(
   const withShots = failedFirst(cases).find((c) =>
     isBrowserStackUrl(c.fields.screenshots),
   );
+  // The framework captured none: the run's own set-up, so the caller's in telemetry.
   if (!withShots) {
-    throw new Error(
+    throw new CallerError(
       `This ${build.framework.name} session has no screenshots. Use getFailureLogs ` +
         "for its test logs, or the video log type for its recording.",
     );

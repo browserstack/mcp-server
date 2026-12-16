@@ -381,18 +381,21 @@ export function addCapabilityRegistryTools(
       // THE VERDICT TRAVELS WITH THE CALLER. Signed here, read back by the search — which
       // is how the search can know what this call concluded about the whole request
       // without the server keeping a note between the two.
+      // The request rides along so the search after the user's answer can still match
+      // an agent on the words that name the task (see RoutingVerdict.request).
       const listingToken = query
-        ? signRouting(
-            ambiguity.products.length > 1
+        ? signRouting({
+            ...(ambiguity.products.length > 1
               ? {
-                  verdict: "clash",
+                  verdict: "clash" as const,
                   terms: ambiguity.terms,
                   products: ambiguity.products,
                 }
               : ambiguity.unknown
-                ? { verdict: "blank" }
-                : { verdict: "settled", product: ambiguity.settled },
-          )
+                ? { verdict: "blank" as const }
+                : { verdict: "settled" as const, product: ambiguity.settled }),
+            request: query,
+          })
         : undefined;
       /** The product's title for the question put to a person; the key stays the handle. */
       const label = (name: string) =>
@@ -796,17 +799,19 @@ export function addCapabilityRegistryTools(
           !settled &&
           !answered
         ) {
-          const token = signRouting(
-            ambiguity.products.length > 1
+          const token = signRouting({
+            ...(ambiguity.products.length > 1
               ? {
-                  verdict: "clash",
+                  verdict: "clash" as const,
                   terms: ambiguity.terms,
                   products: ambiguity.products,
                 }
               : mismatch
-                ? { verdict: "settled", product: ambiguity.settled }
-                : { verdict: "blank" },
-          );
+                ? { verdict: "settled" as const, product: ambiguity.settled }
+                : { verdict: "blank" as const }),
+            // The first request asked about, not this call's rewrite of it.
+            request: routed?.request ?? subject,
+          });
           // WHAT TO ASK, NOT JUST THAT ASKING IS NEEDED. Sending the caller back to
           // listProducts costs a round trip and still leaves it composing a question out
           // of nothing — so it tends to guess instead, which is the behaviour being
@@ -902,13 +907,25 @@ export function addCapabilityRegistryTools(
       // A TASK AN AGENT OWNS IS HANDED OVER, NOT ASSEMBLED. The capabilities still come
       // back — a later "save these to folder X" may genuinely need one — but the handoff
       // leads, so it is read before the shortlist that would otherwise be acted on.
+      // THE ANSWER TO "WHICH PRODUCT?" IS NOT THE TASK. When the routing step had to ask,
+      // this call is the caller's rewrite plus the user's product answer, and the rewrite
+      // tends to drop the words that name an agent's work ("how many defects" became "list
+      // defects linked to failures"). The token carries the request that was asked about,
+      // so it is matched too — only on the call that answers that question, so a later,
+      // unrelated search holding the same token is not matched against an old request.
+      const asked = readRouting(routing_token);
+      const askedRequest =
+        (asked?.verdict === "clash" || asked?.verdict === "blank") &&
+        user_words?.trim()
+          ? asked.request
+          : undefined;
       const agentMatches = isBrowseQuery(query)
         ? []
         : // `user_words` settles the product, not the task, so it is matched WITH the
           // query: alone it drops the words ("generate", "PRD") that name the agent.
           matchAgents(
             reachableAgents(product),
-            [query, user_words].filter(Boolean).join(" "),
+            [askedRequest, query, user_words].filter(Boolean).join(" "),
           );
       track("searchCapability", {
         product,

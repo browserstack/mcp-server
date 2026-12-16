@@ -5,69 +5,95 @@ import { recordRegionProbeFailure } from "./upstream-status.js";
 
 type Hosts = Record<GrrRegion, string>;
 
+// Hosts per region as BrowserStack auth names them (Rails `grr_urls`). UK shares the EU
+// grid, so its hubs are EU's, and has no Accessibility hosts of its own, so those stay on
+// the defaults as Rails leaves them.
 const AUTOMATE_API: Hosts = {
   us: "https://api.browserstack.com",
   eu: "https://api-eu-only.browserstack.com",
+  uk: "https://api-euw2-only.browserstack.com",
   in: "https://api-aps-only.browserstack.com",
+  au: "https://api-apse-only.browserstack.com",
+};
+
+const HUB: Hosts = {
+  us: "hub.browserstack.com",
+  eu: "hub-eu-only.browserstack.com",
+  uk: "hub-eu-only.browserstack.com",
+  in: "hub-aps-only.browserstack.com",
+  au: "hub-apse-only.browserstack.com",
 };
 
 const HOSTS = {
   testManagement: {
     us: "https://test-management.browserstack.com",
     eu: "https://test-management-eu.browserstack.com",
+    uk: "https://test-management-uk.browserstack.com",
     in: "https://test-management-in.browserstack.com",
+    au: "https://test-management-au.browserstack.com",
   },
   automateApi: AUTOMATE_API,
   appAutomateApi: AUTOMATE_API,
   appAutomateCloud: {
+    ...AUTOMATE_API,
     us: "https://api-cloud.browserstack.com",
-    eu: AUTOMATE_API.eu,
-    in: AUTOMATE_API.in,
   },
-  appAutomateHub: {
-    us: "hub.browserstack.com",
-    eu: "hub-eu-only.browserstack.com",
-    in: "hub-aps-only.browserstack.com",
-  },
+  appAutomateHub: HUB,
   automateHubUrl: {
-    us: "https://hub.browserstack.com",
-    eu: "https://hub-eu-only.browserstack.com",
-    in: "https://hub-aps-only.browserstack.com",
+    us: `https://${HUB.us}`,
+    eu: `https://${HUB.eu}`,
+    uk: `https://${HUB.uk}`,
+    in: `https://${HUB.in}`,
+    au: `https://${HUB.au}`,
   },
   appAutomateHubUrl: {
     us: "https://hub-cloud.browserstack.com",
-    eu: "https://hub-eu-only.browserstack.com",
-    in: "https://hub-aps-only.browserstack.com",
+    eu: `https://${HUB.eu}`,
+    uk: `https://${HUB.uk}`,
+    in: `https://${HUB.in}`,
+    au: `https://${HUB.au}`,
   },
   accessibilityApi: {
     us: "https://api-accessibility.browserstack.com",
     eu: "https://api-accessibility-eu.browserstack.com",
+    uk: "https://api-accessibility.browserstack.com",
     in: "https://api-accessibility-in.browserstack.com",
+    au: "https://api-accessibility-au.browserstack.com",
   },
   accessibilityDashboard: {
     us: "https://accessibility.browserstack.com",
     eu: "https://accessibility-eu.browserstack.com",
+    uk: "https://accessibility.browserstack.com",
     in: "https://accessibility-in.browserstack.com",
+    au: "https://accessibility-au.browserstack.com",
   },
   appAccessibilityApi: {
     us: "https://api-app-accessibility.browserstack.com",
     eu: "https://api-app-accessibility-eu.browserstack.com",
+    uk: "https://api-app-accessibility.browserstack.com",
     in: "https://api-app-accessibility-in.browserstack.com",
+    au: "https://api-app-accessibility-au.browserstack.com",
   },
   appAccessibilityDashboard: {
     us: "https://app-accessibility.browserstack.com",
     eu: "https://app-accessibility-eu.browserstack.com",
+    uk: "https://app-accessibility.browserstack.com",
     in: "https://app-accessibility-in.browserstack.com",
+    au: "https://app-accessibility-au.browserstack.com",
   },
   observabilityApi: {
     us: "https://api-observability.browserstack.com",
     eu: "https://api-observability-eu.browserstack.com",
+    uk: "https://api-observability-uk.browserstack.com",
     in: "https://api-observability-in.browserstack.com",
+    au: "https://api-observability-au.browserstack.com",
   },
   automationApi: {
     us: "https://api-automation.browserstack.com",
     eu: "https://api-automation-eu.browserstack.com",
+    uk: "https://api-automation-uk.browserstack.com",
     in: "https://api-automation-in.browserstack.com",
+    au: "https://api-automation-au.browserstack.com",
   },
 } as const satisfies Record<string, Hosts>;
 

@@ -88,12 +88,14 @@ describe("the Web Accessibility dashboard capabilities", () => {
       .sort();
     expect(writes).toEqual([
       "bulk_hide_issue_components",
+      "confirm_false_positive_feedback",
       "hide_issues",
       "hide_screen_reader_agent_violation",
       "link_ticket_to_issue",
       "mark_preferred_behavior",
       "rerun_website_scanner_scan",
       "review_needs_review_issue",
+      "revise_fp_learnings",
       "revoke_false_positive_feedback",
       "start_screen_reader_agent_run",
       "submit_bulk_review_decisions",

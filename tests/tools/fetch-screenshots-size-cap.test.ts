@@ -29,6 +29,8 @@ const config = {
 } as any;
 
 const HUGE_BYTES = 30 * 1024 * 1024;
+const LONG_LOG_BYTES = 8 * 1024 * 1024;
+const FILLER_LINE = `2026-10-15 10:0:0:100 REQUEST [abc] POST /session/sid/url {"url":"https://example.com/${"p".repeat(400)}"}\n`;
 
 // The parser only accepts allowlisted https hosts, so the log carries real
 // BrowserStack URLs and the apiClient spy routes them to the local server.
@@ -67,6 +69,23 @@ describe("fetchAutomationScreenshots with oversized downloads", () => {
       if (req.url === "/small.png") {
         res.writeHead(200, { "Content-Type": "image/png" });
         res.end(Buffer.from("small-png"));
+        return;
+      }
+      if (req.url === "/long-logs") {
+        // Well past the 5 MB that used to be the most a log could be, with the
+        // screenshots where a session puts them: at the end.
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        let sent = 0;
+        const write = () => {
+          while (sent < LONG_LOG_BYTES) {
+            sent += FILLER_LINE.length;
+            bytesSent[req.url!] = sent;
+            if (!res.write(FILLER_LINE)) return void res.once("drain", write);
+          }
+          bytesSent[req.url!] = sent + logsBody.length;
+          res.end(logsBody);
+        };
+        write();
         return;
       }
       // /huge.png and /huge-logs stream 30 MB unless the client aborts first
@@ -136,13 +155,31 @@ describe("fetchAutomationScreenshots with oversized downloads", () => {
     ).rejects.toThrow(/screenshots in this session are too large/);
   });
 
-  it("throws a too-large error for oversized session logs", async () => {
+  it("finds the screenshots at the end of a session log too large to buffer", async () => {
+    logsBody = screenshotLog([SMALL_URL]);
+    routeLogsTo("/long-logs");
+
+    const shots = await fetchAutomationScreenshots(
+      "sid",
+      SessionType.Automate,
+      config,
+    );
+
+    expect(shots.map((s) => s.url)).toEqual([SMALL_URL]);
+    expect(bytesSent["/long-logs"]).toBeGreaterThan(LONG_LOG_BYTES);
+  });
+
+  it("reads a log that is one endless line without holding it", async () => {
     routeLogsTo("/huge-logs");
 
-    await expect(
-      fetchAutomationScreenshots("sid", SessionType.Automate, config),
-    ).rejects.toThrow(/logs for this session are too large/);
-    expect(bytesSent["/huge-logs"]).toBeLessThan(HUGE_BYTES);
+    const shots = await fetchAutomationScreenshots(
+      "sid",
+      SessionType.Automate,
+      config,
+    );
+
+    expect(shots).toEqual([]);
+    expect(bytesSent["/huge-logs"]).toBe(HUGE_BYTES);
   });
 
   it("does not cap screenshot downloads for local (non-remote) servers", async () => {

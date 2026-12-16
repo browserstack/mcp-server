@@ -133,6 +133,7 @@ const USAGE_FIELDS = new Set([
   "capability_path",
   "capability_mode",
   "agent_match",
+  "agent",
   "results_returned",
   "total_matched",
   "truncated",

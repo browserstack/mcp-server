@@ -53,7 +53,7 @@ const config = (username = `user-${++accounts}`) => ({
 });
 
 describe("regionFromToken", () => {
-  it.each(["eu", "in", "us"])("reads the %s region", (region) => {
+  it.each(["eu", "uk", "in", "au", "us"])("reads the %s region", (region) => {
     expect(
       regionFromToken(tokenWith({ grr: { region, to_be_ignored: {} } })),
     ).toBe(region);
@@ -87,6 +87,8 @@ const failAuth = () => {
 const US_TM = "https://test-management.browserstack.com";
 const EU_TM = "https://test-management-eu.browserstack.com";
 const IN_TM = "https://test-management-in.browserstack.com";
+const UK_TM = "https://test-management-uk.browserstack.com";
+const AU_TM = "https://test-management-au.browserstack.com";
 
 describe("accountRegion", () => {
   beforeEach(() => {
@@ -162,7 +164,9 @@ describe("accountRegion", () => {
 
   it.each([
     ["eu", EU_TM, 2],
-    ["in", IN_TM, 3],
+    ["uk", UK_TM, 3],
+    ["in", IN_TM, 4],
+    ["au", AU_TM, 5],
   ])(
     "finds a %s account on its host after US refuses it",
     async (region, host, probes) => {
@@ -191,20 +195,29 @@ describe("accountRegion", () => {
         throw new CentralAuthError(kind, status, "oauth_user_profile");
       };
       expect(await accountRegion(config())).toBe("us");
-      expect(probedUrls).toHaveLength(3);
+      expect(probedUrls).toHaveLength(5);
     },
   );
 
-  it.each([403, 500])(
-    "keeps the region unknown when auth refuses and a host answers %s",
+  it("keeps the region unknown when auth refuses and a host answers 500", async () => {
+    const { CentralAuthError } = await import("../../src/lib/central-oauth.js");
+    mintImpl = async () => {
+      throw new CentralAuthError("refused_scope", 400, "oauth_user_profile");
+    };
+    probeStatus = 500;
+    expect(await accountRegion(config())).toBe("unknown");
+  });
+
+  // An account auth places in a region this server does not know, with no Test
+  // Management plan: every host answers 402 or 403. Nothing about the lookup can
+  // change, so the default host gets the call and the product answers for itself.
+  it.each([402, 403])(
+    "lets an account every host refuses (%s) reach the product when auth names a region it does not know",
     async (status) => {
-      const { CentralAuthError } =
-        await import("../../src/lib/central-oauth.js");
-      mintImpl = async () => {
-        throw new CentralAuthError("refused_scope", 400, "oauth_user_profile");
-      };
+      mintImpl = async () => tokenWith({ grr: { region: "apac" } });
       probeStatus = status;
-      expect(await accountRegion(config())).toBe("unknown");
+      expect(await accountRegion(config())).toBe("us");
+      expect(probedUrls).toHaveLength(5);
     },
   );
 
@@ -283,18 +296,30 @@ describe("accountRegion", () => {
       expect(mintCalls).toHaveLength(3);
     });
 
-    it("retries an unrecognised region like a failure", async () => {
+    it("sends an unrecognised region every host refuses to the default host, then asks again", async () => {
       mintImpl = async () => tokenWith({ grr: { region: "apac" } });
+      const cfg = config();
+      expect(await accountRegion(cfg)).toBe("us");
+      vi.advanceTimersByTime(PROBED_TTL_MS - 1);
+      expect(accountRegion(cfg)).toBe("us");
+      expect(mintCalls).toHaveLength(1);
+
+      mintImpl = async () => tokenWith({ grr: { region: "eu" } });
+      vi.advanceTimersByTime(1);
+      accountRegion(cfg);
+      await settleLookups();
+      expect(accountRegion(cfg)).toBe("eu");
+      expect(mintCalls).toHaveLength(2);
+    });
+
+    it("keeps an unrecognised region unknown while a host cannot answer", async () => {
+      mintImpl = async () => tokenWith({ grr: { region: "apac" } });
+      probeStatus = 503;
       const cfg = config();
       expect(await accountRegion(cfg)).toBe("unknown");
       vi.advanceTimersByTime(RETRY_AFTER_MS - 1);
       expect(accountRegion(cfg)).toBe("unknown");
       expect(mintCalls).toHaveLength(1);
-
-      mintImpl = async () => tokenWith({ grr: { region: "eu" } });
-      vi.advanceTimersByTime(1);
-      expect(await accountRegion(cfg)).toBe("eu");
-      expect(mintCalls).toHaveLength(2);
     });
 
     it("keeps the last known region when auth names an unrecognised one", async () => {

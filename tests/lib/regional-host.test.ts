@@ -121,6 +121,71 @@ describe("getRegionalHost", () => {
     );
   });
 
+  it("routes a UK account to the UK hosts, the EU hub, and the default Accessibility hosts", async () => {
+    const { getRegionalHost } = await loadModule("uk");
+    expect(getRegionalHost("automateApi")).toBe(
+      "https://api-euw2-only.browserstack.com",
+    );
+    expect(getRegionalHost("appAutomateCloud")).toBe(
+      "https://api-euw2-only.browserstack.com",
+    );
+    expect(getRegionalHost("appAutomateHub")).toBe(
+      "hub-eu-only.browserstack.com",
+    );
+    expect(getRegionalHost("automateHubUrl")).toBe(
+      "https://hub-eu-only.browserstack.com",
+    );
+    expect(getRegionalHost("appAutomateHubUrl")).toBe(
+      "https://hub-eu-only.browserstack.com",
+    );
+    expect(getRegionalHost("testManagement")).toBe(
+      "https://test-management-uk.browserstack.com",
+    );
+    expect(getRegionalHost("accessibilityApi")).toBe(
+      "https://api-accessibility.browserstack.com",
+    );
+    expect(getRegionalHost("appAccessibilityApi")).toBe(
+      "https://api-app-accessibility.browserstack.com",
+    );
+    expect(getRegionalHost("observabilityApi")).toBe(
+      "https://api-observability-uk.browserstack.com",
+    );
+    expect(getRegionalHost("automationApi")).toBe(
+      "https://api-automation-uk.browserstack.com",
+    );
+  });
+
+  it("routes an AU account to the AU hosts", async () => {
+    const { getRegionalHost } = await loadModule("au");
+    expect(getRegionalHost("automateApi")).toBe(
+      "https://api-apse-only.browserstack.com",
+    );
+    expect(getRegionalHost("appAutomateCloud")).toBe(
+      "https://api-apse-only.browserstack.com",
+    );
+    expect(getRegionalHost("appAutomateHub")).toBe(
+      "hub-apse-only.browserstack.com",
+    );
+    expect(getRegionalHost("automateHubUrl")).toBe(
+      "https://hub-apse-only.browserstack.com",
+    );
+    expect(getRegionalHost("testManagement")).toBe(
+      "https://test-management-au.browserstack.com",
+    );
+    expect(getRegionalHost("accessibilityApi")).toBe(
+      "https://api-accessibility-au.browserstack.com",
+    );
+    expect(getRegionalHost("appAccessibilityApi")).toBe(
+      "https://api-app-accessibility-au.browserstack.com",
+    );
+    expect(getRegionalHost("observabilityApi")).toBe(
+      "https://api-observability-au.browserstack.com",
+    );
+    expect(getRegionalHost("automationApi")).toBe(
+      "https://api-automation-au.browserstack.com",
+    );
+  });
+
   it("uses an explicit BROWSERSTACK_AUTOMATION_BASE_URL in any region", async () => {
     const staging = "https://api-automation-preprod.bsstag.com";
     const { getRegionalHost } = await loadModule("eu", staging);

@@ -86,6 +86,8 @@ interface MCPEventPayload {
     error_message?: string;
     error_type?: string;
     is_remote?: boolean;
+    mcp_source?: string;
+    plugin_version?: string;
     duration_ms?: number;
     outcome?: ToolOutcome;
     failure_class?: FailureClass;
@@ -118,6 +120,8 @@ const USAGE_FIELDS = new Set([
   "mcp_client",
   "node_version",
   "is_remote",
+  "mcp_source",
+  "plugin_version",
   "success",
   "duration_ms",
   "outcome",
@@ -160,6 +164,26 @@ function forDataRegion(
   ) as MCPEventPayload["event_properties"];
 }
 
+/**
+ * Where the call came from. A host that wraps this server, such as the remote server,
+ * sets `mcp-source` on the config (for example "plugin" when the BrowserStack plugin
+ * connected); everything else is "direct".
+ */
+function sourceProperties(config: any): {
+  mcp_source: string;
+  plugin_version?: string;
+} {
+  const source = config?.["mcp-source"];
+  const version = config?.["plugin-version"];
+  return {
+    mcp_source:
+      typeof source === "string" && source ? source.slice(0, 32) : "direct",
+    ...(typeof version === "string" && version
+      ? { plugin_version: version.slice(0, 32) }
+      : {}),
+  };
+}
+
 function sendEvent(event: MCPEventPayload, config?: any): void {
   // Inside a tool call the region is already known; outside one, wait for the lookup.
   const inCall = currentRegionScope();
@@ -178,7 +202,10 @@ function post(
 ): void {
   event = {
     ...event,
-    event_properties: forDataRegion(event.event_properties, account),
+    event_properties: forDataRegion(
+      { ...event.event_properties, ...sourceProperties(config) },
+      account,
+    ),
   };
   let authHeader: string | undefined;
   if (config) {

@@ -167,7 +167,7 @@ function forDataRegion(
 /**
  * Where the call came from. A host that wraps this server, such as the remote server,
  * sets `mcp-source` on the config (for example "plugin" when the BrowserStack plugin
- * connected); everything else is "direct".
+ * connected); everything else is "default".
  */
 function sourceProperties(config: any): {
   mcp_source: string;
@@ -177,7 +177,7 @@ function sourceProperties(config: any): {
   const version = config?.["plugin-version"];
   return {
     mcp_source:
-      typeof source === "string" && source ? source.slice(0, 32) : "direct",
+      typeof source === "string" && source ? source.slice(0, 32) : "default",
     ...(typeof version === "string" && version
       ? { plugin_version: version.slice(0, 32) }
       : {}),

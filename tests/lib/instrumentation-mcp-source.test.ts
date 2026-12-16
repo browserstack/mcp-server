@@ -14,12 +14,12 @@ vi.mock("../../src/config", () => ({
 }));
 
 const clientInfo = { name: "claude-code", version: "1.2.3" };
-const direct = {
+const noSource = {
   "browserstack-username": "user",
   "browserstack-access-key": "key",
 };
 const fromPlugin = {
-  ...direct,
+  ...noSource,
   "mcp-source": "plugin",
   "plugin-version": "1.0.0",
 };
@@ -29,15 +29,15 @@ const lastRow = () =>
 describe("mcp_source in telemetry", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("marks a call without a source as direct, with no plugin version", () => {
-    trackMCP("listTestCases", clientInfo, undefined, direct);
-    expect(lastRow()).toMatchObject({ mcp_source: "direct", is_remote: true });
+  it("marks a call without a source as default, with no plugin version", () => {
+    trackMCP("listTestCases", clientInfo, undefined, noSource);
+    expect(lastRow()).toMatchObject({ mcp_source: "default", is_remote: true });
     expect(lastRow()).not.toHaveProperty("plugin_version");
   });
 
-  it("marks a call with no config as direct", () => {
+  it("marks a call with no config as default", () => {
     trackMCP("listTestCases", clientInfo);
-    expect(lastRow().mcp_source).toBe("direct");
+    expect(lastRow().mcp_source).toBe("default");
   });
 
   it("records the plugin and its version on the single tool-call row", async () => {
@@ -70,7 +70,7 @@ describe("mcp_source in telemetry", () => {
 
   it("caps long values", () => {
     trackMCP("listTestCases", clientInfo, undefined, {
-      ...direct,
+      ...noSource,
       "mcp-source": "x".repeat(100),
       "plugin-version": "1".repeat(100),
     });

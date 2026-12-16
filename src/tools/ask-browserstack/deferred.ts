@@ -22,6 +22,7 @@
  */
 
 import logger from "../../logger.js";
+import { markCallerFault } from "../../lib/upstream-status.js";
 
 import {
   DeferredTransport,
@@ -326,8 +327,10 @@ export function decisionUnknown(): AskResult {
 }
 
 /** Starting a run with no task. Only reachable now that `query` is optional, which it
- *  has to be so a model can follow `next_step` — which omits it — literally. */
+ *  has to be so a model can follow `next_step` — which omits it — literally. The
+ *  caller's: nothing was sent, so telemetry must not count it against this server. */
 export function missingQuery(): AskResult {
+  markCallerFault();
   return resumeFailed(
     "`query` is required to start a run: say what you want in plain language. " +
       "(It is only omitted when answering a pending approval, which also needs " +
@@ -336,6 +339,7 @@ export function missingQuery(): AskResult {
 }
 
 export function incompleteResume(): AskResult {
+  markCallerFault();
   return resumeFailed(
     "Resuming needs all three of `run_id`, `perm_id` and `decision`. Nothing was " +
       "sent, so nothing changed and the pending approval is still waiting — ask the " +

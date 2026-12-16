@@ -42,7 +42,11 @@ import {
 import { z } from "zod";
 
 import appConfig from "../../config.js";
-import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
+import {
+  skillExtras,
+  trackMCP,
+  type MCPEventExtras,
+} from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import logger from "../../logger.js";
 import { markCallerFault } from "../../lib/upstream-status.js";
@@ -1075,9 +1079,15 @@ export function addAskBrowserStackAITool(
         decision: RUN_TYPES.decision.describe(
           "The user's answer, never yours.",
         ),
+        skill: z
+          .string()
+          .optional()
+          .describe("Name of the skill making this call, if any."),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, ...args }, extra) => {
+      ({ agent, skill, ...args }, extra) => {
+        // Which plugin skill made the call, for usage by skill.
+        if (skill) track(tool, skillExtras(skill));
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,

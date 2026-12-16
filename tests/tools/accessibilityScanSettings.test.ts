@@ -244,6 +244,11 @@ describe("startAccessibilityScan scan settings", () => {
         getReportLink = m.getReportLink;
         score = vi.fn().mockResolvedValue(undefined);
       },
+      ExportPendingError: class extends Error {
+        constructor(readonly taskId: string | undefined, readonly waitedMs: number) {
+          super("pending");
+        }
+      },
     }));
     vi.doMock("../../src/tools/accessiblity-utils/report-parser.js", () => ({
       parseAccessibilityReportFromCSV: m.parse,
@@ -466,23 +471,51 @@ describe("startAccessibilityScan scan settings", () => {
     expect(text(result)).toContain(
       "Scan settings, as the scan ran: WCAG 2.1 AA, 10-second delay before scanning.",
     );
-    expect(text(result)).not.toContain("was asked for");
+    expect(text(result)).not.toContain("delay asked for");
   });
 
   // The create API once dropped the delay without saying so, and a page that renders late was
   // then scored on its loading spinner.
   it.each([
-    ["has none", { wcagVersion: "wcag21aa", scanDelay: 0 }],
-    ["does not say", { wcagVersion: "wcag21aa" }],
-  ])("says a delay asked for may not have been applied when the scan %s", async (_case, applied) => {
+    ["with its other settings", { wcagVersion: "wcag21aa", scanDelay: 0 }],
+    ["alone", { scanDelay: 0 }],
+  ])("says the scan does not have the delay asked for, read back as 0 %s", async (_case, applied) => {
     m.runSettings.mockResolvedValue(applied);
     const { run } = await tool();
 
     const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
 
     expect(text(result)).toContain(
-      "A 10-second delay before scanning was asked for, but the scan's settings do not show it, so the page may have been scanned before it finished rendering.",
+      "The scan's settings do not show the 10-second delay asked for, so the page may have been scanned before it finished rendering.",
     );
+  });
+
+  it.each([
+    ["the other settings come back without it", { wcagVersion: "wcag21aa" }],
+    ["no setting comes back", {}],
+    ["the settings cannot be read", undefined],
+  ])("says the delay asked for could not be confirmed when %s", async (_case, applied) => {
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(text(result)).toContain(
+      "The 10-second delay asked for could not be confirmed from the scan's settings, so the page may have been scanned before it finished rendering.",
+    );
+    expect(text(result)).not.toContain("do not show");
+  });
+
+  it("says so too when the report is still being exported", async () => {
+    const { ExportPendingError } = await import("../../src/tools/accessiblity-utils/report-fetcher.js");
+    m.runSettings.mockResolvedValue(undefined);
+    m.getReportLink.mockRejectedValue(new (ExportPendingError as any)("42", 45_000));
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toContain("The 10-second delay asked for could not be confirmed from the scan's settings");
   });
 
   it("says nothing of a delay for a scan without one", async () => {
@@ -491,9 +524,12 @@ describe("startAccessibilityScan scan settings", () => {
 
     const unset = text(await run({ name: "checkout", pageURL: "https://shop.example/" }));
     const zero = text(await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 0 }));
+    m.runSettings.mockResolvedValue(undefined);
+    const unread = text(await run({ name: "checkout", pageURL: "https://shop.example/" }));
 
     expect(unset).not.toContain("delay");
     expect(zero).not.toContain("delay");
+    expect(unread).not.toContain("delay");
   });
 
   it("takes a delay only as whole seconds from 0 to 30, as the API does", async () => {

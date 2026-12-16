@@ -483,6 +483,22 @@ describe("startAccessibilityScan with scanId", () => {
     expect(unknown).toContain("scanDelay could not be checked against the scan's saved settings");
   });
 
+  // The run uses the delay read from the scan's saved settings before it started, so one not
+  // read back afterwards is not in doubt.
+  it.each([
+    ["the run's settings cannot be read", undefined],
+    ["the run's settings come back without it", { wcagVersion: "wcag21aa" }],
+  ])("does not question a re-run's saved delay when %s", async (_case, applied) => {
+    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: 10 } });
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const answer = text(await run({ name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900" }));
+
+    expect(m.rerunScan).toHaveBeenCalled();
+    expect(answer).not.toContain("may have been scanned before it finished rendering");
+  });
+
   it("refuses a login or tunnel the scan is not saved with", async () => {
     const { run } = await tool();
 

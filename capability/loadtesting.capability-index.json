@@ -342,7 +342,7 @@
           {
             "name": "metrics",
             "type": "string",
-            "description": "Comma-separated dotted metric names or @ aliases (e.g. @vitals, @all). Resolve valid names via getLoadTestMetricsManifest."
+            "description": "Comma-separated dotted metric names or @ aliases (e.g. @vitals, @all). Any unknown name rejects the whole request with a 400 (\"Unknown metric(s): <names>\"), so get valid names from getLoadTestMetricsManifest first."
           },
           {
             "name": "sinceIso",
@@ -1596,7 +1596,7 @@
           {
             "name": "metrics",
             "type": "string",
-            "description": "Comma-separated dotted metric names or @ aliases (e.g. @vitals, @all). Resolve valid names via getLoadTestMetricsManifest."
+            "description": "Comma-separated dotted metric names or @ aliases (e.g. @vitals, @all). Any unknown name rejects the whole request with a 400 (\"Unknown metric(s): <names>\"), so get valid names from getLoadTestMetricsManifest first."
           },
           {
             "name": "sinceIso",

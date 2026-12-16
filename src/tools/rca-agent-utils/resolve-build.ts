@@ -182,6 +182,8 @@ async function buildByNumber(
         ? ` ${wrapUntrusted("API response", String(backendError))}`
         : ""),
     status,
+    // The message embeds a fenced segment only when a backend error was appended.
+    Boolean(backendError),
   );
 }
 

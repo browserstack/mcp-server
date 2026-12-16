@@ -89,22 +89,43 @@ function generateUpdatedFilesSteps(
   stored: any,
   updatedFiles: string[],
 ): string[] {
+  const absFiles = updatedFiles.map(toAbs).filter(Boolean) as string[];
   // Drop any path carrying a control character (it could forge an extra step or
   // break the shell command line), then surface the rest as untrusted data.
-  const filesToRun = dropUnsafePaths(
-    updatedFiles.map(toAbs).filter(Boolean) as string[],
-  );
+  const filesToRun = dropUnsafePaths(absFiles);
+  const droppedCount = absFiles.length - filesToRun.length;
   const { detectedLanguage, detectedTestingFramework } = stored;
   const exampleCommand = getFrameworkTestCommand(
     detectedLanguage,
     detectedTestingFramework,
   );
 
-  return [
+  const steps = [
     `Run only the updated files with Percy:\n` +
       `Example: ${exampleCommand} <file1> <file2> ...`,
-    `Updated files to run:\n${wrapUntrusted("repo file paths", filesToRun.join("\n"))}`,
   ];
+
+  // Omit the file list when nothing is left, so the step is never an empty block.
+  if (filesToRun.length > 0) {
+    steps.push(
+      `Updated files to run:\n${wrapUntrusted("repo file paths", filesToRun.join("\n"))}`,
+    );
+  }
+
+  // Tell the agent and the user when a file was left out, so a skipped update is
+  // never silent.
+  if (droppedCount > 0) {
+    const plural = droppedCount === 1 ? "" : "s";
+    const verb = droppedCount === 1 ? "was" : "were";
+    const subject =
+      droppedCount === 1 ? "its path contains" : "their paths contain";
+    steps.push(
+      `Note: ${droppedCount} updated file${plural} ${verb} skipped because ` +
+        `${subject} an unsupported control character.`,
+    );
+  }
+
+  return steps;
 }
 
 function generateInstructionSteps(instruction: string): string[] {

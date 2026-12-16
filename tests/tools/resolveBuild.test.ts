@@ -286,6 +286,8 @@ describe("resolveBuild", () => {
     ).catch((e) => e);
 
     expect(err).toBeInstanceOf(HttpError);
+    // Flagged so errorText returns the message unchanged instead of clipping it.
+    expect(err.fenced).toBe(true);
     expect(err.message).toMatch(
       new RegExp(
         `Failed to look up build #2: 503 .*«UNTRUSTED API response [0-9a-f]{12}»\\n${injection.replace(

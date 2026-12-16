@@ -50,6 +50,37 @@ describe("capability registry telemetry", () => {
     vi.unstubAllGlobals();
   });
 
+  it("records the skill that made the call, and drops a malformed one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: async () => JSON.stringify({ success: true, test_cases: [] }),
+      }),
+    );
+    const server = await buildServer();
+    const args = {
+      name: "list_archived_test_cases",
+      product: "tm",
+      path_params: { project_id: 1 },
+    };
+
+    await call(server, "invokeCapability", {
+      ...args,
+      skill: "log-test-results",
+    });
+    let recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).toMatchObject({
+      skill: "log-test-results",
+      capability: "list_archived_test_cases",
+    });
+
+    await call(server, "invokeCapability", { ...args, skill: "Not A Skill" });
+    recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).not.toHaveProperty("skill");
+  });
+
   it("records what was invoked and how the product answered", async () => {
     vi.stubGlobal(
       "fetch",

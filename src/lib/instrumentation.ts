@@ -122,6 +122,7 @@ const USAGE_FIELDS = new Set([
   "is_remote",
   "mcp_source",
   "plugin_version",
+  "skill",
   "success",
   "duration_ms",
   "outcome",
@@ -183,6 +184,16 @@ function sourceProperties(config: any): {
       ? { plugin_version: version.slice(0, 32) }
       : {}),
   };
+}
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/**
+ * The skill a call says it was made from, as a telemetry extra. Skill names are lowercase
+ * with hyphens (`log-test-results`); anything else is dropped, so no free text is recorded.
+ */
+export function skillExtras(skill: unknown): MCPEventExtras {
+  return typeof skill === "string" && SKILL_NAME.test(skill) ? { skill } : {};
 }
 
 function sendEvent(event: MCPEventPayload, config?: any): void {

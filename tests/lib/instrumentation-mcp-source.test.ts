@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { trackMCP, withToolCall } from "../../src/lib/instrumentation";
+import {
+  skillExtras,
+  trackMCP,
+  withToolCall,
+} from "../../src/lib/instrumentation";
 import { apiClient } from "../../src/lib/apiClient";
 import { withAccountRegion } from "../../src/lib/region-context";
 
@@ -76,5 +80,40 @@ describe("mcp_source in telemetry", () => {
     });
     expect(lastRow().mcp_source).toHaveLength(32);
     expect(lastRow().plugin_version).toHaveLength(32);
+  });
+});
+
+describe("skillExtras", () => {
+  it("keeps a skill name", () => {
+    expect(skillExtras("log-test-results")).toEqual({
+      skill: "log-test-results",
+    });
+  });
+
+  it("drops anything that isn't a lowercase skill name", () => {
+    for (const bad of [
+      undefined,
+      "",
+      "Log Test Results",
+      "log_test_results",
+      "-leading-hyphen",
+      "a".repeat(65),
+      42,
+    ]) {
+      expect(skillExtras(bad)).toEqual({});
+    }
+  });
+
+  it("keeps the skill for accounts in a restricted region", () => {
+    withAccountRegion("unknown", () =>
+      trackMCP(
+        "invokeCapability",
+        clientInfo,
+        undefined,
+        fromPlugin,
+        skillExtras("log-test-results"),
+      ),
+    );
+    expect(lastRow().skill).toBe("log-test-results");
   });
 });

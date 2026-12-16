@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "a1af3c78_2026-12-14T06:35:21Z",
+  "build_id": "31eb2a52_2026-12-16T06:36:35Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -12700,14 +12700,6 @@
           "folders",
           "info",
           "folder_hierarchy",
-          "id",
-          "name",
-          "project_id",
-          "group_id",
-          "is_automation",
-          "cases_count",
-          "total_cases_count",
-          "sub_folders_count",
           "links"
         ],
         "max_page_size": 100,
@@ -25275,9 +25267,10 @@
               "Test Plan Summary",
               "Test Case Activity",
               "Requirement Traceability Report",
-              "Exploratory Session Summary"
+              "Exploratory Session Summary",
+              "User Workload Report"
             ],
-            "description": "What the report reports on, as a DISPLAY NAME - the set is closed and matched exactly, spaces and capitals included. Only these six can be created here. Other report types exist in the product and appear on reports created elsewhere - Test Plan Detailed Report, User Workload Report, Defects Summary, Defects Detailed Report - but every one of them is refused by this create. Never substitute a neighbour: an activity question is 'Test Case Activity', not 'Test Run Summary'."
+            "description": "What the report reports on, as a DISPLAY NAME - the set is closed and matched exactly, spaces and capitals included. Only these seven can be created here; User Workload Report is refused with 403 for accounts that do not have it. Other report types exist in the product and appear on reports created elsewhere - Test Plan Detailed Report, Defects Summary, Defects Detailed Report - but every one of them is refused by this create. Never substitute a neighbour: an activity question is 'Test Case Activity', not 'Test Run Summary'."
           },
           {
             "name": "scope",
@@ -25298,7 +25291,7 @@
                   "project",
                   "requirements"
                 ],
-                "description": "The kind of scope, limited by report_type. creation_time: every type except Requirement Traceability Report. test_runs: Test Run Summary, Test Run Detailed Report, Requirement Traceability Report. test_plans: Test Plan Summary. sessions: Exploratory Session Summary. test_cases: Requirement Traceability Report, Test Case Activity. project, requirements: Requirement Traceability Report."
+                "description": "The kind of scope, limited by report_type. creation_time: every type except Requirement Traceability Report (User Workload Report included). test_runs: Test Run Summary, Test Run Detailed Report, Requirement Traceability Report, User Workload Report. test_plans: Test Plan Summary, User Workload Report. sessions: Exploratory Session Summary. test_cases: Requirement Traceability Report, Test Case Activity. project, requirements: Requirement Traceability Report."
               },
               {
                 "name": "period",
@@ -25390,7 +25383,7 @@
           {
             "name": "filters",
             "type": "object",
-            "description": "Optional attribute filters narrowing what the report counts. Only for Test Run Summary, Test Run Detailed Report and Test Case Activity, and only with scope.by creation_time. Each key is valid for only some of those types, and an unknown or misplaced key is refused by name. Names, labels and emails are resolved before anything is saved. Omit it or send {} for no filtering.",
+            "description": "Optional attribute filters narrowing what the report counts. Only for Test Run Summary, Test Run Detailed Report, Test Case Activity and User Workload Report (which takes only `users`), and only with scope.by creation_time. Each key is valid for only some of those types, and an unknown or misplaced key is refused by name. Names, labels and emails are resolved before anything is saved. Omit it or send {} for no filtering.",
             "fields": [
               {
                 "name": "status",
@@ -25495,6 +25488,14 @@
                   ]
                 },
                 "description": "Test Run Detailed Report only. Same shape as custom_fields, matched against test-result custom fields."
+              },
+              {
+                "name": "users",
+                "type": "array",
+                "example": [
+                  "user@example.com"
+                ],
+                "description": "User Workload Report only, and only with scope.by creation_time. Non-empty array of 1 to 500 unique user emails in the group, selecting whose workload is reported; an unknown email is refused as not found."
               }
             ]
           },
@@ -25532,7 +25533,7 @@
           "Validation happens in two stages with two different error shapes. A missing required key, a value outside a published set, or a wrong type is caught first by body validation, which answers with a generic 'invalid JSON data' message plus a details list naming each problem. Everything after that - unknown emails, unresolvable identifiers, unsupported filter keys - is answered as a single message string prefixed 'Validation error.' Branch on the status, not on the body's shape.",
           "Every identifier in the body is resolved before anything is written: an unknown email or an unknown run, plan or project identifier comes back as a 400 with field-level errors, and nothing is persisted.",
           "Cross-project: more than one project is allowed only for Test Run Summary, Test Run Detailed Report, Test Plan Summary, Test Case Activity and Requirement Traceability Report, is capped at 60 projects, and for every one of those except Test Case Activity also needs the cross-project feature enabled for the group - without it the answer is a forbidden error. The product's own multi-project list also names two report types this create will not accept at all, so ignore those here.",
-          "filters narrow only a creation_time scope; sent beside a picked-entity scope (runs, plans, sessions, cases, requirements, project) the create is refused. A key valid for one report type is refused on another by name: run_type is only for Test Case Activity, result_custom_fields only for Test Run Detailed Report, and tags, case_type, priority, automation_status and the date keys are not for Test Case Activity. Test Plan Summary, Exploratory Session Summary and Requirement Traceability Report take no filters. On a multi-project report only status, case_type, priority, assignee, automation_status, created_at and updated_at are accepted.",
+          "filters narrow only a creation_time scope; sent beside a picked-entity scope (runs, plans, sessions, cases, requirements, project) the create is refused. A key valid for one report type is refused on another by name: run_type is only for Test Case Activity, result_custom_fields only for Test Run Detailed Report, and tags, case_type, priority, automation_status and the date keys are not for Test Case Activity. Test Plan Summary, Exploratory Session Summary and Requirement Traceability Report take no filters. User Workload Report takes only `users` (and only with a creation_time scope), and refuses exclude_sub_plans. On a multi-project report only status, case_type, priority, assignee, automation_status, created_at and updated_at are accepted.",
           "Filter values are names as people see them, resolved before anything is saved: option names for status, case_type, priority and automation_status, emails for assignee, last_executed_by and user custom fields, custom field names and dropdown option labels. A value that does not exist is refused with its index, not dropped. created_at and updated_at take one token, not an array; the other list keys must be non-empty arrays.",
           "scope.by test_cases takes exactly one of ids, folders or all. A selection that resolves to no cases is refused as no_test_cases and one over 2000 cases as too_many_test_cases, before anything is saved. An identifier that matches two cases is refused as ambiguous, and a folder entry's ids or exclude must name cases inside that folder. Test cases, requirements and linking criteria cover only the URL project, so a project_ids list naming other projects is refused.",
           "scope.link_dynamically (by test_runs or test_cases only) links everything matching its criteria instead of a fixed list. For test_runs: test_case_status, assigned_to and last_executed_by (emails), run_type (manual or automation), run_tags, test_plans (TP-NNN or STP-NNN, up to 300), and test_case_requirements and run_requirements ({tracker: [issue keys]}, only on supported trackers). For test_cases: status, priority, assignee, automation_status, tags, folders (integer folder ids, up to 300), requirements ({tracker: [issue keys]}), review_status, reviewers (emails) and custom_fields ({field name: [values]}). Other keys, including configurations, test_case_tags, created_at and custom_fields on runs and case_type on cases, are refused.",
@@ -34764,6 +34765,13 @@
             "nullable": true,
             "description": "The attribute filters in the form create accepts, with only the keys that are set. An empty object when the report has none; null when the stored filters cannot be expressed or a name no longer resolves.",
             "properties": {
+              "users": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "User Workload Report only: emails of the users picked. Null filters result when a picked user has left the account."
+              },
               "status": {
                 "type": "array",
                 "items": {
@@ -43572,6 +43580,18 @@
                 "example": "__mcp-capability-fixture__"
               }
             }
+          },
+          "saved_run_ids": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "Test Case Activity reports only, and only when report_data_only is not sent: the saved run selection."
+          },
+          "saved_runs_filter_stale": {
+            "type": "boolean",
+            "description": "Test Case Activity reports only, and only when report_data_only is not sent: true when the saved run selection no longer matches the report's filters."
           }
         }
       },
@@ -45438,46 +45458,6 @@
               "items": {
                 "$schema": "Folder__ListRootFolders"
               }
-            },
-            "self": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "project_id": {
-                  "type": "integer"
-                },
-                "group_id": {
-                  "type": "integer"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "is_automation": {
-                  "type": "boolean"
-                },
-                "cases_count": {
-                  "type": "integer"
-                },
-                "total_cases_count": {
-                  "type": "integer"
-                },
-                "sub_folders_count": {
-                  "type": "integer"
-                },
-                "links": {
-                  "type": "object",
-                  "properties": {
-                    "self": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            },
-            "success": {
-              "type": "boolean"
             }
           }
         }
@@ -52238,6 +52218,6 @@
         ]
       }
     },
-    "version": "1.49"
+    "version": "1.50"
   }
 }

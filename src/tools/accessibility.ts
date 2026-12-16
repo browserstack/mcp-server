@@ -1637,6 +1637,15 @@ function scopeNote(asked: ScanSettings, applied: ScanSettings): string {
 }
 
 /**
+ * A delay asked for that the scan's settings do not show, so a page that renders late is not
+ * taken as scanned once it had rendered.
+ */
+function delayNote(asked: ScanSettings, applied: ScanSettings): string {
+  if (!asked.scanDelay || applied.scanDelay === asked.scanDelay) return "";
+  return `A ${asked.scanDelay}-second delay before scanning was asked for, but the scan's settings do not show it, so the page may have been scanned before it finished rendering.`;
+}
+
+/**
  * What the scan ran with, read back from the run, since an unset setting takes the API's
  * default and the plan can turn advanced rules off. When it cannot be read, only what was
  * asked for is said: a guessed default would be stated as fact.
@@ -1666,6 +1675,9 @@ function scanSettingsNote(
       settings.scanScope
         ? `part of the page only (${scopeKind(settings.scanScope)})`
         : "",
+      settings.scanDelay
+        ? `${settings.scanDelay}-second delay before scanning`
+        : "",
     ]
       .filter(Boolean)
       .join(", ");
@@ -1674,6 +1686,7 @@ function scanSettingsNote(
       `Scan settings, as the scan ran: ${describe(applied)}.`,
       planDowngradeNote(asked, applied),
       scopeNote(asked, applied),
+      delayNote(asked, applied),
     ]
       .filter(Boolean)
       .join(" ");
@@ -1740,6 +1753,7 @@ function startNewScan(
       experimentalRules: args.experimentalRules,
       screenReader: args.screenReader,
       scanScope: args.scanScope,
+      scanDelay: args.scanDelay,
     },
     args.localIdentifier,
   );
@@ -2341,6 +2355,15 @@ export default function addAccessibilityTools(
         .optional()
         .describe(
           'Only the first element matched, e.g. {"type":"css","value":"main"}.',
+        ),
+      scanDelay: z
+        .number()
+        .int()
+        .min(0)
+        .max(30)
+        .optional()
+        .describe(
+          "Seconds to wait after page load, for pages that render late.",
         ),
     },
     {

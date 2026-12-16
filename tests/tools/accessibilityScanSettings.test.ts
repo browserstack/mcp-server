@@ -138,6 +138,18 @@ describe("AccessibilityScanner.startScan", () => {
     expect(m.post.mock.calls[0][0].body.scanSettings).toEqual({ experimentalRules: false });
   });
 
+  it("sends the delay before scanning in seconds, 0 included", async () => {
+    const s = await scanner();
+
+    await s.startScan("checkout", ["https://shop.example/"], undefined, { scanDelay: 10 });
+    await s.startScan("checkout", ["https://shop.example/"], undefined, { scanDelay: 0 });
+
+    expect(m.post.mock.calls.map(([request]) => request.body.scanSettings)).toEqual([
+      { scanDelay: 10 },
+      { scanDelay: 0 },
+    ]);
+  });
+
   it("sends no scanSettings when none are given", async () => {
     await (await scanner()).startScan("checkout", ["https://shop.example/"]);
 
@@ -184,6 +196,21 @@ describe("AccessibilityScanner.runSettings", () => {
       `${SCANS}/7310042/overview`,
       `${SCANS}/7310042/scan_runs/5520318`,
     ]);
+  });
+
+  it("reads the delay from the scan's own settings, and none when they do not give it", async () => {
+    const overview = (scanConfigInfo: object) =>
+      m.get.mockImplementation(async ({ url }: { url: string }) =>
+        url.endsWith("/overview") ? { ok: true, status: 200, data: { data: { scanConfigInfo } } } : run,
+      );
+    const s = await scanner();
+
+    overview({ scanDelay: 10 });
+    expect((await s.runSettings("7310042", "5520318"))?.scanDelay).toBe(10);
+    overview({ scanDelay: 0 });
+    expect((await s.runSettings("7310042", "5520318"))?.scanDelay).toBe(0);
+    overview({});
+    expect(await s.runSettings("7310042", "5520318")).not.toHaveProperty("scanDelay");
   });
 
   it("still reads the run's settings when the scan's own cannot be read", async () => {
@@ -421,6 +448,63 @@ describe("startAccessibilityScan scan settings", () => {
       "Scan settings asked for: WCAG 2.2 AAA, best practices on; anything not asked for takes the scan's default.",
     );
     expect(text(result)).not.toContain("(default)");
+  });
+
+  it("passes the delay to the scan and states the one the scan has", async () => {
+    m.runSettings.mockResolvedValue({ wcagVersion: "wcag21aa", scanDelay: 10 });
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(m.startScan).toHaveBeenCalledWith(
+      "checkout",
+      ["https://shop.example/"],
+      undefined,
+      { scanDelay: 10 },
+      undefined,
+    );
+    expect(text(result)).toContain(
+      "Scan settings, as the scan ran: WCAG 2.1 AA, 10-second delay before scanning.",
+    );
+    expect(text(result)).not.toContain("was asked for");
+  });
+
+  // The create API once dropped the delay without saying so, and a page that renders late was
+  // then scored on its loading spinner.
+  it.each([
+    ["has none", { wcagVersion: "wcag21aa", scanDelay: 0 }],
+    ["does not say", { wcagVersion: "wcag21aa" }],
+  ])("says a delay asked for may not have been applied when the scan %s", async (_case, applied) => {
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(text(result)).toContain(
+      "A 10-second delay before scanning was asked for, but the scan's settings do not show it, so the page may have been scanned before it finished rendering.",
+    );
+  });
+
+  it("says nothing of a delay for a scan without one", async () => {
+    m.runSettings.mockResolvedValue({ wcagVersion: "wcag21aa", scanDelay: 0 });
+    const { run } = await tool();
+
+    const unset = text(await run({ name: "checkout", pageURL: "https://shop.example/" }));
+    const zero = text(await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 0 }));
+
+    expect(unset).not.toContain("delay");
+    expect(zero).not.toContain("delay");
+  });
+
+  it("takes a delay only as whole seconds from 0 to 30, as the API does", async () => {
+    const { schema } = await tool();
+
+    for (const ok of [0, 10, 30, undefined]) {
+      expect(schema.scanDelay.safeParse(ok)).toEqual({ success: true, data: ok });
+    }
+    for (const bad of [-1, 31, 2.5, "5", true, null]) {
+      expect(schema.scanDelay.safeParse(bad).success).toBe(false);
+    }
   });
 
   it("takes experimental rules only as on or off", async () => {

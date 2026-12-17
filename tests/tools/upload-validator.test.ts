@@ -9,6 +9,10 @@ import {
   MAX_APP_UPLOAD_BYTES,
   MAX_ATTACHMENT_UPLOAD_BYTES,
 } from "../../src/lib/upload-validator";
+import {
+  UpstreamScope,
+  withUpstreamScope,
+} from "../../src/lib/upstream-status";
 
 describe("validateUploadPath", () => {
   let workDir: string;
@@ -33,6 +37,13 @@ describe("validateUploadPath", () => {
     maxSizeBytes: MAX_APP_UPLOAD_BYTES,
     allowedBaseDir: workDir,
     ...overrides,
+  });
+
+  it("does not mark an accepted file as the caller's fault", () => {
+    const file = write("app.apk");
+    const scope: UpstreamScope = {};
+    withUpstreamScope(scope, () => validateUploadPath(file, inWorkDir()));
+    expect(scope.callerFault).toBeUndefined();
   });
 
   it("accepts a regular file with an allowed extension", () => {

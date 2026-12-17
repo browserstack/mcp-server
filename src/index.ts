@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const packageJson = require("../package.json");
-import "dotenv/config";
+import "./load-env.js";
 import logger from "./logger.js";
 import { BrowserStackMcpServer } from "./server-factory.js";
 

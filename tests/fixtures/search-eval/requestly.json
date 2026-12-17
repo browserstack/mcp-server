@@ -24,7 +24,8 @@
       "group": "tree",
       "q": "what collections are in my project",
       "name": "get_project_tree",
-      "maxRank": 6
+      "maxRank": 6,
+      "why": "The word 'collection' matches every collection capability's path, while the tree's path says 'structure'. The answer is in the top 8, and the entity search lands it."
     },
     {
       "group": "tree",
@@ -60,13 +61,15 @@
       "group": "environment",
       "q": "what variables are in the staging environment",
       "name": "get_environment",
-      "maxRank": 2
+      "maxRank": 2,
+      "why": "list_environments is a fair first answer: it is how the environment's id is found before get_environment reads its variables."
     },
     {
       "group": "package",
       "q": "which custom script packages does this project have",
       "name": "list_custom_packages",
-      "maxRank": 3
+      "maxRank": 3,
+      "why": "'custom', 'script' and 'package' match every package capability equally; the read and update capabilities rank above the list."
     },
     {
       "group": "package",
@@ -84,13 +87,15 @@
       "group": "example",
       "q": "show the saved 404 example response",
       "name": "get_example",
-      "maxRank": 2
+      "maxRank": 2,
+      "why": "list_examples is a fair first answer: the 404 example's id comes from that list."
     },
     {
       "group": "request",
       "q": "add a new POST request to create an order",
       "name": "create_request",
-      "maxRank": 2
+      "maxRank": 2,
+      "why": "'create' matches create_collection as strongly; 'POST request' is not a phrase in any haystack."
     },
     {
       "group": "request",
@@ -162,13 +167,15 @@
       "group": "schedule",
       "q": "list my scheduled runs",
       "name": "list_scheduled_runs",
-      "maxRank": 3
+      "maxRank": 3,
+      "why": "The run history and run result paths also contain 'scheduled-runs' and their entity 'run' matches the plural 'runs'."
     },
     {
       "group": "schedule",
       "q": "how often does the nightly scheduled run go",
       "name": "get_scheduled_run",
-      "maxRank": 4
+      "maxRank": 4,
+      "why": "No capability's words say 'how often'; the schedule's words match run-now, update and the list as well as the getter."
     },
     {
       "group": "schedule",
@@ -198,7 +205,8 @@
       "group": "history",
       "q": "which requests failed in the last scheduled run",
       "name": "get_scheduled_run_result",
-      "maxRank": 2
+      "maxRank": 2,
+      "why": "get_scheduled_run shares every path word; the result's 'outcome' and 'failed' wording ranks second, and the agent reaches it through the history list."
     }
   ]
 }

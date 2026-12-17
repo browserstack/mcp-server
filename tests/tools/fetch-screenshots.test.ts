@@ -273,6 +273,22 @@ describe("fetchAutomationScreenshots", () => {
     ]);
   });
 
+  it("refuses, rather than returns nothing, when every screenshot is on an unknown host", async () => {
+    const logs = [
+      `2026-10-13 9:00:00:000 DEBUG https://screenshots.example.net/screenshot-1.jpeg`,
+      `2026-10-13 9:00:01:000 DEBUG https://screenshots.example.net/screenshot-2.jpeg`,
+    ].join("\n");
+    (apiClient.get as Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: logs,
+    });
+
+    await expect(
+      fetchAutomationScreenshots(S, SessionType.Automate, mockConfig),
+    ).rejects.toThrow(/host this server does not recognise/);
+  });
+
   it("skips a screenshot whose download is refused for redirecting off trusted hosts", async () => {
     const good = `${S3}/good.png`;
     const bad = `${S3}/bad.png`;

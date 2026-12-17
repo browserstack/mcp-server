@@ -22,6 +22,7 @@ import {
 import { trackMCP } from "../lib/instrumentation.js";
 import logger from "../logger.js";
 import { BrowserStackConfig } from "../lib/types.js";
+import { markCallerFault } from "../lib/upstream-status.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
 
 // Tool function that fetches and processes screenshots from BrowserStack Automate session
@@ -39,10 +40,12 @@ export async function fetchAutomationScreenshotsTool(
       config,
     );
 
-    // Not tagged as the caller's: an empty result is also what a parsing bug in our
-    // own log reader produces (#545), so it stays unattributed until the tool can tell
-    // "nothing captured" from "nothing found".
+    // The session was run without visual logs: the caller's set-up, not a failure here.
+    // The two ways this server could once produce an empty result on its own are closed:
+    // the log is read in full since #545, and screenshot lines whose hosts it does not
+    // trust now throw from the reader instead of arriving here as nothing.
     if (screenshots.length === 0) {
+      markCallerFault();
       return {
         content: [
           {

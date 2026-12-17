@@ -233,6 +233,15 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(text(result)).toMatch(/1 new, 1 resolved, 146 still open/);
   });
 
+  it("refuses to compare a run with itself, as the caller's", async () => {
+    const result = await fetchIssues()({ ...RUN, compareWith: RUN.scanRunId });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/compareWith names this run itself/);
+    expect(m.markCallerFault).toHaveBeenCalled();
+    expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
   it("answers a scan's first run with its own issues, not compared and not labelled new, as a success", async () => {
     m.previousScanRun.mockResolvedValue({ kind: "first" });
     m.getReportLink.mockResolvedValue("https://csv");
@@ -251,6 +260,14 @@ describe("fetchAccessibilityIssues comparing scan runs", () => {
     expect(m.getReportLink).toHaveBeenCalledWith({ kind: "scan", ...RUN }, expect.anything());
     expect(m.compareIssues).not.toHaveBeenCalled();
     expect(m.markCallerFault).not.toHaveBeenCalled();
+  });
+
+  it("files compareWith naming the run itself as the caller's", async () => {
+    const result = await fetchIssues()({ ...RUN, compareWith: RUN.scanRunId });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/compareWith names this run itself/);
+    expect(m.markCallerFault).toHaveBeenCalled();
   });
 
   it("pages a first run's issues with the cursor and page it was given", async () => {

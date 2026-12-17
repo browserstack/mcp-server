@@ -53,29 +53,31 @@ export function validateUploadPath(
 
   // One message for "does not resolve" and for "resolves outside the base dir",
   // so a caller cannot tell a non-existent path from one that exists elsewhere.
-  const outsideError = new CallerError(
-    `Upload rejected: file must be an existing file inside ${baseCanonical}.`,
-  );
+  // Built only when thrown: constructing a CallerError marks the call as the caller's.
+  const outsideError = () =>
+    new CallerError(
+      `Upload rejected: file must be an existing file inside ${baseCanonical}.`,
+    );
 
   let canonical: string;
   try {
     canonical = fs.realpathSync(path.resolve(filePath));
   } catch {
-    throw outsideError;
+    throw outsideError();
   }
 
   const baseWithSep = baseCanonical.endsWith(path.sep)
     ? baseCanonical
     : baseCanonical + path.sep;
   if (canonical !== baseCanonical && !canonical.startsWith(baseWithSep)) {
-    throw outsideError;
+    throw outsideError();
   }
 
   let stats: fs.Stats;
   try {
     stats = fs.statSync(canonical);
   } catch {
-    throw outsideError;
+    throw outsideError();
   }
 
   if (!stats.isFile()) {

@@ -45,6 +45,7 @@ import appConfig from "../../config.js";
 import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import logger from "../../logger.js";
+import { markCallerFault } from "../../lib/upstream-status.js";
 import {
   AskError,
   ELICITATION_TIMEOUT_MS,
@@ -767,6 +768,7 @@ export function addAskBrowserStackAITool(
       perm_id?.startsWith(RUN_QUESTION_PREFIX) &&
       answers === undefined
     ) {
+      markCallerFault();
       return render(
         errorResult(
           "Pass the user's answers to `questions` as `answers`, by question id. Nothing was sent.",
@@ -893,8 +895,10 @@ export function addAskBrowserStackAITool(
       if (via) Object.assign(body, agentMention(query, via.agent));
 
       const wantsFiles = Boolean(files?.length || attachment_ids?.length);
-      // Files belong to a conversation, which needs the approval relay.
+      // Files belong to a conversation, which needs the approval relay. Refused before
+      // anything is sent, so both refusals below are the caller's in telemetry.
       if (wantsFiles && mode !== "offered" && mode !== "deferred") {
+        markCallerFault();
         return render(errorResult(FILES_NEED_RELAY, approvals));
       }
       if (files && files.length) {
@@ -905,6 +909,7 @@ export function addAskBrowserStackAITool(
             (f): f is { name: string; bytes: number } => typeof f !== "string",
           );
           if (sized.length !== files.length) {
+            markCallerFault();
             return render(errorResult(FILES_NEED_SIZES, approvals));
           }
           const uploads = await prepareRemoteUploads(sized, {

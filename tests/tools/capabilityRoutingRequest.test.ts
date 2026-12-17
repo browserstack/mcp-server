@@ -66,6 +66,13 @@ describe("agent matching after the user answers which product", () => {
     } as any).getTools() as any;
   }
   const body = (raw: any) => JSON.parse(raw.content[0].text);
+  /**
+   * The server's own copy of the token module. Modules are reset before each test and the
+   * secret is per module instance, so a token signed with the copy imported at the top of
+   * this file is refused by the server, and a test using it would pass without testing.
+   */
+  const routing = () =>
+    import("../../src/tools/capability-registry/routing-token.js");
 
   async function askedThenAnswered(t: any) {
     const listed = body(await t.listProducts.handler({ query: REQUEST }));
@@ -98,7 +105,7 @@ describe("agent matching after the user answers which product", () => {
         query: REWRITE,
         product: "tra",
         user_words: ANSWER,
-        routing_token: signRouting({ verdict: "blank" }),
+        routing_token: (await routing()).signRouting({ verdict: "blank" }),
       }),
     );
     expect(out.use_agent).toBeUndefined();
@@ -106,7 +113,7 @@ describe("agent matching after the user answers which product", () => {
 
   it("does not match an old request on a later search that answers nothing", async () => {
     const t = await tools();
-    const token = signRouting({
+    const token = (await routing()).signRouting({
       verdict: "settled",
       product: "tra",
       request: REQUEST,
@@ -119,6 +126,25 @@ describe("agent matching after the user answers which product", () => {
       }),
     );
     expect(out.use_agent).toBeUndefined();
+  });
+
+  it("does not hand a settled token's old request to a new question", async () => {
+    const t = await tools();
+    const { signRouting: sign, readRouting: read } = await routing();
+    const settled = sign({
+      verdict: "settled",
+      product: "tm",
+      request: "generate test cases from this PRD",
+    });
+    const out = body(
+      await t.searchCapability.handler({
+        query: REQUEST,
+        product: "tra",
+        routing_token: settled,
+      }),
+    );
+    expect(out.ok).toBe(false);
+    expect(read(out.routing_token)?.request).toBe(REQUEST);
   });
 
   it("keeps the request text out of telemetry", async () => {

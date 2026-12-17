@@ -843,8 +843,12 @@ export function addCapabilityRegistryTools(
               : mismatch
                 ? { verdict: "settled" as const, product: ambiguity.settled }
                 : { verdict: "blank" as const }),
-            // The first request asked about, not this call's rewrite of it.
-            request: routed?.request ?? subject,
+            // The first request asked about, not this call's rewrite of it. Only while that
+            // question is still open: a settled token's request belongs to an earlier task.
+            request:
+              (routed?.verdict === "clash" || routed?.verdict === "blank"
+                ? routed.request
+                : undefined) ?? subject,
           });
           // WHAT TO ASK, NOT JUST THAT ASKING IS NEEDED. Sending the caller back to
           // listProducts costs a round trip and still leaves it composing a question out

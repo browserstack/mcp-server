@@ -149,7 +149,7 @@ export async function createProjectOrFolder(
             type: "text",
             text: `Folder successfully created:
               - ID: ${folder.id}
-              - Name: ${folder.name}
+              - Name: ${wrapUntrusted("folder name", String(folder.name))}
               - Project Identifier: ${projId}
             Access it here: ${tmBaseUrl}/projects/${projectId}/folder/${folder.id}/`,
           },

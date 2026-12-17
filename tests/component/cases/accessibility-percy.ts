@@ -171,6 +171,8 @@ export const accessibilityPercySpecs: ToolSpec[] = [
       ],
       untrusted: ["Saved scan 4f2"],
       calls: [{ method: "GET", url: a11y(`${SCANNER}/scans/101/overview`) }],
+      // "Not re-run" must hold on the wire too: no POST to the scanner after the mismatch.
+      notCalls: [{ method: "POST", url: a11y(`${SCANNER}/.*`) }],
     },
     region: { hosts: [EU_HOST] },
   },
@@ -347,8 +349,11 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     serverError: NO_HTTP,
     region: US_ONLY_REGION,
     knownIssues: {
-      happy:
-        "percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
+      happy: {
+        reason:
+          "percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
+        symptom: /^text does not match \/npx percy exec -- npm test\//,
+      },
     },
   },
   {

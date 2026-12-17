@@ -64,11 +64,10 @@ testManagementSpecs.push(
         },
       },
     ],
-    // No untrusted assertion: the success text prints folder.name from the response
-    // without wrapUntrusted (create-project-folder.ts, "Name: ${folder.name}").
     happy: {
       isError: false,
       textMatches: [/Folder successfully created/, /ID: 77/],
+      untrusted: ["Remote folder 3f9"],
       calls: [{ method: "POST", url: tm("/api/v2/projects/PR-1/folders") }],
     },
     region: { hosts: [EU_HOST] },
@@ -377,7 +376,11 @@ testManagementSpecs.push(
     },
     region: { hosts: [EU_HOST] },
     knownIssues: {
-      auth: "create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
+      auth: {
+        reason:
+          "create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
+        symptom: /^text does not match \/credential/,
+      },
     },
   },
   {

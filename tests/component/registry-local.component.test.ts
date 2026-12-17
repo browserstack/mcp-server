@@ -115,12 +115,13 @@ describe("invokeCapability: a capability served by this server (local handler)",
     expect(out.text).not.toMatch(/\n\s+at .+:\d+:\d+/);
   });
 
-  // The same known issue as the invokeCapability spec: ok:false comes back without isError.
-  it.fails(
-    "marks an upstream 500 as isError (known issue: ok:false without isError)",
-    async () => {
-      const { out } = await invoke("us", 500);
-      expect(out.isError).toBe(true);
-    },
-  );
+  // Known issue, the same as in the invokeCapability spec: ok:false comes back without
+  // isError. This pins the bug's exact symptom, so it turns red when the bug is fixed
+  // (then expect isError true), and not on an unrelated break.
+  it("known issue: an upstream 500 comes back without isError", async () => {
+    const { out } = await invoke("us", 500);
+    expect(out.threw).toBe(false);
+    expect(out.text).toMatch(/"ok":false/);
+    expect(out.isError).toBe(false);
+  });
 });

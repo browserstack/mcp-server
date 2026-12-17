@@ -90,9 +90,16 @@ export const capabilityMiscSpecs: ToolSpec[] = [
     },
     region: { hosts: [EU_HOST] },
     knownIssues: {
-      auth: "upstream 401 returns ok:false without isError (register.ts invokeCapability)",
-      "server-error":
-        "upstream 500 returns ok:false without isError (register.ts invokeCapability)",
+      auth: {
+        reason:
+          "upstream 401 returns ok:false without isError (register.ts invokeCapability)",
+        symptom: /^isError is false, expected true\./,
+      },
+      "server-error": {
+        reason:
+          "upstream 500 returns ok:false without isError (register.ts invokeCapability)",
+        symptom: /^isError is false, expected true\./,
+      },
     },
   },
   {

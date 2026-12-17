@@ -5,7 +5,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { http, HttpResponse, type RequestHandler } from "msw";
-import type { HttpStub, Row } from "./cases.js";
+import type { HttpStub, KnownIssue, Row } from "./cases.js";
 import { STACK_FRAME } from "./cases.js";
 import { recordedCalls, resetMsw, unhandledRequests } from "./msw.js";
 import { COMPONENT_ACCESS_KEY } from "./server.js";
@@ -160,9 +160,39 @@ export async function runRow(
       );
     }
   }
+  for (const banned of e.notCalls ?? []) {
+    const hit = calls.filter(
+      (c) => c.method === banned.method && banned.url.test(c.url.toString()),
+    );
+    if (hit.length) {
+      problems.push(
+        `unexpected ${banned.method} call matched ${banned.url}: ${hit.map((c) => c.url.toString()).join(", ")}`,
+      );
+    }
+  }
   const unknown = unhandledRequests();
   if (unknown.length)
     problems.push(`unknown URL (no mock): ${[...new Set(unknown)].join(", ")}`);
 
   return problems;
+}
+
+/**
+ * The verdict for a known-issue row: empty while the row fails with exactly the known
+ * symptom. A fixed bug (no problem) or any other problem makes the row fail.
+ */
+export function knownIssueVerdict(
+  problems: readonly string[],
+  issue: KnownIssue,
+): string[] {
+  if (!problems.length) {
+    return [
+      `the known issue is fixed (the row passes): remove it from knownIssues. Issue: ${issue.reason}`,
+    ];
+  }
+  return problems
+    .filter((p) => !issue.symptom.test(p))
+    .map(
+      (p) => `a problem other than the known issue (${issue.symptom}): ${p}`,
+    );
 }

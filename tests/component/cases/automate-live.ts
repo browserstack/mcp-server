@@ -178,8 +178,12 @@ export const automateLiveSpecs: ToolSpec[] = [
     },
     region: { hosts: [EU_HOST, WWW_HOST] },
     knownIssues: {
-      region:
-        "the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
+      region: {
+        reason:
+          "the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
+        symptom:
+          /^call to api-cloud\.browserstack\.com \(POST \/app-live\/upload\) does not match /,
+      },
     },
   },
 
@@ -298,9 +302,16 @@ export const automateLiveSpecs: ToolSpec[] = [
     },
     region: { hosts: [EU_HOST] },
     knownIssues: {
-      auth: "401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
-      "server-error":
-        "500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+      auth: {
+        reason:
+          "401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+        symptom: /^isError is false, expected true\./,
+      },
+      "server-error": {
+        reason:
+          "500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+        symptom: /^isError is false, expected true\./,
+      },
     },
   },
   {
@@ -455,9 +466,16 @@ export const automateLiveSpecs: ToolSpec[] = [
       expect: { isError: true, textMatches: [/Transport error/] },
     },
     knownIssues: {
-      auth: "isError false on an upstream 401 (plan returned with a banner)",
-      "server-error":
-        "isError false on an upstream 500 (plan returned with a banner)",
+      auth: {
+        reason:
+          "isError false on an upstream 401 (plan returned with a banner)",
+        symptom: /^isError is false, expected true\./,
+      },
+      "server-error": {
+        reason:
+          "isError false on an upstream 500 (plan returned with a banner)",
+        symptom: /^isError is false, expected true\./,
+      },
     },
     region: { hosts: [EU_HOST] },
   },
@@ -530,9 +548,16 @@ export const automateLiveSpecs: ToolSpec[] = [
     },
     region: { hosts: [EU_HOST] },
     knownIssues: {
-      auth: "a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
-      "server-error":
-        "a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+      auth: {
+        reason:
+          "a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+        symptom: /^isError is false, expected true\./,
+      },
+      "server-error": {
+        reason:
+          "a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+        symptom: /^isError is false, expected true\./,
+      },
     },
   },
   {

@@ -65,8 +65,25 @@ function walk(
   ) {
     walk(schema.additionalProperties, `${path}{}`, errors, notes);
   }
-  for (const [i, alt] of ((schema.anyOf ?? []) as unknown[]).entries()) {
-    walk(alt, `${path}|anyOf[${i}]`, errors, notes);
+  // Also visit the children of a banned or rarely used keyword, so one run reports
+  // every problem, not only the first. A property named "if" or "not" is under
+  // `properties`, so `key in schema` above does not treat it as a keyword.
+  for (const key of ["anyOf", "oneOf", "allOf", "prefixItems"]) {
+    const list = schema[key];
+    if (!Array.isArray(list)) continue;
+    for (const [i, alt] of list.entries()) {
+      walk(alt, `${path}|${key}[${i}]`, errors, notes);
+    }
+  }
+  for (const key of ["not", "if", "then", "else"]) {
+    if (schema[key]) walk(schema[key], `${path}|${key}`, errors, notes);
+  }
+  for (const key of ["$defs", "definitions", "patternProperties"]) {
+    const map = schema[key];
+    if (!map || typeof map !== "object") continue;
+    for (const [name, sub] of Object.entries(map as Record<string, unknown>)) {
+      walk(sub, `${path}|${key}.${name}`, errors, notes);
+    }
   }
 }
 

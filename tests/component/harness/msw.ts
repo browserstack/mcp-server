@@ -33,7 +33,10 @@ mswServer.events.on("request:start", ({ request }) => {
   calls.push({ method: request.method, url: new URL(request.url) });
 });
 
-// Fires before the "error" strategy rejects the request, so each row can name the URL.
+// In msw/node this fires for an unhandled request and the "error" strategy still rejects
+// it (checked on msw 2.15: URL recorded, no hit on a local server). A custom
+// onUnhandledRequest callback with print.error() records it too, but lets the request
+// through to the real host, so it is not used.
 mswServer.events.on("request:unhandled", ({ request }) => {
   unhandled.push(`${request.method} ${request.url}`);
 });

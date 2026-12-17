@@ -45,7 +45,7 @@ import type { GrrRegion } from "../../src/lib/region-context.js";
 import { ALL_SPECS } from "./cases/index.js";
 import { EU_HOST, expandSpec, type Row } from "./harness/cases.js";
 import { resetMsw, startMsw, stopMsw } from "./harness/msw.js";
-import { runRow } from "./harness/run.js";
+import { knownIssueVerdict, runRow } from "./harness/run.js";
 import {
   PROFILES,
   startServer,
@@ -126,13 +126,15 @@ function suite(name: string, profile: Profile, region?: GrrRegion) {
     });
 
     for (const row of rows) {
-      // A known issue runs as an expected failure: it turns red when the bug is fixed.
-      const test = row.knownIssue ? it.fails : it;
-      const title = row.knownIssue
-        ? `${row.id} (known issue: ${row.knownIssue})`
-        : row.id;
-      test(title, async () => {
-        expect(await runRow(server.client, row, tools)).toEqual([]);
+      // A known-issue row passes only while it fails with its symptom: it turns red when
+      // the bug is fixed, and when it fails for any other reason.
+      const issue = row.knownIssue;
+      const title = issue ? `${row.id} (known issue: ${issue.reason})` : row.id;
+      it(title, async () => {
+        const problems = await runRow(server.client, row, tools);
+        expect(issue ? knownIssueVerdict(problems, issue) : problems).toEqual(
+          [],
+        );
       });
     }
   });

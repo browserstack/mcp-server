@@ -54,6 +54,21 @@ export interface Expect {
   hosts?: RegExp[];
   /** Each of these calls must be made (method + full URL pattern). */
   calls?: { method: Exclude<Method, "ANY">; url: RegExp }[];
+  /** None of these calls may be made (method + full URL pattern). */
+  notCalls?: { method: Exclude<Method, "ANY">; url: RegExp }[];
+}
+
+/**
+ * A real bug in src that makes a row fail. The row passes only while it fails with
+ * exactly this symptom: every problem must match it. It turns red when the bug is
+ * fixed (no problem left), and also when the row fails for another reason (a harness
+ * or spec break), so an expected failure cannot hide a new one.
+ */
+export interface KnownIssue {
+  /** The bug, with the src file. Shown in the test title. */
+  reason: string;
+  /** The problem text the bug produces (from runRow). */
+  symptom: RegExp;
 }
 
 export interface CaseOverride {
@@ -80,10 +95,10 @@ export interface ToolSpec {
   /** Default: both profiles. */
   profiles?: Profile[];
   /**
-   * A row that fails because of a real bug in src. The row runs as an expected failure,
-   * so it turns red when the bug is fixed. Give the ticket or a short reason.
+   * A row that fails because of a real bug in src. The row passes only while it fails
+   * with the symptom, so it turns red when the bug is fixed. See KnownIssue.
    */
-  knownIssues?: Partial<Record<Kind, string>>;
+  knownIssues?: Partial<Record<Kind, KnownIssue>>;
 }
 
 /** A row to run. `args: "auto"` = built from the tool's input schema at run time. */
@@ -94,7 +109,7 @@ export interface Row {
   args: Record<string, unknown> | "auto";
   http: HttpStub[];
   expect: Expect;
-  knownIssue?: string;
+  knownIssue?: KnownIssue;
 }
 
 export type Expanded =

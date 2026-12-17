@@ -8,6 +8,7 @@
       "data.meta"
     ],
     "get_screen_reader_agent_run": [
+      "data.reportUrl",
       "data.status",
       "data.steps",
       "data.summary",
@@ -69,6 +70,7 @@
     "start_screen_reader_agent_run": [
       "data.id",
       "data.name",
+      "data.reportUrl",
       "data.status"
     ],
     "unhide_screen_reader_agent_violation": [

@@ -2380,7 +2380,7 @@ export default function addAccessibilityTools(
         .max(30)
         .optional()
         .describe(
-          "Seconds to wait after page load, for pages that render late.",
+          "Seconds to wait after page load before scanning, for pages that render late (default 0).",
         ),
     },
     {

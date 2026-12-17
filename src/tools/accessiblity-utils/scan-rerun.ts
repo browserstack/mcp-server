@@ -163,7 +163,7 @@ export function savedSettingDifferences(
       "delay before scanning",
       args.scanDelay,
       settings.scanDelay,
-      (seconds) => `${seconds} seconds`,
+      (seconds) => (seconds === 1 ? "1 second" : `${seconds} seconds`),
     ),
     ...(args.authConfigId !== undefined && saved.authEnabled === false
       ? [

@@ -459,14 +459,18 @@ describe("startAccessibilityScan with scanId", () => {
     expect(isNameLine(answer.slice(answer.indexOf("Scan name: ")))).toBe(true);
   });
 
-  it("starts no run when the delay passed differs from the saved one", async () => {
-    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: 0 } });
+  it.each([
+    [0, 10, "saved 0 seconds, passed 10 seconds"],
+    [1, 10, "saved 1 second, passed 10 seconds"],
+    [10, 1, "saved 10 seconds, passed 1 second"],
+  ])("starts no run when the saved delay is %i and the one passed is %i", async (saved, scanDelay, said) => {
+    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: saved } });
     const { run } = await tool();
 
-    const result = await run({ name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900", scanDelay: 10 });
+    const result = await run({ name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900", scanDelay });
 
     expect(m.rerunScan).not.toHaveBeenCalled();
-    expect(text(result)).toContain("- delay before scanning: saved 0 seconds, passed 10 seconds");
+    expect(text(result).split("\n")).toContain(`- delay before scanning: ${said}`);
   });
 
   it("re-runs with the saved delay passed, and says when the saved one is not given back", async () => {

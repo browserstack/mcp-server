@@ -543,6 +543,13 @@ describe("startAccessibilityScan scan settings", () => {
     }
   });
 
+  // The description is all a model sees: without the default it may ask for a wait on any page.
+  it("tells the model a scan has no delay unless one is asked for", async () => {
+    const { schema } = await tool();
+
+    expect(schema.scanDelay.description).toContain("(default 0)");
+  });
+
   it("takes experimental rules only as on or off", async () => {
     const { schema } = await tool();
 

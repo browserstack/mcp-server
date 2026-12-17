@@ -179,9 +179,23 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       expect(text).toContain("assertionsByEndpoint");
     });
 
+    // Buckets are sparse and non-overlapping, and all means "protocol unknown", so an
+    // agent must not read a missing bucket as 0 or all as a sum of the others.
+    it("byProtocol says the buckets are sparse and all is not a total", () => {
+      const text = desc(
+        report.runSummary.properties.assertions.properties.byProtocol,
+      );
+      expect(text).toContain("sparse and do not overlap");
+      expect(text).toContain("all means protocol unknown, not a total of http and websocket");
+      expect(text).toContain("Do not report a missing bucket as 0");
+      expect(text).toContain("not yet labelled with a protocol");
+    });
+
     it("guidance covers k6 checks under all and the high-error verdicts", () => {
       const g = guidance("getLoadTestRunReport");
       expect(g).toMatch(/k6[^\n]*checks[^\n]*\ball\b/);
+      expect(g).toMatch(/byProtocol[^\n]*protocol unknown, not a total/);
+      expect(g).toContain("never report a missing bucket as 0");
       expect(g).toMatch(/high_error[^\n]*passed_high_error[^\n]*resultReason/);
     });
   });
@@ -214,6 +228,7 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
     it("kpiDeltas says where websocket.* rows go, their units and what unknown means", () => {
       const text = desc(compare.kpiDeltas);
       expect(text).toContain("appended after");
+      expect(text).toContain("metrics is omitted or names them");
       expect(text).toMatch(/websocket\.connection\.errors\.percentage[^.]*percent, 0-100/);
       expect(text).toContain("milliseconds");
       expect(text).toContain("messages per second");
@@ -276,6 +291,16 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       const text = desc(manifest.aliases);
       expect(text).toContain("@websocket");
       expect(text).toContain("@all does not include them");
+    });
+
+    // The backend returns aliases as an array of {alias, members}, not a map.
+    it("aliases is typed as an array of {alias, members}", () => {
+      expect(manifest.aliases.type).toBe("array");
+      const item = manifest.aliases.items;
+      expect(item.type).toBe("object");
+      expect(item.properties.alias.type).toBe("string");
+      expect(item.properties.members.type).toBe("array");
+      expect(item.properties.members.items.type).toBe("string");
     });
 
     it("guidance no longer says the manifest depends only on the test's type", () => {
@@ -352,6 +377,11 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
       }
       // result is null on every run that did not complete, not only before the end
       expect(desc(bag.result)).toContain("did not complete");
+      // resultReason names its error-rate fields with their unit, and a null message
+      expect(desc(bag.resultReason)).toContain(
+        "errorRatePct and errorRateBarPct on a completed run, both percents, 0-100",
+      );
+      expect(desc(bag.resultReason)).toContain("message may be null, and then report code");
     });
 
     // returns lists every top-level data field (as on every other capability), so all

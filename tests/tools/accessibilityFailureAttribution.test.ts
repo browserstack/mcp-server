@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { withUpstreamScope } from "../../src/lib/upstream-status.js";
-import { attributeScanFailure } from "../../src/tools/accessiblity-utils/report-answers.js";
+import {
+  attributeScanFailure,
+  failedRunResponse,
+} from "../../src/tools/accessiblity-utils/report-answers.js";
 
 // A failed run comes back as a 200 with the reason in prose, so without this the row
 // was an unexplained failure counted against MCP, whatever the scanner actually said.
@@ -71,5 +74,48 @@ describe("attributeScanFailure", () => {
   it("records nothing when the API gave no reason at all", () => {
     expect(attributed({ pages: [] })).toEqual({});
     expect(attributed({ reason: "  ", pages: [page("")] })).toEqual({});
+  });
+});
+
+// A failed report is answered with an error result and no 4xx behind it, so without an
+// attribution the row was filed `unknown`, which reads as this server's own failure.
+describe("failedRunResponse", () => {
+  const PREFACE = "Read the report link as a build.";
+
+  async function attributedFailure(
+    source: Parameters<typeof failedRunResponse>[0],
+  ) {
+    const scope: Record<string, unknown> = {};
+    const result = await withUpstreamScope(scope, () =>
+      failedRunResponse(source, "failed", {} as any, [PREFACE]),
+    );
+    const text = (result?.content ?? [])
+      .map((c) => ("text" in c ? c.text : ""))
+      .join("\n");
+    return { scope, result, text };
+  }
+
+  it("files a build with no accessibility results as the caller's set-up", async () => {
+    const { scope, result, text } = await attributedFailure({
+      kind: "build",
+      buildId: "abc123",
+    });
+    expect(result?.isError).toBe(true);
+    expect(text).toMatch(
+      `${PREFACE}\nBuild abc123 has no accessibility results (status: failed).`,
+    );
+    expect(scope).toEqual({ callerFault: true });
+  });
+
+  it("files a Workflow Analyzer report whose processing stopped as upstream", async () => {
+    const { scope, result, text } = await attributedFailure({
+      kind: "workflow",
+      reportId: "288526",
+    });
+    expect(result?.isError).toBe(true);
+    expect(text).toMatch(
+      `${PREFACE}\nWorkflow Analyzer report 288526 has no accessibility results (status: failed)`,
+    );
+    expect(scope).toEqual({ upstreamFault: true });
   });
 });

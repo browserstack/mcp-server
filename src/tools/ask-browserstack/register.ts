@@ -53,6 +53,7 @@ import {
 } from "./folders.js";
 import logger from "../../logger.js";
 import { CallerError } from "../../lib/error.js";
+import { markCallerFault } from "../../lib/upstream-status.js";
 import {
   AskError,
   ELICITATION_TIMEOUT_MS,
@@ -766,7 +767,8 @@ export function addAskBrowserStackAITool(
     const toolName = via?.tool ?? "askBrowserStackAI";
     // The product the question is for, so the row can be sliced by product like a
     // capability call's; without it every askBrowserStackAI row read as no product.
-    track(toolName, { product });
+    // Through an agent tool, the agent too: usage and failures are per agent, not per door.
+    track(toolName, via ? { product, agent: via.handle } : { product });
     // Through a product's agent tool, its own next call is that tool again.
     const render = (payload: AskResult): CallToolResult =>
       toResult(via ? viaAgentTool(payload, via) : payload);
@@ -782,6 +784,7 @@ export function addAskBrowserStackAITool(
       perm_id?.startsWith(RUN_QUESTION_PREFIX) &&
       answers === undefined
     ) {
+      markCallerFault();
       return render(
         errorResult(
           "Pass the user's answers to `questions` as `answers`, by question id. Nothing was sent.",
@@ -1031,8 +1034,10 @@ export function addAskBrowserStackAITool(
       }
 
       const wantsFiles = Boolean(files?.length || attachment_ids?.length);
-      // Files belong to a conversation, which needs the approval relay.
+      // Files belong to a conversation, which needs the approval relay. Refused before
+      // anything is sent, so both refusals below are the caller's in telemetry.
       if (wantsFiles && mode !== "offered" && mode !== "deferred") {
+        markCallerFault();
         return render(errorResult(FILES_NEED_RELAY, approvals));
       }
       if (files && files.length) {
@@ -1043,6 +1048,7 @@ export function addAskBrowserStackAITool(
             (f): f is { name: string; bytes: number } => typeof f !== "string",
           );
           if (sized.length !== files.length) {
+            markCallerFault();
             return render(errorResult(FILES_NEED_SIZES, approvals));
           }
           const uploads = await prepareRemoteUploads(sized, {

@@ -240,6 +240,13 @@ export interface Capability {
    * Unset means the product's own `auth`, so every existing index is unaffected.
    */
   auth?: AuthScheme;
+  /**
+   * "mcp": this server answers it itself (a local handler), and no product host serves its
+   * path. It is never sent over HTTP: with no local handler for it, the call is refused,
+   * not sent to a path the product does not have. Other readers of the index check this
+   * rather than calling the path.
+   */
+  served_by?: "mcp";
   mode: Mode;
   entity: string;
   path_params?: WireParam[];
@@ -567,6 +574,20 @@ export interface ProductIndex {
    * a capability and never widens a search.
    */
   routing_terms?: string[];
+  /**
+   * Features another product's users reach inside that product but this product serves.
+   *
+   * Test Management's dashboards are built and stored by Test Reporting & Analytics, so a
+   * user who says "a dashboard in Test Management" names tm and means tra. Routing read the
+   * product name as the answer and put a choice between the two to a user who owns only
+   * one of them. Each entry says: a request that lands on `product` and carries one of
+   * `terms` belongs here instead. Like `routing_terms`, it is vocabulary only.
+   *
+   * The product keeps a request its own capabilities for the term serve: tm has a project
+   * dashboard, so "download the Test Management dashboard" stays tm. That is judged from
+   * the product's index, not listed here.
+   */
+  serves_for?: { product: string; terms: string[] }[];
   /**
    * How to authenticate to this product. Absent means the historical default: the caller's
    * credentials as `Api-Token: {username}:{access_key}`, which is what every shipped index

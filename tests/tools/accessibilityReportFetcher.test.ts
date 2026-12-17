@@ -340,6 +340,29 @@ describe("AccessibilityReportFetcher.reportStatus", () => {
     ]);
   });
 
+  it("gives a scan run status read's HTTP status, with the run's status when it answered", async () => {
+    get.mockResolvedValueOnce(ok({ status: "completed" }));
+    await expect(fetcher().scanRunStatus("1234", "5678")).resolves.toEqual({
+      httpStatus: 200,
+      status: "completed",
+    });
+
+    get.mockResolvedValueOnce(failed(404, "not found"));
+    await expect(fetcher().scanRunStatus("1234", "9999")).resolves.toEqual({
+      httpStatus: 404,
+      status: undefined,
+    });
+
+    // No answer at all: apiClient throws once its retry fails.
+    get.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+    await expect(fetcher().scanRunStatus("1234", "5678")).resolves.toEqual({
+      httpStatus: 0,
+    });
+    expect(urls()[0]).toBe(
+      `${API}/website-scanner/v1/scans/1234/scan_runs/5678/status`,
+    );
+  });
+
   it("reads a Workflow Analyzer report's status from its dashboard summary", async () => {
     get.mockResolvedValueOnce(ok({ meta_v2: { "workflowScan:123456": { status: "completed" } } }));
 
@@ -801,8 +824,8 @@ describe("AccessibilityReportFetcher scan run history", () => {
     );
 
     await expect(fetcher().previousScanRun("1234", "30")).resolves.toMatchObject({
-      id: 20,
-      scanDate: "2026-10-21T11:31:00Z",
+      kind: "found",
+      run: { id: 20, scanDate: "2026-10-21T11:31:00Z" },
     });
     expect(get.mock.calls[0][0].url).toBe(`${API}/website-scanner/v1/scans/1234/scan_runs`);
   });
@@ -825,7 +848,7 @@ describe("AccessibilityReportFetcher scan run history", () => {
         }),
       );
 
-    await expect(fetcher().previousScanRun("1234", "20")).resolves.toMatchObject({ id: 10 });
+    await expect(fetcher().previousScanRun("1234", "20")).resolves.toMatchObject({ kind: "found", run: { id: 10 } });
     expect(get.mock.calls.map(([o]) => o.url)).toEqual([
       `${API}/website-scanner/v1/scans/1234/scan_runs`,
       `${API}/website-scanner/v1/scans/1234/scan_runs?nextPage=p2`,
@@ -837,7 +860,71 @@ describe("AccessibilityReportFetcher scan run history", () => {
       ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z", issues: 160 }], pagination: { hasNext: false } }),
     );
 
-    await expect(fetcher().previousScanRun("1234", "10")).resolves.toBeUndefined();
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+  });
+
+  it("says a run is not the scan's when the whole list was read and does not hold it", async () => {
+    get.mockResolvedValueOnce(
+      ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z", issues: 160 }], pagination: { hasNext: false } }),
+    );
+
+    await expect(fetcher().previousScanRun("1234", "99")).resolves.toEqual({ kind: "notInList" });
+  });
+
+  it("does not call a run the first when its scan's run list could not be read", async () => {
+    get.mockResolvedValueOnce({ ok: false, status: 500, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 500 });
+  });
+
+  it("ends the run list at a page that says it has more but names no next page, or has no pagination", async () => {
+    get.mockResolvedValueOnce(
+      ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z" }], pagination: { hasNext: true, nextPage: null } }),
+    );
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+
+    get.mockResolvedValueOnce(ok({ scanRuns: [{ id: 10, scanDate: "2026-10-21T11:14:51Z" }] }));
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "first" });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a 2xx run list page with no data as unreadable, with its status, rather than throwing", async () => {
+    get.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, data: null } });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 200 });
+  });
+
+  it("names the status of a run list the API refused, so a wrong scanId is not retried", async () => {
+    get.mockResolvedValueOnce({ ok: false, status: 404, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "10")).resolves.toEqual({ kind: "unreadable", status: 404 });
+  });
+
+  it("gives no status for a run list cut at the page limit with every page read", async () => {
+    for (let page = 1; page <= 10; page++) {
+      get.mockResolvedValueOnce(
+        ok({
+          scanRuns: [{ id: page, scanDate: `2026-10-${String(29 - page).padStart(2, "0")}T00:00:00Z` }],
+          pagination: { hasNext: true, nextPage: `p${page + 1}` },
+        }),
+      );
+    }
+
+    await expect(fetcher().previousScanRun("1234", "99999")).resolves.toEqual({ kind: "unreadable" });
+    expect(get).toHaveBeenCalledTimes(10);
+  });
+
+  it("does not call a run the first when the page that may hold the run before it could not be read", async () => {
+    get
+      .mockResolvedValueOnce(
+        ok({
+          scanRuns: [{ id: 20, scanDate: "2026-10-21T11:31:00Z", issues: 150 }],
+          pagination: { hasNext: true, nextPage: "p2" },
+        }),
+      )
+      .mockResolvedValueOnce({ ok: false, status: 502, data: null });
+
+    await expect(fetcher().previousScanRun("1234", "20")).resolves.toEqual({ kind: "unreadable", status: 502 });
   });
 
   it("reads a run's changes since the previous run from its summary", async () => {

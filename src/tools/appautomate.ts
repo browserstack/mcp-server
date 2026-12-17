@@ -46,6 +46,7 @@ import {
 } from "./appautomate-utils/native-execution/constants.js";
 import { getRegionalHost } from "../lib/regional-host.js";
 import { CallerError } from "../lib/error.js";
+import { sessionStartError } from "./appautomate-utils/native-execution/session-start-error.js";
 
 /**
  * Launches an app on a selected BrowserStack device and takes a screenshot.
@@ -145,9 +146,7 @@ async function takeAppScreenshot(args: {
       });
     } catch (error) {
       logger.error("Error initializing WebDriver:", error);
-      throw new Error(
-        "Failed to initialize the WebDriver or a timeout occurred. Please try again.",
-      );
+      throw sessionStartError(error);
     }
 
     const screenshotBase64 = await driver.takeScreenshot();

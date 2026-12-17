@@ -27,6 +27,11 @@ Make sure you have the following installed:
 
    This compiles the TypeScript source code and generates `dist/index.js`.
 
+   > **Local dev credentials:** the server reads configuration from the
+   > environment the host provides (the `env` block below), not from a `.env`
+   > file in the working directory. To run `npm run dev` with credentials kept
+   > in a file, point at it explicitly: `DOTENV_CONFIG_PATH=.env npm run dev`.
+
 3. **Configure MCP for your editor:**
 
 ### 💻 VS Code: `.vscode/mcp.json`

@@ -184,7 +184,7 @@ describe("fetchAccessibilityIssues for a run that failed", () => {
   });
 
   it("refuses to compare with a failed run, which would read every issue of the other as resolved", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" } });
     m.reportStatus.mockImplementation(async (source: { scanRunId: string }) =>
       source.scanRunId === "2420156" ? "failed" : "completed",
     );
@@ -199,8 +199,25 @@ describe("fetchAccessibilityIssues for a run that failed", () => {
     expect(m.getReportLink).not.toHaveBeenCalled();
   });
 
+  it("on a first run that failed, says it was not compared and gives the failure, promising no issues", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "first" });
+    m.reportStatus.mockResolvedValue("failed");
+    m.dashboardLink.mockResolvedValue("https://accessibility.browserstack.com/site-scanner/x");
+    m.failureDetails.mockResolvedValue({ reason: "The requested page is not reachable", pages: [] });
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBe(true);
+    const out = text(result);
+    expect(out).toMatch(/^Not compared: run 2420156 is the first run of scan 4300543/);
+    expect(out).toContain("Below is what reading this run on its own returns.");
+    expect(out).not.toMatch(/own issues/);
+    expect(out).toContain("Scan run 2420156 of scan 4300543 failed, so no pages were checked");
+    expect(m.getReportLink).not.toHaveBeenCalled();
+  });
+
   it("refuses to compare with a cancelled run the same way, as its export is empty too", async () => {
-    m.previousScanRun.mockResolvedValue({ id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" });
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 2420100, scanDate: "2026-11-02T10:00:00.000Z" } });
     m.reportStatus.mockImplementation(async (source: { scanRunId: string }) =>
       source.scanRunId === "2420100" ? "cancelled" : "completed",
     );

@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach, Mock } from "vitest";
 import { fetchAutomationScreenshotsTool } from "../../src/tools/automate";
 import { fetchAutomationScreenshots } from "../../src/tools/automate-utils/fetch-screenshots";
 import { SessionType } from "../../src/lib/constants";
+import {
+  UpstreamScope,
+  withUpstreamScope,
+} from "../../src/lib/upstream-status";
 
 vi.mock("../../src/tools/automate-utils/fetch-screenshots", () => ({
   fetchAutomationScreenshots: vi.fn(),
@@ -48,6 +52,20 @@ describe("fetchAutomationScreenshotsTool", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("No screenshots found");
+  });
+
+  it("files a session without visual logs as the caller's, for telemetry", async () => {
+    (fetchAutomationScreenshots as Mock).mockResolvedValue([]);
+    const scope: UpstreamScope = {};
+
+    await withUpstreamScope(scope, () =>
+      fetchAutomationScreenshotsTool(
+        { sessionId: "sess-123", sessionType: SessionType.Automate },
+        mockConfig,
+      ),
+    );
+
+    expect(scope.callerFault).toBe(true);
   });
 
   it("FAIL: returns isError on API failure", async () => {

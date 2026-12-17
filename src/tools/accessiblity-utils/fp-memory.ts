@@ -9,6 +9,12 @@ import {
   listLearnings,
   readTeamLearnings,
 } from "./fp-atlas.js";
+import {
+  applyMemoryV1,
+  type FpV1Memory,
+  memoryForReportV1,
+  v2NotEnabled,
+} from "./fp-memory-v1.js";
 
 /**
  * The user's false-positive (FP) memory (v2, ATA-1564): what they confirmed is not a real
@@ -200,7 +206,7 @@ export async function memoryForReport(
   auth: Auth,
   ruleCodes: string[],
   hosts: string[],
-): Promise<FpMemory | undefined> {
+): Promise<FpMemory | FpV1Memory | undefined> {
   if (ruleCodes.length === 0) return undefined;
   const query = new URLSearchParams({
     ruleCodes: ruleCodes.slice(0, MAX_RULES).join(","),
@@ -214,6 +220,14 @@ export async function memoryForReport(
       timeout: MEMORY_READ_TIMEOUT_MS,
       raise_error: false,
     });
+    // v2 is released per account; an account without it keeps the v1 memory it had.
+    if (v2NotEnabled(resp.status, resp.data))
+      return memoryForReportV1(
+        auth,
+        ruleCodes.slice(0, MAX_RULES),
+        hosts,
+        MEMORY_READ_TIMEOUT_MS,
+      );
     if (resp.status === 403) return undefined;
     if (!resp.ok || !resp.data?.success) {
       logger.warn(`False-positive memory not read: HTTP ${resp.status}`);
@@ -343,7 +357,7 @@ function appliesOn(group: FpGroup, host: string | undefined): boolean {
 }
 
 /** An issue as an answer lists it: its rule, page and HTML. */
-interface IssueLike {
+export interface IssueLike {
   issue_type: string;
   affected_page?: string;
   HTML_snippet?: string;
@@ -367,6 +381,8 @@ export interface IssueMarks {
   teammate_said_real?: string;
   /** Group memory: teammates decided opposite ways about it: keep it, show both. */
   teammates_disagree?: true;
+  /** An account on v1 only: the saved entries for its rule and site, to compare it with. */
+  saved_fp_entries?: string[];
 }
 
 /** What an answer with issues says about the memory, and where. */
@@ -713,7 +729,7 @@ function staleSection(
  * nothing in it can be listed.
  */
 export function applyMemory<T extends IssueLike>(
-  memory: FpMemory | undefined,
+  memory: FpMemory | FpV1Memory | undefined,
   records: T[],
   page?: string,
   laterPages: { cursor: number; records: T[] }[] = [],
@@ -723,6 +739,8 @@ export function applyMemory<T extends IssueLike>(
   const none = { later: [], laterMarked: 0, laterUnlisted: 0 };
   if (!memory)
     return { records, marked: 0, lead: [], notes: [], closing: [], ...none };
+  if ("rules" in memory)
+    return applyMemoryV1(memory, records, page, laterPages, laterBudget);
   const used = new Set<FpGroup>();
   // Groups that matched an issue, used or not (another decision may win it): for the stale list.
   const matched = new Set<FpGroup>();

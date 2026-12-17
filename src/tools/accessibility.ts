@@ -582,7 +582,7 @@ function fullReportLine(
   // The CSV is the export as the scanner wrote it: agents that read it found no saved false
   // positives in it and told the user there were none.
   if (!fp || fp.marked + fp.laterMarked === 0) return line;
-  return `${line} The CSV still lists the issues saved as false positives and does not mark them: before you report anything from it, remove the issues this answer marks saved_fp_entries${
+  return `${line} The CSV still lists the issues saved as false positives and does not mark them: before you report anything from it, remove the saved false positives this answer marks${
     fp.laterUnlisted
       ? `, and read the later pages this answer names for the ${fp.laterUnlisted} it only counts`
       : ""

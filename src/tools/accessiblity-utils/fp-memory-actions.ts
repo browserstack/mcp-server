@@ -25,6 +25,11 @@ import {
   isTeammates,
   MAX_HOSTS,
 } from "./fp-memory.js";
+import {
+  FP_V1_APPLY_NOTE,
+  V1_PAGE_SIZE,
+  v2NotEnabled,
+} from "./fp-memory-v1.js";
 
 /**
  * The FP memory capabilities of web_accessibility that this server runs itself (FP memory v2,
@@ -116,8 +121,9 @@ async function a11y(
   path: string,
   auth: Auth,
   body?: Record<string, unknown>,
+  version: "v1" | "v2" = "v2",
 ): Promise<{ status: number; body: any }> {
-  const url = `${getRegionalHost("accessibilityApi")}/api/fp-memory/v2${path}`;
+  const url = `${getRegionalHost("accessibilityApi")}/api/fp-memory/${version}${path}`;
   const headers = { Authorization: accessibilityAuthHeader(auth) };
   try {
     const resp =
@@ -1143,13 +1149,17 @@ export const revoke: LocalHandler = async (args, auth) => {
 
 /** The user's learnings, each with the sites, rules and verdicts its entries apply it on. */
 export const list: LocalHandler = async (_args, auth) => {
-  const learnings = await listLearnings(auth);
+  const [learnings, { usage: read, failed }] = await Promise.all([
+    listLearnings(auth),
+    learningUsage(auth),
+  ]);
+  if (failed && v2NotEnabled(failed.status, failed.body))
+    return answer(failed.status, failed.body);
   if (!learnings)
     return refused(
       503,
       "The user's learnings could not be read from their BrowserStack AI memory; memory may be off for them.",
     );
-  const { usage: read } = await learningUsage(auth);
   const usage = new Map((read ?? []).map((u) => [u.learningId, u]));
   const items = learnings.map((learning) => {
     if (!read) return { ...learning };
@@ -1512,12 +1522,177 @@ function undoHint(
   };
 }
 
+const NOT_FP_CLAUSE = /\s*not\s*fp\s*:\s*(.*)$/i;
+/** The least a v1 root cause may say; its predicate may be shorter. */
+const V1_TEXT_MIN = 20;
+
+/**
+ * A save on an account with v1 only. A v1 entry holds the pattern itself, not a learning, so the
+ * learning's text becomes its predicate and root cause and its 'Not FP' clause the counter
+ * examples: the fields the agent compares issues with on the next report. What v1 cannot hold
+ * is refused and said, never saved as something else.
+ */
+async function submitV1(
+  args: GroupedArguments,
+  auth: Auth,
+): Promise<InvokeResult> {
+  const body = (args.body ?? {}) as Record<string, unknown>;
+  if (text(body.verdict) === "confirmed_real")
+    return refused(
+      422,
+      "Nothing was saved: this account's false-positive memory keeps false positives only, not issues confirmed as real. Tell the user, and keep the issue in the report.",
+    );
+  if (text(body.source) === "agent_only")
+    return refused(
+      422,
+      "Nothing was saved: this account's false-positive memory applies an entry at once, with no review, so it is saved only once a person confirms it.",
+    );
+  const learning = checkedLearning(body.learning);
+  if (typeof learning === "string") return refused(422, learning);
+  const pattern = learning.text.replace(NOT_FP_CLAUSE, "").trim();
+  if (pattern.length < V1_TEXT_MIN)
+    return refused(
+      422,
+      `learning.text must say, in at least ${V1_TEXT_MIN} characters before any 'Not FP:', which elements and why the rule is wrong about how they are built.`,
+    );
+  const notFp = NOT_FP_CLAUSE.exec(learning.text)?.[1]?.trim() ?? "";
+  const notes = text(body.learningNotes).slice(0, NOTES_MAX);
+  const warnings: string[] = [];
+  const others = (Array.isArray(body.sites) ? body.sites : [])
+    .map((s) => text(s))
+    .filter(Boolean);
+  if (text(body.siteScope) === "listed_sites" && others.length)
+    warnings.push(
+      `Saved for pageUrl's site only: an entry on this account holds one site. If the user wants it on ${others.join(", ")} too, save it again with a pageUrl on each.`,
+    );
+  const resp = await a11y(
+    "post",
+    "/feedback",
+    auth,
+    {
+      ruleCode: body.ruleCode,
+      pageUrl: body.pageUrl,
+      component: body.component,
+      htmlSnippet: body.htmlSnippet,
+      verdict: body.verdict,
+      scope: body.scope,
+      rootCause: notes ? `${pattern} (${notes})` : pattern,
+      pattern: { predicate: pattern },
+      ...(notFp && !/^none\b/i.test(notFp) ? { counterExamples: [notFp] } : {}),
+      userStatement: body.userStatement,
+      global: text(body.siteScope) === "all_my_sites",
+      product: body.product,
+      reportReference: body.reportReference,
+    },
+    "v1",
+  );
+  if (resp.status === NO_ANSWER)
+    return refused(
+      503,
+      "The accessibility API did not answer, so whether the decision was saved is unknown. Resubmit: if it was saved, a 409 says so.",
+    );
+  if (resp.status !== 201 || !resp.body?.data)
+    return answer(resp.status, resp.body);
+  return answer(201, {
+    ...resp.body,
+    data: {
+      ...resp.body.data,
+      warnings: [...(resp.body.data.warnings ?? []), ...warnings],
+    },
+  });
+}
+
+/** The v1 memory: everyone's entries on the account, so include=team changes nothing. */
+async function readV1(
+  args: GroupedArguments,
+  auth: Auth,
+): Promise<InvokeResult> {
+  const query = (args.query ?? {}) as Record<string, unknown>;
+  const params = new URLSearchParams({ limit: String(V1_PAGE_SIZE) });
+  const rules = Array.isArray(query.ruleCodes)
+    ? query.ruleCodes.join(",")
+    : text(query.ruleCodes);
+  if (rules) params.set("ruleCodes", rules);
+  const hosts = hostsOf(query)?.split(",") ?? [];
+  // v1 reads one site or all of them; each entry names its site.
+  if (hosts.length === 1) params.set("site", hosts[0]);
+  const resp = await a11y("get", `/memory?${params}`, auth, undefined, "v1");
+  if (resp.status !== 200 || !Array.isArray(resp.body?.data?.rules))
+    return passThrough(resp);
+  const { nextCursor, ...data } = resp.body.data;
+  return answer(200, {
+    ...resp.body,
+    data: {
+      ...data,
+      howToApply: FP_V1_APPLY_NOTE,
+      ...(hosts.length > 1
+        ? {
+            note: "Entries of every site are listed: use those of the sites you asked for and the global ones.",
+          }
+        : {}),
+      ...(nextCursor
+        ? {
+            truncated: `Only the newest ${V1_PAGE_SIZE} entries are listed: read one rule and one site at a time (ruleCodes, hosts) for the rest.`,
+          }
+        : {}),
+    },
+  });
+}
+
+async function revokeV1(
+  args: GroupedArguments,
+  auth: Auth,
+): Promise<InvokeResult> {
+  const id = text(args.path_params?.id);
+  const resp = await a11y(
+    "post",
+    `/feedback/${encodeURIComponent(id)}/revoke`,
+    auth,
+    undefined,
+    "v1",
+  );
+  return resp.status === NO_ANSWER
+    ? refused(
+        503,
+        `The accessibility API did not answer, so whether ${id} was revoked is unknown. Revoke it again: a 404 then means it was.`,
+      )
+    : answer(resp.status, resp.body);
+}
+
+/** No learnings and no pending entries on a v1 account: say what to use instead. */
+const noLearningsV1: LocalHandler = async () =>
+  refused(
+    403,
+    "This account's false-positive memory has no separate learnings and no entries pending review; nothing was changed. Its saved decisions are entries: read them with get_false_positive_memory, and to change or forget one, revoke it with revoke_false_positive_feedback and save it again if needed.",
+  );
+
+/**
+ * v2 first, and v1 only when v2 is not released to the account. Every v2 handler meets that
+ * answer before it writes anything, so nothing is done twice. An account with neither is told
+ * so once, in words that stop a retry.
+ */
+function orV1(v2: LocalHandler, v1: LocalHandler): LocalHandler {
+  const off = (result: InvokeResult) =>
+    v2NotEnabled(result.http_response.status, result.http_response.body);
+  return async (args, auth) => {
+    const result = await v2(args, auth);
+    if (!off(result)) return result;
+    const fallback = await v1(args, auth);
+    return off(fallback)
+      ? refused(
+          403,
+          "False-positive memory is not enabled for this account, so nothing was saved, read or changed. Tell the user it is not available to them yet, and do not retry.",
+        )
+      : fallback;
+  };
+}
+
 /** web_accessibility capabilities this server runs itself, by name. */
 export const FP_LOCAL_HANDLERS: Record<string, LocalHandler> = {
-  submit_false_positive_feedback: submit,
-  confirm_false_positive_feedback: confirm,
-  get_false_positive_memory: read,
-  revoke_false_positive_feedback: revoke,
-  get_fp_learnings: list,
-  revise_fp_learnings: revise,
+  submit_false_positive_feedback: orV1(submit, submitV1),
+  confirm_false_positive_feedback: orV1(confirm, noLearningsV1),
+  get_false_positive_memory: orV1(read, readV1),
+  revoke_false_positive_feedback: orV1(revoke, revokeV1),
+  get_fp_learnings: orV1(list, noLearningsV1),
+  revise_fp_learnings: orV1(revise, noLearningsV1),
 };

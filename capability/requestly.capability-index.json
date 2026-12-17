@@ -1,0 +1,4427 @@
+{
+  "schema_version": 1,
+  "version": "1.0",
+  "build_id": "requestly-v1.0-2026-12-17",
+  "requestly": {
+    "title": "Requestly",
+    "summary": "Requestly is BrowserStack's API client (like Postman), with API requests kept in shared cloud projects. Here you can find, read, create and edit collections, folders, requests of any protocol, saved examples, environments and their variables, and custom script packages; move, reorder and duplicate them; list project members; and create, edit, pause, resume and run now scheduled runs (monitors), then read their run history and outcomes. Secrets read back masked. Not here, so the user does them in Requestly itself: deleting anything, running a collection or sending a request on demand, local projects, API specifications, mock servers, published docs and share links.",
+    "routing_terms": [
+      "requestly",
+      "api client",
+      "postman collection"
+    ],
+    "auth": {
+      "type": "http",
+      "scheme": "basic"
+    },
+    "base_url": "https://backend.requestly.com",
+    "capabilities": [
+      {
+        "name": "list_projects",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects",
+        "mode": "read",
+        "entity": "project",
+        "path_params": [],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the cloud projects you belong to in Requestly, with each project's id, name and type (personal or team). The place to start: every other call needs a projectId from here.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ProjectPage"
+            }
+          }
+        },
+        "guidance": [
+          "Only cloud team projects are listed. Local projects (folders on the user's computer) are not available here: tell the user to open them in the Requestly desktop app.",
+          "No projects: the answer says so in a note. Tell the user to create or join a team project in the Requestly app.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "type",
+          "description",
+          "version"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_project",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}",
+        "mode": "read",
+        "entity": "project",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Show the details of one project: its name, type (personal or team) and description.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ProjectEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "type",
+          "description",
+          "version"
+        ]
+      },
+      {
+        "name": "list_project_members",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/members",
+        "mode": "read",
+        "entity": "member",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List who is in a project and the role each has (who can view, edit or administer it).",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "MemberPage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Members are read-only here: to invite, remove or change a role, the user does it in the Requestly app under the project's settings.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "userId",
+          "email",
+          "displayName",
+          "role"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_project_tree",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/structure",
+        "mode": "read",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List what is in a project: its top-level collections, folders and requests, with ids and kinds, no bodies. Use to browse the whole tree of a project.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "TreePage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "To go deeper, call get_collection_tree with a collection id. To find something by name, use find_by_name instead of walking the tree.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "kind",
+          "method"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_collection_tree",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/collections/{id}/structure",
+        "mode": "read",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Collection UUID. Always discover it through a list or find call.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List what is inside a collection or folder: its sub-folders and requests, with ids, no bodies.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "TreePage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "kind",
+          "method"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "find_by_name",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/search",
+        "mode": "read",
+        "entity": "request",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Text the name contains, case-insensitive.",
+            "example": "users",
+            "minLength": 1
+          },
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "Find or search collections, folders and requests (API endpoints) by name: what they are called, or text in the name, each with its folder path. The fastest way from a name the user says to an id.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "SearchPage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "When several items match a name, show them with their paths and ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "kind",
+          "method",
+          "parentId",
+          "path"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_collection",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/collections/{id}",
+        "mode": "read",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Collection UUID. Always discover it through a list or find call.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one collection or folder: its auth, pre-request and post-response scripts, variables and pinned environments, with a link to open it in the app.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "CollectionEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "parentId",
+          "version",
+          "data",
+          "pinnedEnvironmentIds",
+          "link"
+        ]
+      },
+      {
+        "name": "get_request",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{id}",
+        "mode": "read",
+        "entity": "request",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID. Always discover it through a list or find call.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one saved request of any protocol (HTTP, GraphQL, gRPC, WebSocket, Socket.IO, MQTT): URL, method, headers, params, body, auth and scripts.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "RequestEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "This reads the saved request; it does not send it. Sending a request on demand is not available here: the user sends it from the Requestly app.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "parentId",
+          "version",
+          "type",
+          "data"
+        ]
+      },
+      {
+        "name": "list_environments",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/environments",
+        "mode": "read",
+        "entity": "environment",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the environments of a project with their variables, the global environment included.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "EnvironmentPage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "The global environment is the item with isGlobal true; its variables apply in every environment.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "isGlobal",
+          "variables",
+          "version"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_environment",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/environments/{id}",
+        "mode": "read",
+        "entity": "environment",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Environment UUID. Always discover it through a list or find call.",
+            "example": "f288bf2c-830f-4d1c-94d3-0f25f1451a33",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one environment and its variables.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "EnvironmentEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "isGlobal",
+          "color",
+          "variables",
+          "version"
+        ]
+      },
+      {
+        "name": "list_custom_packages",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/custom-packages",
+        "mode": "read",
+        "entity": "customPackage",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the custom script packages of a project: shared JavaScript that request scripts can require.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "PackagePage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "version"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_custom_package",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/custom-packages/{id}",
+        "mode": "read",
+        "entity": "customPackage",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Custom package UUID. Always discover it through a list or find call.",
+            "example": "6f895863-7b7b-4d03-b1d8-9d2f0d4332ad",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one custom script package, its JavaScript source included.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "PackageEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "content",
+          "version"
+        ]
+      },
+      {
+        "name": "list_examples",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{requestId}/examples",
+        "mode": "read",
+        "entity": "example",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "requestId",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID the example belongs to.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the saved examples (saved responses) of a request.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ExamplePage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "parentId",
+          "version"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_example",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{requestId}/examples/{id}",
+        "mode": "read",
+        "entity": "example",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "requestId",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID the example belongs to.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Example UUID. Always discover it through a list or find call.",
+            "example": "9616e4b1-4806-464f-bb1f-a534e254c9a8",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one saved example of a request: the request as sent and the response it got.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ExampleEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "parentId",
+          "version",
+          "data"
+        ]
+      },
+      {
+        "name": "create_request",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/requests",
+        "mode": "write",
+        "entity": "request",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Request name.",
+            "example": "Get users",
+            "minLength": 1
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": true,
+            "description": "The request: type (http, graphql, grpc, websocket, socketio, mqtt) and its settings.",
+            "example": {
+              "type": "http",
+              "request": {
+                "url": "https://api.example.com/users",
+                "method": "GET",
+                "headers": [],
+                "queryParams": [],
+                "pathVariables": [],
+                "contentType": "none",
+                "body": {
+                  "contentType": "none"
+                }
+              }
+            },
+            "fields": [
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "http",
+                  "graphql",
+                  "grpc",
+                  "mqtt",
+                  "websocket",
+                  "socketio"
+                ],
+                "description": "The protocol. Keep the type of the request you read; it cannot change.",
+                "example": "http"
+              },
+              {
+                "name": "request",
+                "type": "object",
+                "required": true,
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "example": {
+                  "url": "https://api.example.com/users",
+                  "method": "GET",
+                  "headers": [],
+                  "queryParams": [],
+                  "pathVariables": [],
+                  "contentType": "none",
+                  "body": {
+                    "contentType": "none"
+                  }
+                }
+              },
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "example": {
+                  "type": "inherit"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript, each replaced whole when sent.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              }
+            ]
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "Description.",
+            "example": "Lists the users."
+          },
+          {
+            "name": "parentId",
+            "type": "string",
+            "required": false,
+            "description": "Collection UUID to create it in; omit for the top level.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          },
+          {
+            "name": "rank",
+            "type": "string",
+            "required": false,
+            "description": "Position among its siblings.",
+            "example": "a0"
+          }
+        ],
+        "intent": "Create a new request (API endpoint) of any protocol, at the top level of a project or inside a collection or folder.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "To match the team's conventions, read a similar request with get_request first and mirror its data shape. parentId is the collection or folder from find_by_name or a tree call; leave it out for the top level.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_request",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{id}",
+        "mode": "write",
+        "entity": "request",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID. Always discover it through a list or find call.",
+            "example": "94f21db0-83d9-417b-9b75-3fa66ce964b9",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "New name.",
+            "example": "Get all users",
+            "minLength": 1
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "New description.",
+            "example": "Lists every user."
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": false,
+            "description": "Fields of the request to change.",
+            "example": {
+              "type": "http",
+              "request": {
+                "url": "https://api.example.com/users",
+                "method": "GET",
+                "headers": [],
+                "queryParams": [],
+                "pathVariables": [],
+                "contentType": "none",
+                "body": {
+                  "contentType": "none"
+                }
+              }
+            },
+            "fields": [
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "http",
+                  "graphql",
+                  "grpc",
+                  "mqtt",
+                  "websocket",
+                  "socketio"
+                ],
+                "description": "The protocol. Keep the type of the request you read; it cannot change.",
+                "example": "http"
+              },
+              {
+                "name": "request",
+                "type": "object",
+                "required": false,
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "example": {
+                  "url": "https://api.example.com/users",
+                  "method": "GET",
+                  "headers": [],
+                  "queryParams": [],
+                  "pathVariables": [],
+                  "contentType": "none",
+                  "body": {
+                    "contentType": "none"
+                  }
+                }
+              },
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "example": {
+                  "type": "inherit"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript, each replaced whole when sent.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              }
+            ]
+          }
+        ],
+        "intent": "Change a saved request: its name, description, URL, method, headers, params, body, auth or scripts. Only the fields you send change.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Inside data, request and scripts merge field by field; headers, query params, path variables, auth and each script are replaced whole, so send the complete list you want.",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "create_collection",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/collections",
+        "mode": "write",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Collection name.",
+            "example": "Users API",
+            "minLength": 1
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "Description.",
+            "example": "Endpoints for users."
+          },
+          {
+            "name": "parentId",
+            "type": "string",
+            "required": false,
+            "description": "Parent collection UUID; omit for the top level.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": false,
+            "description": "Auth, scripts and variables.",
+            "example": {
+              "variables": {}
+            },
+            "fields": [
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization the requests inside inherit.",
+                "example": {
+                  "type": "bearerToken",
+                  "bearer": "{{token}}"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript run for every request inside, each replaced whole.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              },
+              {
+                "name": "variables",
+                "type": "object",
+                "required": false,
+                "description": "Collection variables keyed by name; each merges by name.",
+                "fields": [
+                  {
+                    "name": "syncValue",
+                    "type": "string",
+                    "required": true,
+                    "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
+                    "example": "https://api.example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "string",
+                    "required": true,
+                    "values": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "secret",
+                      "array",
+                      "object"
+                    ],
+                    "description": "The variable's type; secret values read back as [redacted].",
+                    "example": "string"
+                  }
+                ],
+                "example": {
+                  "baseUrl": {
+                    "syncValue": "https://api.example.com",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "rank",
+            "type": "string",
+            "required": false,
+            "description": "Position among its siblings.",
+            "example": "a1"
+          }
+        ],
+        "intent": "Create a new collection, or a new folder inside a collection (send parentId).",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_collection",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/collections/{id}",
+        "mode": "write",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Collection UUID. Always discover it through a list or find call.",
+            "example": "030cb7e7-8d6a-4a92-bba2-23415c53628b",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "New name.",
+            "example": "Users API v2",
+            "minLength": 1
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "New description.",
+            "example": "Version 2 endpoints."
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": false,
+            "description": "Auth, scripts and variables to change.",
+            "example": {
+              "variables": {}
+            },
+            "fields": [
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization the requests inside inherit.",
+                "example": {
+                  "type": "bearerToken",
+                  "bearer": "{{token}}"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript run for every request inside, each replaced whole.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              },
+              {
+                "name": "variables",
+                "type": "object",
+                "required": false,
+                "description": "Collection variables keyed by name; each merges by name.",
+                "fields": [
+                  {
+                    "name": "syncValue",
+                    "type": "string",
+                    "required": true,
+                    "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
+                    "example": "https://api.example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "string",
+                    "required": true,
+                    "values": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "secret",
+                      "array",
+                      "object"
+                    ],
+                    "description": "The variable's type; secret values read back as [redacted].",
+                    "example": "string"
+                  }
+                ],
+                "example": {
+                  "baseUrl": {
+                    "syncValue": "https://api.example.com",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "pinnedEnvironmentIds",
+            "type": "array",
+            "required": false,
+            "description": "Environment UUIDs to pin to the collection.",
+            "example": [
+              "f288bf2c-830f-4d1c-94d3-0f25f1451a33"
+            ],
+            "maxItems": 50
+          }
+        ],
+        "intent": "Change or rename a collection or folder: description, auth, scripts, variables, pinned environments. Only the fields you send change.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Variables merge by name: a variable you leave out is kept. Removing a variable is a delete, which is not available here (422 DELETE_NOT_SUPPORTED).",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "create_environment",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/environments",
+        "mode": "write",
+        "entity": "environment",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Environment name.",
+            "example": "Staging",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          {
+            "name": "variables",
+            "type": "object",
+            "required": false,
+            "description": "Variables keyed by name; each one you send is added or replaced, the rest are kept.",
+            "example": {
+              "baseUrl": {
+                "id": "b3a7f0de-3c55-4b07-9f61-0e5f7d1c2a10",
+                "syncValue": "https://staging.example.com",
+                "type": "string"
+              }
+            },
+            "fields": [
+              {
+                "name": "syncValue",
+                "type": "string",
+                "required": true,
+                "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
+                "example": "https://api.example.com"
+              },
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "secret",
+                  "array",
+                  "object"
+                ],
+                "description": "The variable's type; secret values read back as [redacted].",
+                "example": "string"
+              }
+            ]
+          }
+        ],
+        "intent": "Create a environment with its variables.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_environment",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/environments/{id}",
+        "mode": "write",
+        "entity": "environment",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Environment UUID. Always discover it through a list or find call.",
+            "example": "0faab8d9-299d-412e-9161-1419f9fa6e8d",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "New name.",
+            "example": "Staging EU",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          {
+            "name": "variables",
+            "type": "object",
+            "required": false,
+            "description": "Variables keyed by name; each one you send is added or replaced, the rest are kept.",
+            "example": {
+              "region": {
+                "id": "6d0c1f4e-8a2b-4c3d-9e5f-7a8b9c0d1e2f",
+                "syncValue": "eu",
+                "type": "string"
+              }
+            },
+            "fields": [
+              {
+                "name": "syncValue",
+                "type": "string",
+                "required": true,
+                "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
+                "example": "https://api.example.com"
+              },
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "secret",
+                  "array",
+                  "object"
+                ],
+                "description": "The variable's type; secret values read back as [redacted].",
+                "example": "string"
+              }
+            ]
+          }
+        ],
+        "intent": "Change a environment or its variables, the global environment included. Only the fields you send change.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Variables merge by name: a variable you leave out is kept. Sending a variable as null would delete it, which is refused (422 DELETE_NOT_SUPPORTED): tell the user to delete it in the app.",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "create_custom_package",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/custom-packages",
+        "mode": "write",
+        "entity": "customPackage",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Package name, as scripts require it.",
+            "example": "helpers",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+          },
+          {
+            "name": "content",
+            "type": "string",
+            "required": false,
+            "description": "The package source.",
+            "example": "module.exports = { add: (a, b) => a + b };"
+          }
+        ],
+        "intent": "Create a custom script package from JavaScript source.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_custom_package",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/custom-packages/{id}",
+        "mode": "write",
+        "entity": "customPackage",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Custom package UUID. Always discover it through a list or find call.",
+            "example": "a07b3136-20e3-48c4-a145-12846f5043ef",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "content",
+            "type": "string",
+            "required": false,
+            "description": "The new package source.",
+            "example": "module.exports = { add: (a, b) => a + b, sub: (a, b) => a - b };"
+          }
+        ],
+        "intent": "Replace the JavaScript source of a custom script package.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "content is replaced whole: read it, change it, and send all of it back.",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "move_items",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/bulk/move",
+        "mode": "write",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "description": "The items to move.",
+            "fields": [
+              {
+                "name": "id",
+                "type": "string",
+                "required": true,
+                "description": "Item UUID.",
+                "example": "4e1d53ae-7064-464d-aa0b-473169600592"
+              },
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "description": "api for a request, collection for a collection.",
+                "values": [
+                  "api",
+                  "collection"
+                ],
+                "example": "api"
+              },
+              {
+                "name": "rank",
+                "type": "string",
+                "required": true,
+                "description": "Position in the target.",
+                "example": "z0"
+              },
+              {
+                "name": "expectedVersion",
+                "type": "integer",
+                "required": true,
+                "description": "The version from your latest read.",
+                "example": 1
+              }
+            ],
+            "example": [
+              {
+                "id": "4e1d53ae-7064-464d-aa0b-473169600592",
+                "type": "api",
+                "rank": "z0",
+                "expectedVersion": 1
+              }
+            ],
+            "minItems": 1
+          },
+          {
+            "name": "targetCollectionId",
+            "type": "string",
+            "required": true,
+            "description": "Collection UUID to move into; null for the top level.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Move or reorder collections, folders and requests: into another collection, to the top level, or to a new position. Nothing moves if any item changed since it was read.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "IdsConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Each item needs the version from your latest read as expectedVersion. 409 CONFLICT: one changed; read again and retry the whole move.",
+          "Make a fresh idempotency_key for each move, and send the same key again only to retry it.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "ids"
+        ]
+      },
+      {
+        "name": "duplicate_items",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/bulk/duplicate",
+        "mode": "write",
+        "entity": "collection",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "description": "The items to copy.",
+            "fields": [
+              {
+                "name": "id",
+                "type": "string",
+                "required": true,
+                "description": "Item UUID.",
+                "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2"
+              },
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "description": "api for a request, collection for a collection.",
+                "values": [
+                  "api",
+                  "collection"
+                ],
+                "example": "api"
+              }
+            ],
+            "example": [
+              {
+                "id": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+                "type": "api"
+              }
+            ],
+            "minItems": 1
+          }
+        ],
+        "intent": "Duplicate, copy or clone collections, folders or requests, with everything inside them; answers the ids of the copies.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "IdsConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Make a fresh idempotency_key for each duplicate, and send the same key again only to retry it, or you get two copies.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "ids"
+        ]
+      },
+      {
+        "name": "create_example",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{requestId}/examples",
+        "mode": "write",
+        "entity": "example",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "requestId",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID the example belongs to.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Example name.",
+            "example": "200 OK",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          {
+            "name": "parentId",
+            "type": "string",
+            "required": true,
+            "description": "The request UUID, the same as requestId.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": true,
+            "description": "The request and the response it got.",
+            "example": {
+              "type": "http",
+              "request": {
+                "url": "https://api.example.com/users",
+                "method": "GET",
+                "headers": [],
+                "queryParams": [],
+                "pathVariables": [],
+                "contentType": "none",
+                "body": {
+                  "contentType": "none"
+                }
+              },
+              "response": {
+                "body": "{\"ok\":true}",
+                "headers": {
+                  "content-type": "application/json"
+                },
+                "status": 200,
+                "statusText": "OK",
+                "time": 12
+              }
+            },
+            "fields": [
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "http",
+                  "graphql",
+                  "grpc",
+                  "mqtt",
+                  "websocket",
+                  "socketio"
+                ],
+                "description": "The protocol. Keep the type of the request you read; it cannot change.",
+                "example": "http"
+              },
+              {
+                "name": "request",
+                "type": "object",
+                "required": true,
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "example": {
+                  "url": "https://api.example.com/users",
+                  "method": "GET",
+                  "headers": [],
+                  "queryParams": [],
+                  "pathVariables": [],
+                  "contentType": "none",
+                  "body": {
+                    "contentType": "none"
+                  }
+                }
+              },
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "example": {
+                  "type": "inherit"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript, each replaced whole when sent.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              },
+              {
+                "name": "response",
+                "type": "object",
+                "required": false,
+                "description": "The saved response: statusCode, headers and body. Replaced whole when sent.",
+                "example": {
+                  "statusCode": 200,
+                  "headers": [],
+                  "body": "{\"users\":[]}"
+                }
+              }
+            ]
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "Description.",
+            "example": "A successful call."
+          }
+        ],
+        "intent": "Save a response as an example of a request, so the team can see what it returns.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_example",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/requests/{requestId}/examples/{id}",
+        "mode": "write",
+        "entity": "example",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "requestId",
+            "type": "string",
+            "required": true,
+            "description": "Request UUID the example belongs to.",
+            "example": "799f30d3-93f3-493a-88d8-13c28aeddbe2",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Example UUID. Always discover it through a list or find call.",
+            "example": "f76506ce-f9df-47bd-9c4e-3ef348d6f595",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "New name.",
+            "example": "200 OK, two users",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          {
+            "name": "data",
+            "type": "object",
+            "required": false,
+            "description": "The request and response fields to change.",
+            "example": {
+              "type": "http",
+              "request": {
+                "url": "https://api.example.com/users",
+                "method": "GET",
+                "headers": [],
+                "queryParams": [],
+                "pathVariables": [],
+                "contentType": "none",
+                "body": {
+                  "contentType": "none"
+                }
+              },
+              "response": {
+                "body": "{\"ok\":true}",
+                "headers": {
+                  "content-type": "application/json"
+                },
+                "status": 200,
+                "statusText": "OK",
+                "time": 12
+              }
+            },
+            "fields": [
+              {
+                "name": "type",
+                "type": "string",
+                "required": true,
+                "values": [
+                  "http",
+                  "graphql",
+                  "grpc",
+                  "mqtt",
+                  "websocket",
+                  "socketio"
+                ],
+                "description": "The protocol. Keep the type of the request you read; it cannot change.",
+                "example": "http"
+              },
+              {
+                "name": "request",
+                "type": "object",
+                "required": false,
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "example": {
+                  "url": "https://api.example.com/users",
+                  "method": "GET",
+                  "headers": [],
+                  "queryParams": [],
+                  "pathVariables": [],
+                  "contentType": "none",
+                  "body": {
+                    "contentType": "none"
+                  }
+                }
+              },
+              {
+                "name": "auth",
+                "type": "object",
+                "required": false,
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "example": {
+                  "type": "inherit"
+                }
+              },
+              {
+                "name": "scripts",
+                "type": "object",
+                "required": false,
+                "description": "preRequest and postResponse JavaScript, each replaced whole when sent.",
+                "example": {
+                  "preRequest": "",
+                  "postResponse": ""
+                }
+              },
+              {
+                "name": "response",
+                "type": "object",
+                "required": false,
+                "description": "The saved response: statusCode, headers and body. Replaced whole when sent.",
+                "example": {
+                  "statusCode": 200,
+                  "headers": [],
+                  "body": "{\"users\":[]}"
+                }
+              }
+            ]
+          }
+        ],
+        "intent": "Change or rename a saved example of a request. Only the fields you send change.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "list_scheduled_runs",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs",
+        "mode": "read",
+        "entity": "scheduledRun",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the scheduled runs (monitors) of a team project: which collection each runs, how often, and whether it is active or paused.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ScheduledRunPage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Scheduled runs need a team project (403 TEAM_PROJECT_REQUIRED on a personal one).",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "collectionId",
+          "environmentId",
+          "timerType",
+          "interval",
+          "state",
+          "version"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_scheduled_run",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs/{id}",
+        "mode": "read",
+        "entity": "scheduledRun",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Scheduled run UUID. Always discover it through a list or find call.",
+            "example": "573d83d7-ca41-4b67-8672-f2b4463a0c66",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read one scheduled run: its schedule, retry settings, run order and its last run.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "ScheduledRunEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "name",
+          "collectionId",
+          "timerType",
+          "interval",
+          "state",
+          "runOrder",
+          "lastRun",
+          "version"
+        ]
+      },
+      {
+        "name": "create_scheduled_run",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs",
+        "mode": "write",
+        "entity": "scheduledRun",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Schedule name.",
+            "example": "Nightly smoke",
+            "minLength": 1
+          },
+          {
+            "name": "collectionId",
+            "type": "string",
+            "required": true,
+            "description": "Collection UUID to run.",
+            "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
+            "format": "uuid"
+          },
+          {
+            "name": "timerType",
+            "type": "string",
+            "required": true,
+            "description": "Schedule unit.",
+            "values": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "example": "day"
+          },
+          {
+            "name": "interval",
+            "type": "integer",
+            "required": true,
+            "description": "Units between runs, at least 1.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "environmentId",
+            "type": "string",
+            "required": false,
+            "description": "Environment UUID to run with.",
+            "example": "f288bf2c-830f-4d1c-94d3-0f25f1451a33",
+            "format": "uuid"
+          },
+          {
+            "name": "requestRetryCount",
+            "type": "integer",
+            "required": false,
+            "description": "Retries per request, 0 to 10.",
+            "example": 1,
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "name": "requestRetryBackoffStrategy",
+            "type": "string",
+            "required": false,
+            "description": "Wait between retries.",
+            "values": [
+              "none",
+              "fixed",
+              "linear",
+              "exponential"
+            ],
+            "example": "fixed"
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "required": false,
+            "description": "active only when the user asked for a live schedule.",
+            "values": [
+              "active",
+              "paused"
+            ],
+            "example": "paused"
+          }
+        ],
+        "intent": "Schedule a collection to run in Requestly's cloud every few hours, days, weeks or months. It starts paused unless you send state active.",
+        "responses": {
+          "201": {
+            "schema": {
+              "$schema": "CreateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Scheduled runs need a team project (403 TEAM_PROJECT_REQUIRED). 403 SCHEDULED_RUN_QUOTA_EXCEEDED: the plan's limit is reached; the user deletes one in the app or upgrades.",
+          "Runs happen in Requestly's cloud, not on the user's machine: they cannot reach localhost or private networks, vault secrets, local files, client certificates or gRPC and realtime requests.",
+          "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
+          "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "update_scheduled_run",
+        "method": "PATCH",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs/{id}",
+        "mode": "write",
+        "entity": "scheduledRun",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Scheduled run UUID. Always discover it through a list or find call.",
+            "example": "5f5a5ecb-6843-49c8-871b-f4897d62bf74",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "The version from your latest read; a stale one answers 409.",
+            "example": 1,
+            "minimum": 1
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "New name.",
+            "example": "Nightly smoke EU",
+            "minLength": 1
+          },
+          {
+            "name": "timerType",
+            "type": "string",
+            "required": false,
+            "description": "Schedule unit.",
+            "values": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "example": "week"
+          },
+          {
+            "name": "interval",
+            "type": "integer",
+            "required": false,
+            "description": "Units between runs, at least 1.",
+            "example": 2,
+            "minimum": 1
+          },
+          {
+            "name": "requestRetryCount",
+            "type": "integer",
+            "required": false,
+            "description": "Retries per request, 0 to 10.",
+            "example": 2,
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "name": "requestRetryBackoffStrategy",
+            "type": "string",
+            "required": false,
+            "description": "Wait between retries.",
+            "values": [
+              "none",
+              "fixed",
+              "linear",
+              "exponential"
+            ],
+            "example": "linear"
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "required": false,
+            "description": "paused to pause, active to resume.",
+            "values": [
+              "active",
+              "paused"
+            ],
+            "example": "paused"
+          }
+        ],
+        "intent": "Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused. Every field you send is replaced whole.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "UpdateConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Read the item in full first and send the version from that read. Only the fields you send change.",
+          "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
+          "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
+          "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
+          "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "version",
+          "changed"
+        ]
+      },
+      {
+        "name": "run_scheduled_run_now",
+        "method": "POST",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs/{id}/run",
+        "mode": "write",
+        "entity": "scheduledRun",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Scheduled run UUID. Always discover it through a list or find call.",
+            "example": "c39b4c33-96e8-4fe2-8e8c-51492d08c1a0",
+            "format": "uuid"
+          }
+        ],
+        "body": [
+          {
+            "name": "idempotency_key",
+            "type": "string",
+            "required": true,
+            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "example": "create-7f3a9c21",
+            "minLength": 8,
+            "maxLength": 64
+          }
+        ],
+        "intent": "Start a scheduled run right now, in Requestly's cloud, without waiting for its schedule. Works on a paused schedule too.",
+        "responses": {
+          "202": {
+            "schema": {
+              "$schema": "RunNowConfirmation"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Before the first run-now of a conversation, tell the user once: it runs in Requestly's cloud, not on their machine, so it cannot reach localhost or private networks, vault secrets, local files, client certificates, NTLM, interactive OAuth sign-in, or gRPC and realtime requests; those requests are reported as failed.",
+          "409 RUN_IN_FLIGHT: this schedule is already running; wait, then read its history. 429 MCP_RATE_LIMITED here can mean about 10 runs an hour per user were used; wait, or the user presses Run now in the app.",
+          "Make a fresh idempotency_key per run-now and reuse it only to retry. The answer is the runId: read the outcome with get_scheduled_run_result once the run finishes.",
+          "Running a collection or sending a single request on demand, without a schedule, is not available here: the user runs it from the Requestly app.",
+          "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "Deletes are not available here: tell the user to delete it in the Requestly app.",
+          "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "runId"
+        ]
+      },
+      {
+        "name": "list_scheduled_run_history",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs/{id}/runs",
+        "mode": "read",
+        "entity": "run",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Scheduled run UUID. Always discover it through a list or find call.",
+            "example": "573d83d7-ca41-4b67-8672-f2b4463a0c66",
+            "format": "uuid"
+          }
+        ],
+        "query": [
+          {
+            "name": "limit",
+            "type": "integer",
+            "required": false,
+            "description": "Items per page, 25 by default, at most 100.",
+            "example": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "cursor",
+            "type": "string",
+            "required": false,
+            "description": "The info.next value of the previous page."
+          }
+        ],
+        "intent": "List the past runs of a scheduled run, newest first: when each ran, what started it (schedule, app or MCP) and its outcome.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "RunHistoryPage"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Empty history: the answer says so in a note; the schedule has not run yet.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "id",
+          "scheduledFor",
+          "startedAt",
+          "completedAt",
+          "triggerSource",
+          "outcome"
+        ],
+        "paginated": true,
+        "max_page_size": 100
+      },
+      {
+        "name": "get_scheduled_run_result",
+        "method": "GET",
+        "path": "/api/v1/mcp/projects/{projectId}/scheduled-runs/{id}/runs/{runId}",
+        "mode": "read",
+        "entity": "run",
+        "path_params": [
+          {
+            "name": "projectId",
+            "type": "string",
+            "required": true,
+            "description": "Project UUID. Always discover it through list_projects.",
+            "example": "5844f3e4-c2a2-4a2a-8ee8-5314c50e730f",
+            "format": "uuid"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": true,
+            "description": "Scheduled run UUID. Always discover it through a list or find call.",
+            "example": "573d83d7-ca41-4b67-8672-f2b4463a0c66",
+            "format": "uuid"
+          },
+          {
+            "name": "runId",
+            "type": "string",
+            "required": true,
+            "description": "Run UUID from list_scheduled_run_history.",
+            "example": "2c8b6f6d-052d-49c6-a56f-fa6aad167d4c",
+            "format": "uuid"
+          }
+        ],
+        "intent": "Read the summary of one finished scheduled run: how many requests passed, failed or errored, and each request's status code, time and outcome.",
+        "responses": {
+          "200": {
+            "schema": {
+              "$schema": "RunResultEntity"
+            }
+          }
+        },
+        "guidance": [
+          "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "This is the summary only. Full request and response bodies and test assertions are not available here: the user opens the run in the Requestly app.",
+          "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
+          "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
+          "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
+        ],
+        "returns": [
+          "outcome",
+          "total",
+          "passed",
+          "failed",
+          "errored",
+          "requests"
+        ]
+      }
+    ],
+    "entities": {
+      "project": {
+        "title": "Project",
+        "description": "A Requestly cloud project: the collections, requests, environments and schedules a team shares.",
+        "aliases": [
+          "workspace",
+          "requestly project",
+          "api client project"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [],
+        "relations": [],
+        "key_facts": [
+          "Only cloud projects are here; local projects stay on the user's computer.",
+          "Scheduled runs need a team project, not a personal one."
+        ],
+        "capabilities": [
+          "list_projects",
+          "get_project"
+        ]
+      },
+      "member": {
+        "title": "Member",
+        "description": "A person in a Requestly project, with a role that decides what they can see and change.",
+        "aliases": [
+          "project member",
+          "teammate",
+          "collaborator",
+          "role",
+          "access"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "project"
+        ],
+        "relations": [],
+        "key_facts": [
+          "Read-only here: invites and role changes are made in the app."
+        ],
+        "capabilities": [
+          "list_project_members"
+        ]
+      },
+      "collection": {
+        "title": "Collection",
+        "description": "A Requestly collection or folder of requests, with shared auth, scripts and variables.",
+        "aliases": [
+          "folder",
+          "api collection",
+          "postman collection",
+          "sub-folder",
+          "group of requests"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "project"
+        ],
+        "relations": [
+          {
+            "entity": "request",
+            "via": "parentId"
+          },
+          {
+            "entity": "environment",
+            "via": "pinnedEnvironmentIds"
+          }
+        ],
+        "key_facts": [
+          "Changes keep no history: an update cannot be undone.",
+          "Requests inside inherit its auth and run its scripts."
+        ],
+        "capabilities": [
+          "get_project_tree",
+          "get_collection_tree",
+          "get_collection",
+          "create_collection",
+          "update_collection",
+          "move_items",
+          "duplicate_items"
+        ]
+      },
+      "request": {
+        "title": "Request",
+        "description": "A saved Requestly request (API endpoint) of any protocol: URL, method, headers, body, auth, scripts.",
+        "aliases": [
+          "api",
+          "endpoint",
+          "api request",
+          "http request",
+          "graphql request",
+          "saved request"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "collection",
+          "project"
+        ],
+        "relations": [
+          {
+            "entity": "collection",
+            "via": "parentId"
+          },
+          {
+            "entity": "example",
+            "via": "parentId"
+          }
+        ],
+        "key_facts": [
+          "Changes keep no history: an update cannot be undone.",
+          "Reading a request never sends it."
+        ],
+        "capabilities": [
+          "find_by_name",
+          "get_request",
+          "create_request",
+          "update_request"
+        ]
+      },
+      "example": {
+        "title": "Example",
+        "description": "A saved example of a Requestly request: the request and the response it got.",
+        "aliases": [
+          "saved response",
+          "response example",
+          "sample response"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "request"
+        ],
+        "relations": [
+          {
+            "entity": "request",
+            "via": "parentId"
+          }
+        ],
+        "key_facts": [
+          "Changes keep no history: an update cannot be undone."
+        ],
+        "capabilities": [
+          "list_examples",
+          "get_example",
+          "create_example",
+          "update_example"
+        ]
+      },
+      "environment": {
+        "title": "Environment",
+        "description": "A Requestly environment: named variables such as base URLs and tokens, the global one included.",
+        "aliases": [
+          "env",
+          "environment variables",
+          "variables",
+          "global variables",
+          "globals"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "project"
+        ],
+        "relations": [
+          {
+            "entity": "collection",
+            "via": "pinnedEnvironmentIds"
+          }
+        ],
+        "key_facts": [
+          "Changes keep no history: an update cannot be undone.",
+          "Secret values read back as [redacted]."
+        ],
+        "capabilities": [
+          "list_environments",
+          "get_environment",
+          "create_environment",
+          "update_environment"
+        ]
+      },
+      "customPackage": {
+        "title": "Custom package",
+        "description": "Shared JavaScript a Requestly project's request scripts can require.",
+        "aliases": [
+          "custom package",
+          "script package",
+          "script library",
+          "package library",
+          "shared script"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "project"
+        ],
+        "relations": [],
+        "key_facts": [
+          "Changes keep no history: an update cannot be undone."
+        ],
+        "capabilities": [
+          "list_custom_packages",
+          "get_custom_package",
+          "create_custom_package",
+          "update_custom_package"
+        ]
+      },
+      "scheduledRun": {
+        "title": "Scheduled run",
+        "description": "A Requestly schedule that runs a collection in Requestly's cloud every few hours, days, weeks or months.",
+        "aliases": [
+          "monitor",
+          "schedule",
+          "scheduled collection run",
+          "cron run",
+          "recurring run"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "project"
+        ],
+        "relations": [
+          {
+            "entity": "collection",
+            "via": "collectionId"
+          },
+          {
+            "entity": "environment",
+            "via": "environmentId"
+          },
+          {
+            "entity": "run",
+            "via": "scheduledRunId"
+          }
+        ],
+        "key_facts": [
+          "Runs in Requestly's cloud, never on the user's machine.",
+          "Needs a team project.",
+          "Edits keep no history: an update cannot be undone."
+        ],
+        "capabilities": [
+          "list_scheduled_runs",
+          "get_scheduled_run",
+          "create_scheduled_run",
+          "update_scheduled_run",
+          "run_scheduled_run_now"
+        ]
+      },
+      "run": {
+        "title": "Run",
+        "description": "One past run of a Requestly scheduled run: when, what started it, and each request's outcome.",
+        "aliases": [
+          "run result",
+          "run history",
+          "monitor run",
+          "scheduled run result"
+        ],
+        "id_convention": "UUID; always discover through a list or find call, never guess or build one.",
+        "parents": [
+          "scheduledRun"
+        ],
+        "relations": [
+          {
+            "entity": "scheduledRun",
+            "via": "scheduledRunId"
+          }
+        ],
+        "key_facts": [
+          "A run is history: it is read-only and never changes.",
+          "Only the summary is here; full bodies are in the app."
+        ],
+        "capabilities": [
+          "list_scheduled_run_history",
+          "get_scheduled_run_result"
+        ]
+      }
+    },
+    "schemas": {
+      "ProjectPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "team",
+                    "personal"
+                  ]
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "groupId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdBy": {
+                  "type": "string"
+                },
+                "createdTs": {
+                  "type": "integer"
+                },
+                "updatedTs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "type",
+                "version"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "ProjectEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "team",
+                  "personal"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": "integer"
+              },
+              "groupId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "version"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "MemberPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "role": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name"
+                  ]
+                },
+                "joinedAt": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "userId",
+                "email",
+                "role"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "TreePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "SearchPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "parentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "parentId",
+                "path"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "CollectionEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "rank": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              },
+              "pinnedEnvironmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "parentId",
+              "projectId",
+              "version",
+              "type",
+              "data",
+              "link"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RequestEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "rank": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              },
+              "protoContent": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "parentId",
+              "projectId",
+              "version",
+              "type",
+              "data"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "EnvironmentPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "isGlobal": {
+                  "type": "boolean"
+                },
+                "color": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "variables": {
+                  "type": "object"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "updatedBy": {
+                  "type": "string"
+                },
+                "createdBy": {
+                  "type": "string"
+                },
+                "createdTs": {
+                  "type": "integer"
+                },
+                "updatedTs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "isGlobal",
+                "variables",
+                "version"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "EnvironmentEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "isGlobal": {
+                "type": "boolean"
+              },
+              "color": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "variables": {
+                "type": "object"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "isGlobal",
+              "variables",
+              "version"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "PackagePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "updatedBy": {
+                  "type": "string"
+                },
+                "createdBy": {
+                  "type": "string"
+                },
+                "createdTs": {
+                  "type": "integer"
+                },
+                "updatedTs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "content",
+                "version"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "PackageEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content",
+              "version"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ExamplePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "object"
+                },
+                "updatedBy": {
+                  "type": "string"
+                },
+                "createdBy": {
+                  "type": "string"
+                },
+                "createdTs": {
+                  "type": "integer"
+                },
+                "updatedTs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "parentId",
+                "projectId",
+                "version",
+                "type",
+                "data"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "ExampleEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "rank": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "createdTs": {
+                "type": "integer"
+              },
+              "updatedTs": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "parentId",
+              "projectId",
+              "version",
+              "type",
+              "data"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateConfirmation": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "changed"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "UpdateConfirmation": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "changed"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "IdsConfirmation": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ScheduledRunPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "collectionId": {
+                  "type": "string"
+                },
+                "environmentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "timerType": {
+                  "type": "string",
+                  "enum": [
+                    "hour",
+                    "day",
+                    "week",
+                    "month"
+                  ]
+                },
+                "interval": {
+                  "type": "integer"
+                },
+                "requestRetryCount": {
+                  "type": "integer"
+                },
+                "requestRetryBackoffStrategy": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "fixed",
+                    "linear",
+                    "exponential"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused"
+                  ]
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "collectionId",
+                "environmentId",
+                "name",
+                "timerType",
+                "interval",
+                "state",
+                "version"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "ScheduledRunEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "collectionId": {
+                "type": "string"
+              },
+              "environmentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "timerType": {
+                "type": "string",
+                "enum": [
+                  "hour",
+                  "day",
+                  "week",
+                  "month"
+                ]
+              },
+              "interval": {
+                "type": "integer"
+              },
+              "requestRetryCount": {
+                "type": "integer"
+              },
+              "requestRetryBackoffStrategy": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fixed",
+                  "linear",
+                  "exponential"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused"
+                ]
+              },
+              "version": {
+                "type": "integer"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "runOrder": {
+                "type": "object"
+              },
+              "lastRun": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "collectionId",
+              "environmentId",
+              "name",
+              "timerType",
+              "interval",
+              "state",
+              "version",
+              "lastRun"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RunNowConfirmation": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RunHistoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "scheduledRunId": {
+                  "type": "string"
+                },
+                "scheduledFor": {
+                  "type": "string"
+                },
+                "dispatchedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "startedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "completedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "triggerSource": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "scheduledFor",
+                "triggerSource",
+                "outcome"
+              ]
+            }
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "info"
+        ]
+      },
+      "RunResultEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "scheduledRunId": {
+                "type": "string"
+              },
+              "scheduledFor": {
+                "type": "string"
+              },
+              "dispatchedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "startedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "completedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "triggerSource": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer"
+              },
+              "passed": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer"
+              },
+              "errored": {
+                "type": "integer"
+              },
+              "requests": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "outcome": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "timeMs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "method",
+                    "statusCode",
+                    "outcome",
+                    "timeMs"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "outcome",
+              "total",
+              "passed",
+              "failed",
+              "errored",
+              "requests"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      }
+    }
+  }
+}

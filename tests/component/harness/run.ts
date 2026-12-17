@@ -1,5 +1,5 @@
 /**
- * Runs one E2E row: set the MSW answers, call the tool through the MCP client, and check
+ * Runs one component-test row: set the MSW answers, call the tool through the MCP client, and check
  * the result. Returns a list of problems (empty = pass), so a failure shows all of them.
  */
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -8,7 +8,7 @@ import { http, HttpResponse, type RequestHandler } from "msw";
 import type { HttpStub, Row } from "./cases.js";
 import { STACK_FRAME } from "./cases.js";
 import { recordedCalls, resetMsw, unhandledRequests } from "./msw.js";
-import { E2E_ACCESS_KEY } from "./server.js";
+import { COMPONENT_ACCESS_KEY } from "./server.js";
 
 const UNTRUSTED_BLOCK =
   /«UNTRUSTED [^»\n]{0,80} ([0-9a-f]{12})»\n[\s\S]*?\n«END UNTRUSTED \1»/g;
@@ -118,7 +118,7 @@ export async function runRow(
       problems.push(`text does not match ${re}. Text: ${short}`);
   }
   // On every row: the access key never reaches the client.
-  for (const s of [E2E_ACCESS_KEY, ...(e.textNotContains ?? [])]) {
+  for (const s of [COMPONENT_ACCESS_KEY, ...(e.textNotContains ?? [])]) {
     if (out.text.includes(s)) problems.push(`text contains "${s}"`);
   }
   if (row.kind === "server-error" && STACK_FRAME.test(out.text)) {

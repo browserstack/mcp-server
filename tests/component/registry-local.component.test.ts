@@ -1,5 +1,5 @@
 /**
- * Protocol E2E: invokeCapability for a capability this server runs itself (served_by "mcp").
+ * Component tests: invokeCapability for a capability this server runs itself (served_by "mcp").
  * web_accessibility's false-positive memory is read by a local handler, not by an HTTP call
  * to the capability's own path. The meta test allows one spec per tool, and the
  * invokeCapability spec covers an endpoint capability, so this path has its own file.
@@ -30,7 +30,7 @@ import {
   unhandledRequests,
 } from "./harness/msw.js";
 import { callTool } from "./harness/run.js";
-import { E2E_ACCESS_KEY, startServer } from "./harness/server.js";
+import { COMPONENT_ACCESS_KEY, startServer } from "./harness/server.js";
 
 const MEMORY =
   /^https:\/\/api-accessibility(-eu|-in|-au)?\.browserstack\.com\/api\/fp-memory\/v2\/memory(\?.*)?$/;
@@ -86,7 +86,7 @@ describe("invokeCapability: a capability served by this server (local handler)",
     expect(out.isError).toBe(false);
     expect(out.text).toMatch(/"ok":true/);
     expect(out.text).toContain("Remote note 4c7");
-    expect(out.text).not.toContain(E2E_ACCESS_KEY);
+    expect(out.text).not.toContain(COMPONENT_ACCESS_KEY);
     expect(
       calls.map((c) => `${c.method} ${c.url.host}${c.url.pathname}`),
     ).toEqual([
@@ -111,7 +111,7 @@ describe("invokeCapability: a capability served by this server (local handler)",
     expect(out.text).toMatch(/"status":503/);
     expect(out.text).toMatch(/could not be read .* Retry\./);
     expect(out.text).not.toContain("Remote failure 5e1");
-    expect(out.text).not.toContain(E2E_ACCESS_KEY);
+    expect(out.text).not.toContain(COMPONENT_ACCESS_KEY);
     expect(out.text).not.toMatch(/\n\s+at .+:\d+:\d+/);
   });
 

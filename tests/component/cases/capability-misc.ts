@@ -16,7 +16,7 @@ const automateApi = (path: string) =>
 const ASK_TOKEN_URL = "https://auth.browserstack.com/oauth2/v2/token";
 const ASK_AGENT_URL = "https://workflows.browserstack.com/agent";
 
-/** E2E specs: Capability registry tools, askBrowserStackAI, the agent tools and submitFeedback. */
+/** Component specs: Capability registry tools, askBrowserStackAI, the agent tools and submitFeedback. */
 export const capabilityMiscSpecs: ToolSpec[] = [
   {
     tool: "listProducts",
@@ -102,7 +102,7 @@ export const capabilityMiscSpecs: ToolSpec[] = [
       {
         method: "POST",
         url: ASK_TOKEN_URL,
-        body: { access_token: "e2e-jwt", expires_in: 3600 },
+        body: { access_token: "fake-jwt", expires_in: 3600 },
       },
       {
         method: "POST",
@@ -150,7 +150,7 @@ export const capabilityMiscSpecs: ToolSpec[] = [
       {
         method: "POST",
         url: ASK_TOKEN_URL,
-        body: { access_token: "e2e-jwt", expires_in: 3600 },
+        body: { access_token: "fake-jwt", expires_in: 3600 },
       },
       {
         method: "POST",
@@ -192,15 +192,15 @@ export const capabilityMiscSpecs: ToolSpec[] = [
       toolName: "listTestCases",
     },
     http: [],
-    // Sent through trackMCP (instrumentation), which tools.e2e.test.ts mocks: no HTTP here.
+    // Sent through trackMCP (instrumentation), which tools.component.test.ts mocks: no HTTP here.
     happy: {
       isError: false,
       textMatches: [/^Recorded\./],
       noHttp: true,
     },
-    auth: "n/a: sends through trackMCP (mocked in the E2E tests), no HTTP call of its own",
+    auth: "n/a: sends through trackMCP (mocked in the component tests), no HTTP call of its own",
     serverError:
-      "n/a: sends through trackMCP (mocked in the E2E tests), no HTTP call of its own",
+      "n/a: sends through trackMCP (mocked in the component tests), no HTTP call of its own",
     // Listed at startup (no region scope yet); each EU call is refused (feedback-hint.ts).
     region: {
       hosts: [EU_HOST],

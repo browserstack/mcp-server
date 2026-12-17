@@ -1,5 +1,5 @@
 /**
- * E2E network layer. MSW intercepts axios (node http/https) and fetch in this process.
+ * Component-test network layer. MSW intercepts axios (node http/https) and fetch in this process.
  *
  * - A request that no handler matches FAILS the test ("unknown URL = FAIL"), and it never
  *   leaves the process: the "error" strategy rejects it. A custom onUnhandledRequest

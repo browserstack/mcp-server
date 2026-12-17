@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolSpec } from "../harness/cases.js";
 import { EU_HOST } from "../harness/cases.js";
-import { E2E_UPLOAD_DIR } from "../harness/server.js";
+import { COMPONENT_UPLOAD_DIR } from "../harness/server.js";
 
 /** Any host of a kind (US, EU, IN), so one stub serves the region case too. */
 const host = (re: string) => (path: string) =>
@@ -26,7 +26,7 @@ const o11y = host(
 
 /**
  * The public device lists (src/lib/device-cache.ts). One host for every region, no auth.
- * The cache lives in E2E_HOME and keeps a product's list for the rest of the run, so only
+ * The cache lives in COMPONENT_HOME and keeps a product's list for the rest of the run, so only
  * the first row that needs a product fetches it. No row asserts this call.
  */
 const deviceList = (product: string) => ({
@@ -93,10 +93,10 @@ const APP_AUTOMATE_DEVICES = {
   },
 };
 
-/** Files the upload tools send. MCP_UPLOAD_BASE_DIR is E2E_UPLOAD_DIR in every profile. */
+/** Files the upload tools send. MCP_UPLOAD_BASE_DIR is COMPONENT_UPLOAD_DIR in every profile. */
 const upload = (name: string) => {
-  const path = join(E2E_UPLOAD_DIR, name);
-  writeFileSync(path, "e2e fake binary");
+  const path = join(COMPONENT_UPLOAD_DIR, name);
+  writeFileSync(path, "fake binary");
   return path;
 };
 const APP_APK = upload("app.apk");
@@ -104,7 +104,7 @@ const SUITE_APK = upload("suite.apk");
 
 const HASHED_BUILD = "a".repeat(40);
 const TRA_BUILD = "tra9build7x";
-const SESSION = "sess1e2e";
+const SESSION = "sess1fake";
 
 /** Screenshot assets come from the URL in the session log, not from a region host. */
 const SHOT_URL = "https://bs-shots-7f1.s3.amazonaws.com/shot-1.png";
@@ -552,7 +552,7 @@ export const automateLiveSpecs: ToolSpec[] = [
       calls: [
         {
           method: "GET",
-          url: /\/ext\/v1\/builds\/latest\?.*user_name=e2e-user/,
+          url: /\/ext\/v1\/builds\/latest\?.*user_name=component-user/,
         },
       ],
     },

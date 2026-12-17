@@ -15,7 +15,7 @@
     "dev": "tsx watch --clear-screen=false src/index.ts",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
-    "test:e2e": "vitest run --project e2e",
+    "test:component": "vitest run --project component",
     "test:contract": "vitest run --project contract",
     "test:coverage": "vitest run --project unit --coverage",
     "test:mutation": "stryker run",

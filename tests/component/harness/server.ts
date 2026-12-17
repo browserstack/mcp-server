@@ -1,5 +1,5 @@
 /**
- * E2E server under test: the real BrowserStackMcpServer, connected to an MCP Client over
+ * Component-test server under test: the real BrowserStackMcpServer, connected to an MCP Client over
  * InMemoryTransport. No network: MSW answers every HTTP call (see msw.ts).
  *
  * src/config.ts reads env when it loads. So each start does vi.resetModules(), sets the
@@ -16,9 +16,9 @@ import type { AccountRegion } from "../../../src/lib/region-context.js";
 export type Profile = "local-US" | "remote-US";
 export const PROFILES: readonly Profile[] = ["local-US", "remote-US"];
 
-export const E2E_USERNAME = "e2e-user";
+export const COMPONENT_USERNAME = "component-user";
 /** A case fails if a tool result contains this text. */
-export const E2E_ACCESS_KEY = "e2eSECRETkey0001";
+export const COMPONENT_ACCESS_KEY = "cmpSECRETkey0001";
 
 /** Env of each profile. Proxy variables are cleared, so no run depends on the host. */
 const PROFILE_ENV: Record<Profile, Record<string, string>> = {
@@ -30,14 +30,16 @@ const PROFILE_ENV: Record<Profile, Record<string, string>> = {
  * HOME for the server under test. The device cache writes to ~/.browserstack, so a run
  * must never touch the developer's real cache.
  */
-export const E2E_HOME = mkdtempSync(join(tmpdir(), "e2e-home-"));
+export const COMPONENT_HOME = mkdtempSync(join(tmpdir(), "component-home-"));
 /** MCP_UPLOAD_BASE_DIR for the server. A spec puts the files it uploads here. */
-export const E2E_UPLOAD_DIR = mkdtempSync(join(tmpdir(), "e2e-uploads-"));
+export const COMPONENT_UPLOAD_DIR = mkdtempSync(
+  join(tmpdir(), "component-uploads-"),
+);
 
 const FIXED_ENV: Record<string, string> = {
-  HOME: E2E_HOME,
-  USERPROFILE: E2E_HOME,
-  MCP_UPLOAD_BASE_DIR: E2E_UPLOAD_DIR,
+  HOME: COMPONENT_HOME,
+  USERPROFILE: COMPONENT_HOME,
+  MCP_UPLOAD_BASE_DIR: COMPONENT_UPLOAD_DIR,
 };
 
 const CLEARED_ENV = [
@@ -89,13 +91,13 @@ export async function startServer({
   const { BrowserStackMcpServer } =
     await import("../../../src/server-factory.js");
   const bs = new BrowserStackMcpServer({
-    "browserstack-username": E2E_USERNAME,
-    "browserstack-access-key": E2E_ACCESS_KEY,
+    "browserstack-username": COMPONENT_USERNAME,
+    "browserstack-access-key": COMPONENT_ACCESS_KEY,
   });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   const client = new Client(
-    { name: "mcp-e2e", version: "1.0.0" },
+    { name: "mcp-component", version: "1.0.0" },
     { capabilities: {} },
   );
   await Promise.all([

@@ -1,5 +1,5 @@
 /**
- * E2E case table. Each tool has one ToolSpec. A spec expands to one row for each kind:
+ * Component case table. Each tool has one ToolSpec. A spec expands to one row for each kind:
  *
  *   happy         mock 200        result OK; remote text inside the untrusted markers
  *   bad-input     no mock         validation error; no HTTP call
@@ -11,7 +11,7 @@
  * in tools/list with no row for a kind.
  */
 import type { Profile } from "./server.js";
-import { E2E_ACCESS_KEY } from "./server.js";
+import { COMPONENT_ACCESS_KEY } from "./server.js";
 
 export const KINDS = [
   "happy",
@@ -180,7 +180,7 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
             expect: {
               isError: true,
               textMatches: [AUTH_TEXT],
-              textNotContains: [E2E_ACCESS_KEY],
+              textNotContains: [COMPONENT_ACCESS_KEY],
             },
           },
           spec.auth,
@@ -202,7 +202,7 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
                 body: { error: "Internal Server Error" },
               },
             ],
-            expect: { isError: true, textNotContains: [E2E_ACCESS_KEY] },
+            expect: { isError: true, textNotContains: [COMPONENT_ACCESS_KEY] },
           },
           spec.serverError,
         ),

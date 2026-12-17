@@ -25,7 +25,7 @@ async function serverInstructions(): Promise<string | undefined> {
   const bs = new BrowserStackMcpServer(config); // sets instructions from faked node
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   const client = new Client(
-    { name: "e2e", version: "1.0.0" },
+    { name: "mcp-component", version: "1.0.0" },
     { capabilities: {} },
   );
   await Promise.all([
@@ -37,7 +37,7 @@ async function serverInstructions(): Promise<string | undefined> {
   return instructions;
 }
 
-describe("e2e: Node upgrade notice via server instructions (server prompt)", () => {
+describe("component: Node upgrade notice via server instructions (server prompt)", () => {
   afterEach(() => setNode(realNode));
 
   it("includes the notice in server instructions on simulated Node < 22", async () => {

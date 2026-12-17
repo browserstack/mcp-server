@@ -1,6 +1,8 @@
-# Protocol E2E tests
+# Component tests
 
 These tests answer one question: is each tool registered, validated and wired the way an AI client calls it?
+
+They are component tests, not end-to-end tests. The server runs for real, but MSW stands in for every BrowserStack API, so no BrowserStack host or device is called. They do not test BrowserStack infra.
 
 ```text
  MCP Client ◄── InMemoryTransport ──► BrowserStackMcpServer (real code)
@@ -10,18 +12,18 @@ These tests answer one question: is each tool registered, validated and wired th
  profiles: local-US, remote-US  ·  region rows: EU, UK, AU accounts
 ```
 
-Run it with `npm run test:e2e`. It needs no network and no credentials.
+Run it with `npm run test:component`. It needs no network and no credentials.
 
 ## Files
 
-| File                             | What it does                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tools.e2e.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK and an AU account.       |
-| `registry-local.e2e.test.ts`     | `invokeCapability` for a capability this server runs itself (false-positive memory).              |
-| `meta.e2e.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/e2e-coverage.json`. |
-| `schema-portability.e2e.test.ts` | Checks that each tool schema is portable to common AI clients.                                    |
-| `cases/<group>.ts`               | One `ToolSpec` for each tool.                                                                     |
-| `harness/`                       | Server start, MSW, case expansion and the runner.                                                 |
+| File                                   | What it does                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `tools.component.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK and an AU account.             |
+| `registry-local.component.test.ts`     | `invokeCapability` for a capability this server runs itself (false-positive memory).                    |
+| `meta.component.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/component-coverage.json`. |
+| `schema-portability.component.test.ts` | Checks that each tool schema is portable to common AI clients.                                          |
+| `cases/<group>.ts`                     | One `ToolSpec` for each tool.                                                                           |
+| `harness/`                             | Server start, MSW, case expansion and the runner.                                                       |
 
 The annotations audit is a unit test: `tests/tools/annotations-audit.test.ts`.
 
@@ -40,7 +42,7 @@ If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks tha
 ## Add a tool
 
 1. Add a `ToolSpec` to the file of its group in `cases/`. Write the URL patterns so that they match the hosts of every region (US, EU, UK, IN, AU). The rows use `EU_HOST`; the UK and AU runs replace it with the hosts that `src/lib/regional-host.ts` gives that region.
-2. Run `npx vitest run --project e2e`.
+2. Run `npx vitest run --project component`.
 3. Make sure the meta report shows no gap for the tool.
 
 If a row fails because of a real bug in `src`, do not weaken the case. Add the kind to `knownIssues` with the ticket. The row then runs as an expected failure, and it turns red when the bug is fixed.

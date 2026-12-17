@@ -191,13 +191,15 @@ describe("saving on an account without v2", () => {
       pageUrl: PAGE,
       verdict: "false_positive",
       scope: "component_family",
-      rootCause: `${predicate} (User: the role is there.)`,
+      rootCause: predicate,
       pattern: { predicate },
       counterExamples: ["div.to_sign_in"],
       userStatement: "These work with VoiceOver",
       global: false,
     });
     expect(request.body).not.toHaveProperty("source");
+    // Notes are for the user's own memory; teammates may see a v1 entry.
+    expect(JSON.stringify(request.body)).not.toContain("the role is there");
     expect(atlasWrites()).toEqual([]);
   });
 
@@ -316,7 +318,10 @@ describe("v1 is never used otherwise", () => {
 
   it("when v2 refuses for another reason (a role, an entry's author) or fails", async () => {
     for (const refusal of [
-      reply(403, { success: false, error: ["Only Ana can revoke this entry"] }),
+      reply(403, {
+        success: false,
+        error: ["Only the user who saved this entry can remove it"],
+      }),
       reply(403, { error: "You do not have permission to act on issues" }),
       reply(403, undefined),
       reply(500, { success: false, error: ["Could not read"] }),

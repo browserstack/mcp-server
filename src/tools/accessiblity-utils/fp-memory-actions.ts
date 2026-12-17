@@ -1556,7 +1556,6 @@ async function submitV1(
       `learning.text must say, in at least ${V1_TEXT_MIN} characters before any 'Not FP:', which elements and why the rule is wrong about how they are built.`,
     );
   const notFp = NOT_FP_CLAUSE.exec(learning.text)?.[1]?.trim() ?? "";
-  const notes = text(body.learningNotes).slice(0, NOTES_MAX);
   const warnings: string[] = [];
   const others = (Array.isArray(body.sites) ? body.sites : [])
     .map((s) => text(s))
@@ -1576,7 +1575,8 @@ async function submitV1(
       htmlSnippet: body.htmlSnippet,
       verdict: body.verdict,
       scope: body.scope,
-      rootCause: notes ? `${pattern} (${notes})` : pattern,
+      // learningNotes stay out: they are for the user's own memory, and teammates may see this.
+      rootCause: pattern,
       pattern: { predicate: pattern },
       ...(notFp && !/^none\b/i.test(notFp) ? { counterExamples: [notFp] } : {}),
       userStatement: body.userStatement,
@@ -1602,7 +1602,7 @@ async function submitV1(
   });
 }
 
-/** The v1 memory: everyone's entries on the account, so include=team changes nothing. */
+/** The v1 memory. The API decides whose entries the caller sees, so include=team changes nothing. */
 async function readV1(
   args: GroupedArguments,
   auth: Auth,

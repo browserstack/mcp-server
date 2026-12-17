@@ -7,21 +7,21 @@ import { E2E_UPLOAD_DIR } from "../harness/server.js";
 /** Any host of a kind (US, EU, IN), so one stub serves the region case too. */
 const host = (re: string) => (path: string) =>
   new RegExp(`^${re}${path}(\\?.*)?$`);
-/** Automate / App Automate REST: api, api-eu-only, api-aps-only. */
+/** Automate / App Automate REST: api, api-eu-only, api-aps-only, api-euw2-only (UK), api-apse-only (AU). */
 const api = host(
-  String.raw`https://api(-eu-only|-aps-only)?\.browserstack\.com`,
+  String.raw`https://api(-eu-only|-aps-only|-euw2-only|-apse-only)?\.browserstack\.com`,
 );
-/** App Automate uploads and builds: api-cloud (US), api-eu-only, api-aps-only. */
+/** App Automate uploads and builds: api-cloud (US), api-eu-only, api-aps-only, api-euw2-only, api-apse-only. */
 const cloud = host(
-  String.raw`https://api(-cloud|-eu-only|-aps-only)\.browserstack\.com`,
+  String.raw`https://api(-cloud|-eu-only|-aps-only|-euw2-only|-apse-only)\.browserstack\.com`,
 );
 /** Test Reporting & Analytics (automationApi). */
 const automation = host(
-  String.raw`https://api-automation(-eu|-in)?\.browserstack\.com`,
+  String.raw`https://api-automation(-eu|-in|-uk|-au)?\.browserstack\.com`,
 );
 /** Observability API (RCA). */
 const o11y = host(
-  String.raw`https://api-observability(-eu|-in)?\.browserstack\.com`,
+  String.raw`https://api-observability(-eu|-in|-uk|-au)?\.browserstack\.com`,
 );
 
 /**

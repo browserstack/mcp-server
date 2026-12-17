@@ -2,7 +2,7 @@ import type { ToolSpec } from "../harness/cases.js";
 import { EU_HOST } from "../harness/cases.js";
 
 /** Any Test Management host (US, EU, IN), so a stub serves the region case too. */
-const TM = String.raw`https://test-management(-eu|-in)?\.browserstack\.com`;
+const TM = String.raw`https://test-management(-eu|-in|-uk|-au)?\.browserstack\.com`;
 const tm = (path: string) => new RegExp(`^${TM}${path}(\\?.*)?$`);
 
 /** The US probe of getTMBaseURL: the first host that answers 200 is used. */

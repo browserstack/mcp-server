@@ -2,7 +2,7 @@ import type { HttpStub, ToolSpec } from "../harness/cases.js";
 import { EU_HOST } from "../harness/cases.js";
 
 /** Any Accessibility API host (US, EU, IN), so a stub serves the region case too. */
-const A11Y = String.raw`https://api-accessibility(-eu|-in)?\.browserstack\.com`;
+const A11Y = String.raw`https://api-accessibility(-eu|-in|-au)?\.browserstack\.com`;
 const a11y = (path: string) => new RegExp(`^${A11Y}${path}(\\?.*)?$`);
 const SCANNER = "/api/website-scanner/v1";
 

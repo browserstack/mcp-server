@@ -40,8 +40,10 @@ vi.mock("webdriverio", () => ({
 }));
 
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { hostFor, type RegionalHostKind } from "../../src/lib/regional-host.js";
+import type { GrrRegion } from "../../src/lib/region-context.js";
 import { ALL_SPECS } from "./cases/index.js";
-import { expandSpec, type Row } from "./harness/cases.js";
+import { EU_HOST, expandSpec, type Row } from "./harness/cases.js";
 import { resetMsw, startMsw, stopMsw } from "./harness/msw.js";
 import { runRow } from "./harness/run.js";
 import {
@@ -54,21 +56,64 @@ import {
 beforeAll(startMsw);
 afterAll(stopMsw);
 
-function rowsFor(profile: Profile, region: boolean): Row[] {
+// Every kind of regional host (src/lib/regional-host.ts). The type check fails when a kind is
+// added there and not here.
+const HOST_KINDS = {
+  testManagement: true,
+  appAutomateCloud: true,
+  automateHubUrl: true,
+  appAutomateHubUrl: true,
+  accessibilityApi: true,
+  accessibilityDashboard: true,
+  appAccessibilityApi: true,
+  appAccessibilityDashboard: true,
+  observabilityApi: true,
+  automationApi: true,
+} satisfies Record<RegionalHostKind, true>;
+
+/** The hosts regional-host.ts gives one region, as an exact-hostname pattern. */
+function regionHosts(region: GrrRegion): RegExp {
+  const names = (Object.keys(HOST_KINDS) as RegionalHostKind[]).map((kind) => {
+    const host = hostFor(kind, region);
+    return host.includes("://") ? new URL(host).hostname : host;
+  });
+  const alt = [...new Set(names)].map((n) => n.replace(/\./g, "\\."));
+  return new RegExp(`^(${alt.join("|")})$`);
+}
+
+/**
+ * The region rows are written for an EU account. For another region the same row runs, and
+ * each call must go to a host of that region instead of an EU host. Other hosts the row
+ * allows (a CSV or S3 download, www) stay allowed.
+ */
+function forRegion(row: Row, region: GrrRegion): Row {
+  if (region === "eu" || !row.expect.hosts) return row;
+  const own = regionHosts(region);
+  return {
+    ...row,
+    expect: {
+      ...row.expect,
+      hosts: row.expect.hosts.map((h) => (h === EU_HOST ? own : h)),
+    },
+  };
+}
+
+function rowsFor(profile: Profile, region: GrrRegion | undefined): Row[] {
   return ALL_SPECS.filter((s) => !s.profiles || s.profiles.includes(profile))
     .flatMap(expandSpec)
     .filter((r): r is Row => !("na" in r))
-    .filter((r) => (r.kind === "region") === region);
+    .filter((r) => (r.kind === "region") === Boolean(region))
+    .map((r) => (region ? forRegion(r, region) : r));
 }
 
-function suite(name: string, profile: Profile, region: boolean) {
+function suite(name: string, profile: Profile, region?: GrrRegion) {
   const rows = rowsFor(profile, region);
   describe.skipIf(!rows.length)(name, () => {
     let server: StartedServer;
     const tools = new Map<string, Tool>();
 
     beforeAll(async () => {
-      server = await startServer({ profile, region: region ? "eu" : "us" });
+      server = await startServer({ profile, region: region ?? "us" });
       for (const t of (await server.client.listTools()).tools)
         tools.set(t.name, t);
     });
@@ -90,6 +135,9 @@ function suite(name: string, profile: Profile, region: boolean) {
   });
 }
 
-for (const profile of PROFILES) suite(profile, profile, false);
-// Region: an EU account on the local profile. Each call must go to an EU host.
-suite("local-EU (region)", "local-US", true);
+for (const profile of PROFILES) suite(profile, profile);
+// Region: an account outside the US on the local profile. Each call must go to a host of
+// its region. UK shares the EU grid, and has no Accessibility hosts of its own.
+suite("local-EU (region)", "local-US", "eu");
+suite("local-UK (region)", "local-US", "uk");
+suite("local-AU (region)", "local-US", "au");

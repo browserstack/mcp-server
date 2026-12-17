@@ -8,7 +8,7 @@ const LOCAL_INDEX = "n/a: reads the local index, no HTTP call";
  * devicecontrol `get_plan`: GET /automate/plan.json on its `api` host, HTTP Basic auth.
  * US: api.browserstack.com. EU: api-eu-only.browserstack.com (regional-host.ts automateApi).
  */
-const AUTOMATE_API = String.raw`https://api(-eu-only)?\.browserstack\.com`;
+const AUTOMATE_API = String.raw`https://api(-eu-only|-euw2-only|-apse-only)?\.browserstack\.com`;
 const automateApi = (path: string) =>
   new RegExp(`^${AUTOMATE_API}${path}(\\?.*)?$`);
 

@@ -7,7 +7,7 @@ These tests answer one question: is each tool registered, validated and wired th
                                               │
                                      MSW (axios + fetch)
                                      unknown URL = FAIL
- profiles: local-US, remote-US  ·  region rows: EU account
+ profiles: local-US, remote-US  ·  region rows: EU, UK, AU accounts
 ```
 
 Run it with `npm run test:e2e`. It needs no network and no credentials.
@@ -16,7 +16,8 @@ Run it with `npm run test:e2e`. It needs no network and no credentials.
 
 | File                             | What it does                                                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tools.e2e.test.ts`              | Runs every case row in both profiles, and the region rows on an EU account.                       |
+| `tools.e2e.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK and an AU account.       |
+| `registry-local.e2e.test.ts`     | `invokeCapability` for a capability this server runs itself (false-positive memory).              |
 | `meta.e2e.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/e2e-coverage.json`. |
 | `schema-portability.e2e.test.ts` | Checks that each tool schema is portable to common AI clients.                                    |
 | `cases/<group>.ts`               | One `ToolSpec` for each tool.                                                                     |
@@ -32,13 +33,13 @@ The annotations audit is a unit test: `tests/tools/annotations-audit.test.ts`.
 | `bad-input`    | none             | Validation error. No HTTP call.                      | built from the schema |
 | `auth`         | 401 on every URL | Clear error. No access key in the text.              | yes                   |
 | `server-error` | 500 on every URL | Clear error. No stack trace.                         | yes                   |
-| `region`       | the happy mocks  | Every call goes to an EU host.                       | none, write it        |
+| `region`       | the happy mocks  | Every call goes to a host of the account's region.   | none, write it        |
 
 If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks that the access key is not in the text and that no URL was left without a mock.
 
 ## Add a tool
 
-1. Add a `ToolSpec` to the file of its group in `cases/`. Write the URL patterns so that they match the US and EU hosts.
+1. Add a `ToolSpec` to the file of its group in `cases/`. Write the URL patterns so that they match the hosts of every region (US, EU, UK, IN, AU). The rows use `EU_HOST`; the UK and AU runs replace it with the hosts that `src/lib/regional-host.ts` gives that region.
 2. Run `npx vitest run --project e2e`.
 3. Make sure the meta report shows no gap for the tool.
 

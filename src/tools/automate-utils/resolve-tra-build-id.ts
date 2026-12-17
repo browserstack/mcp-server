@@ -3,6 +3,7 @@ import { getBrowserStackAuth } from "../../lib/get-auth.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { apiClient } from "../../lib/apiClient.js";
 import { HttpError, isNotFoundError, CallerError } from "../../lib/error.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import { fetchLatestBuildId } from "../rca-agent-utils/tra-builds.js";
 import { sessionsListUrl } from "./list-session-ids.js";
 import {
@@ -103,10 +104,18 @@ export async function resolveTraBuildIdFromHashed(
       config,
     );
     if (!traBuildId) {
+      // The project and build names are backend-authored; append them in a fenced
+      // block so they are read as data, not as instructions.
       throw new TraBuildNotFoundError(
-        `${sessionType} build "${id}" (project "${build.projectName}", build ` +
-          `"${build.buildName}") has no TRA build: only runs through the BrowserStack SDK ` +
-          "report tests to TRA. Use listSessions and getFailureLogs with this id instead.",
+        `${sessionType} build "${id}" has no TRA build: only runs through the ` +
+          "BrowserStack SDK report tests to TRA. Use listSessions and getFailureLogs " +
+          `with this id instead. ${wrapUntrusted(
+            "build and project names",
+            JSON.stringify({
+              project: build.projectName,
+              build: build.buildName,
+            }),
+          )}`,
       );
     }
 
@@ -119,10 +128,18 @@ export async function resolveTraBuildIdFromHashed(
       return undefined;
     });
     if (confirmed?.hashedBuildId !== id) {
+      // The project and build names are backend-authored; append them in a fenced
+      // block so they are read as data, not as instructions.
       throw new TraBuildNotFoundError(
-        `${sessionType} build "${id}" is not the latest TRA build named ` +
-          `"${build.buildName}" in project "${build.projectName}". Call listBuildId with ` +
-          "that project, build name and the build number from the dashboard.",
+        `${sessionType} build "${id}" is not the latest TRA build for that project ` +
+          "and build name. Call listBuildId with that project, build name and the " +
+          `build number from the dashboard. ${wrapUntrusted(
+            "build and project names",
+            JSON.stringify({
+              project: build.projectName,
+              build: build.buildName,
+            }),
+          )}`,
       );
     }
 

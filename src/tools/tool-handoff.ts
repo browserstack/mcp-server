@@ -94,6 +94,3 @@ export const NEEDS_A11Y_SCAN_ID =
 /** Auth-config ids are not listable by any tool here; Ask AI can find one. */
 export const NEEDS_A11Y_CONFIG_ID =
   ' Id: from createAccessibilityAuthConfig, or askBrowserStackAI with product "a11y" to find one.';
-
-/** Test ids come from listTestIds, which itself needs a build id. */
-export const NEEDS_TEST_IDS = needsIdFrom("test ids", "listTestIds");

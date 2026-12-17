@@ -871,7 +871,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
                 }
@@ -1041,7 +1041,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
                 }
@@ -1149,10 +1149,10 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization the requests inside inherit.",
+                "description": "Authorization the requests inside inherit. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
                 "example": {
-                  "type": "bearerToken",
-                  "bearer": "{{token}}"
+                  "type": "bearer_token",
+                  "token": "{{token}}"
                 }
               },
               {
@@ -1169,31 +1169,7 @@
                 "name": "variables",
                 "type": "object",
                 "required": false,
-                "description": "Collection variables keyed by name; each merges by name.",
-                "fields": [
-                  {
-                    "name": "syncValue",
-                    "type": "string",
-                    "required": true,
-                    "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
-                    "example": "https://api.example.com"
-                  },
-                  {
-                    "name": "type",
-                    "type": "string",
-                    "required": true,
-                    "values": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "secret",
-                      "array",
-                      "object"
-                    ],
-                    "description": "The variable's type; secret values read back as [redacted].",
-                    "example": "string"
-                  }
-                ],
+                "description": "Collection variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name.",
                 "example": {
                   "baseUrl": {
                     "syncValue": "https://api.example.com",
@@ -1297,10 +1273,10 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization the requests inside inherit.",
+                "description": "Authorization the requests inside inherit. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
                 "example": {
-                  "type": "bearerToken",
-                  "bearer": "{{token}}"
+                  "type": "bearer_token",
+                  "token": "{{token}}"
                 }
               },
               {
@@ -1317,31 +1293,7 @@
                 "name": "variables",
                 "type": "object",
                 "required": false,
-                "description": "Collection variables keyed by name; each merges by name.",
-                "fields": [
-                  {
-                    "name": "syncValue",
-                    "type": "string",
-                    "required": true,
-                    "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
-                    "example": "https://api.example.com"
-                  },
-                  {
-                    "name": "type",
-                    "type": "string",
-                    "required": true,
-                    "values": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "secret",
-                      "array",
-                      "object"
-                    ],
-                    "description": "The variable's type; secret values read back as [redacted].",
-                    "example": "string"
-                  }
-                ],
+                "description": "Collection variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name.",
                 "example": {
                   "baseUrl": {
                     "syncValue": "https://api.example.com",
@@ -1429,38 +1381,13 @@
             "name": "variables",
             "type": "object",
             "required": false,
-            "description": "Variables keyed by name; each one you send is added or replaced, the rest are kept.",
+            "description": "Variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
             "example": {
               "baseUrl": {
-                "id": "b3a7f0de-3c55-4b07-9f61-0e5f7d1c2a10",
-                "syncValue": "https://staging.example.com",
+                "syncValue": "https://api.example.com",
                 "type": "string"
               }
-            },
-            "fields": [
-              {
-                "name": "syncValue",
-                "type": "string",
-                "required": true,
-                "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
-                "example": "https://api.example.com"
-              },
-              {
-                "name": "type",
-                "type": "string",
-                "required": true,
-                "values": [
-                  "string",
-                  "number",
-                  "boolean",
-                  "secret",
-                  "array",
-                  "object"
-                ],
-                "description": "The variable's type; secret values read back as [redacted].",
-                "example": "string"
-              }
-            ]
+            }
           }
         ],
         "intent": "Create a environment with its variables.",
@@ -1534,38 +1461,13 @@
             "name": "variables",
             "type": "object",
             "required": false,
-            "description": "Variables keyed by name; each one you send is added or replaced, the rest are kept.",
+            "description": "Variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
             "example": {
-              "region": {
-                "id": "6d0c1f4e-8a2b-4c3d-9e5f-7a8b9c0d1e2f",
-                "syncValue": "eu",
+              "baseUrl": {
+                "syncValue": "https://api.example.com",
                 "type": "string"
               }
-            },
-            "fields": [
-              {
-                "name": "syncValue",
-                "type": "string",
-                "required": true,
-                "description": "The value. Send [redacted] back unchanged to keep a stored secret.",
-                "example": "https://api.example.com"
-              },
-              {
-                "name": "type",
-                "type": "string",
-                "required": true,
-                "values": [
-                  "string",
-                  "number",
-                  "boolean",
-                  "secret",
-                  "array",
-                  "object"
-                ],
-                "description": "The variable's type; secret values read back as [redacted].",
-                "example": "string"
-              }
-            ]
+            }
           }
         ],
         "intent": "Change a environment or its variables, the global environment included. Only the fields you send change.",
@@ -2037,7 +1939,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
                 }
@@ -2056,11 +1958,15 @@
                 "name": "response",
                 "type": "object",
                 "required": false,
-                "description": "The saved response: statusCode, headers and body. Replaced whole when sent.",
+                "description": "The saved HTTP response, replaced whole when sent: status, statusText, headers (an object of name to value), body (text) and time (ms).",
                 "example": {
-                  "statusCode": 200,
-                  "headers": [],
-                  "body": "{\"users\":[]}"
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": {
+                    "content-type": "application/json"
+                  },
+                  "body": "{\"users\":[]}",
+                  "time": 120
                 }
               }
             ]
@@ -2213,7 +2119,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. A {{name}} reference keeps a secret in a variable.",
+                "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
                 }
@@ -2232,11 +2138,15 @@
                 "name": "response",
                 "type": "object",
                 "required": false,
-                "description": "The saved response: statusCode, headers and body. Replaced whole when sent.",
+                "description": "The saved HTTP response, replaced whole when sent: status, statusText, headers (an object of name to value), body (text) and time (ms).",
                 "example": {
-                  "statusCode": 200,
-                  "headers": [],
-                  "body": "{\"users\":[]}"
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": {
+                    "content-type": "application/json"
+                  },
+                  "body": "{\"users\":[]}",
+                  "time": 120
                 }
               }
             ]

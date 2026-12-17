@@ -72,14 +72,16 @@ describe("requestly capability index", () => {
       }
   });
 
-  it("declares fields on every object and array parameter", () => {
+  // `variables` is keyed by variable name: declared fields would be required at its top level.
+  const unfielded = new Set(["pinnedEnvironmentIds", "variables"]);
+  it("declares fields on every object and array parameter but a name-keyed map", () => {
     for (const c of caps)
-      for (const p of c.body || [])
-        if (
-          (p.type === "object" || p.type === "array") &&
-          p.name !== "pinnedEnvironmentIds"
-        )
-          expect(p.fields?.length, `${c.name}.${p.name}`).toBeGreaterThan(0);
+      for (const p of c.body || []) {
+        if (p.type !== "object" && p.type !== "array") continue;
+        if (unfielded.has(p.name))
+          expect(p.fields, `${c.name}.${p.name}`).toBeUndefined();
+        else expect(p.fields?.length, `${c.name}.${p.name}`).toBeGreaterThan(0);
+      }
   });
 
   it("asks every update for its version and says it cannot be undone", () => {

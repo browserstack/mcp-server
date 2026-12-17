@@ -84,6 +84,20 @@ describe("requestly capability index", () => {
       }
   });
 
+  // The API checks each variable as {id, syncValue, type}; only a new environment may leave id out.
+  it("tells a caller every variable needs an id but on a new environment", () => {
+    for (const c of caps)
+      for (const p of [
+        ...(c.body || []),
+        ...(c.body || []).flatMap((b) => b.fields || []),
+      ]) {
+        if (p.name !== "variables") continue;
+        if (c.name === "create_environment")
+          expect(p.description, c.name).toContain("id is optional");
+        else expect(p.description, c.name).toContain("{id, syncValue, type}");
+      }
+  });
+
   it("asks every update for its version and says it cannot be undone", () => {
     const updates = caps.filter((c) => c.method === "PATCH");
     expect(updates.length).toBeGreaterThan(0);

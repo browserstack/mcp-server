@@ -1169,9 +1169,10 @@
                 "name": "variables",
                 "type": "object",
                 "required": false,
-                "description": "Collection variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name.",
+                "description": "Variables keyed by variable name, each {id, syncValue, type}; type is string, number, boolean, secret, array or object. id is a UUID: keep the one from your read for an existing variable, make a new random UUID for a new one. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
                 "example": {
                   "baseUrl": {
+                    "id": "0b6f5a3e-8c1d-4e2a-9f7b-3d5c2a1e4f60",
                     "syncValue": "https://api.example.com",
                     "type": "string"
                   }
@@ -1293,9 +1294,10 @@
                 "name": "variables",
                 "type": "object",
                 "required": false,
-                "description": "Collection variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name.",
+                "description": "Variables keyed by variable name, each {id, syncValue, type}; type is string, number, boolean, secret, array or object. id is a UUID: keep the one from your read for an existing variable, make a new random UUID for a new one. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
                 "example": {
                   "baseUrl": {
+                    "id": "0b6f5a3e-8c1d-4e2a-9f7b-3d5c2a1e4f60",
                     "syncValue": "https://api.example.com",
                     "type": "string"
                   }
@@ -1381,9 +1383,10 @@
             "name": "variables",
             "type": "object",
             "required": false,
-            "description": "Variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
+            "description": "Variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. id is optional here.",
             "example": {
               "baseUrl": {
+                "id": "0b6f5a3e-8c1d-4e2a-9f7b-3d5c2a1e4f60",
                 "syncValue": "https://api.example.com",
                 "type": "string"
               }
@@ -1461,9 +1464,10 @@
             "name": "variables",
             "type": "object",
             "required": false,
-            "description": "Variables keyed by variable name, each {syncValue, type}; type is string, number, boolean, secret, array or object. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
+            "description": "Variables keyed by variable name, each {id, syncValue, type}; type is string, number, boolean, secret, array or object. id is a UUID: keep the one from your read for an existing variable, make a new random UUID for a new one. Each one sent is added or replaced by name, the rest are kept. Send [redacted] back unchanged to keep a stored secret.",
             "example": {
               "baseUrl": {
+                "id": "0b6f5a3e-8c1d-4e2a-9f7b-3d5c2a1e4f60",
                 "syncValue": "https://api.example.com",
                 "type": "string"
               }

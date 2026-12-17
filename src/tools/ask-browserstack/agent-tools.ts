@@ -89,7 +89,7 @@ export function indexedAgents(product: string): AgentDoc[] {
 
 /**
  * A one-line pointer from a single-purpose tool to the product's agent tool, e.g.
- * " Why it failed: testReportingAIAgents.", or "" when that tool is not registered (Ask AI
+ * " Why it failed: testFailureAnalysisAIAgent.", or "" when that tool is not registered (Ask AI
  * off, or no agents indexed), so a description never names a missing tool. The tool's own
  * description still leads, so a plain "list the failed tests" stays on the tool.
  */
@@ -181,7 +181,7 @@ export function agentFirst(
   legacy: string,
 ): string {
   if (!hasAgentTool(product)) return "";
-  return `Fallback: for ${job} use ${agentToolName(product)}; call this only if it errors or the user names ${legacy}. `;
+  return `Fallback: for ${job} use ${agentToolName(product)} unless it errors or ${legacy} is named. `;
 }
 
 /**

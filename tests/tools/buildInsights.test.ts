@@ -92,7 +92,7 @@ describe("fetchBuildInsightsTool", () => {
     expect(result.content).toHaveLength(3);
     expect(result.content[2].text).toBe(
       "\nIf the user asked whether this build is safe to ship, what regressed, or how it compares with another build: " +
-        "testReportingAIAgents with agent 'analyse_test_data' answers from the project's test history and quality gate " +
+        "testFailureAnalysisAIAgent with agent 'analyse_test_data' answers from the project's test history and quality gate " +
         "thresholds, and saves a comparison as a report when asked. Pass the user's request, verbatim, as `query`.",
     );
   });

@@ -92,10 +92,13 @@ export function agentSummary(agent: AgentDoc) {
   };
 }
 
-/** The tool that runs a product's agents, named for the product as a user says it. */
+/**
+ * The tool that runs a product's agents, named for what a user asks it. Clients that search
+ * tools pick by name first, so the TRA tool says "failure": that is what users ask about.
+ */
 const AGENT_TOOL_NAMES: Record<string, string> = {
   tm: "testManagementAIAgents",
-  tra: "testReportingAIAgents",
+  tra: "testFailureAnalysisAIAgent",
   a11y: "accessibilityAIAgents",
 };
 

@@ -22,7 +22,7 @@ import {
 
 /**
  * Test Reporting & Analytics agents: the shipped tra index's `agents` block, and the
- * `testReportingAIAgents` tool built from it.
+ * `testFailureAnalysisAIAgent` tool built from it.
  *
  * The shipped index, not a fixture: the block is the thing under test, and a fixture copy
  * would pass while the shipped one drifted.
@@ -31,7 +31,7 @@ const SHIPPED = fileURLToPath(
   new URL("../../capability/tra.capability-index.json", import.meta.url),
 );
 const TRA = JSON.parse(readFileSync(SHIPPED, "utf8")).tra;
-const TOOL = "testReportingAIAgents";
+const TOOL = "testFailureAnalysisAIAgent";
 const PERM = "perm-" + "b".repeat(32);
 
 const names = (query: string) =>
@@ -158,7 +158,7 @@ describe("matching a request to a tra agent", () => {
   });
 });
 
-describe("testReportingAIAgents", () => {
+describe("testFailureAnalysisAIAgent", () => {
   it("lists every tra agent in `agent`'s enum, within the description budget", async () => {
     const { client } = await connect();
     const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
@@ -281,7 +281,7 @@ describe("testReportingAIAgents", () => {
       (t) => t.name === "askBrowserStackAI",
     )!;
     expect(ask.description).toMatch(
-      / To run an agent, use testManagementAIAgents or testReportingAIAgents\.$/,
+      / To run an agent, use testManagementAIAgents or testFailureAnalysisAIAgent\.$/,
     );
   });
 });
@@ -307,7 +307,7 @@ describe("askBrowserStackAI's agent sentence", () => {
 
   it("names every agent tool in one sentence, in product order", async () => {
     expect(await askDescription(["tra", "a11y", "tm"])).toMatch(
-      / To run an agent, use testManagementAIAgents, accessibilityAIAgents or testReportingAIAgents\.$/,
+      / To run an agent, use testManagementAIAgents, accessibilityAIAgents or testFailureAnalysisAIAgent\.$/,
     );
   });
 
@@ -339,11 +339,11 @@ describe("searchCapability on tra", () => {
     return JSON.parse(raw.content[0].text);
   }
 
-  it("hands an RCA request to testReportingAIAgents", async () => {
+  it("hands an RCA request to testFailureAnalysisAIAgent", async () => {
     const out = await search("get RCA for the failing tests in build 123");
     expect(Object.keys(out)[0]).toBe("use_agent");
     expect(out.use_agent.next_step).toMatch(
-      /Call testReportingAIAgents with `agent`/,
+      /Call testFailureAnalysisAIAgent with `agent`/,
     );
     expect(out.use_agent.agents[0].agent).toBe("analyse_test_failures");
   });
@@ -367,7 +367,7 @@ describe("the one-line pointer on single-purpose tra tools", () => {
 
   it("names the agent tool after the tool's own job", () => {
     expect(agentPointer("tra", "Why it failed")).toBe(
-      " Why it failed: testReportingAIAgents.",
+      " Why it failed: testFailureAnalysisAIAgent.",
     );
   });
 
@@ -394,13 +394,13 @@ describe("the one-line pointer on single-purpose tra tools", () => {
     const desc = (n: string) => tools.find((t) => t.name === n)!.description!;
 
     expect(desc("listTestIds")).toMatch(
-      /^List a build's tests, .* Why they fail: testReportingAIAgents\./,
+      /^List a build's tests, .* Why they fail: testFailureAnalysisAIAgent\./,
     );
     expect(desc("fetchBuildInsights")).toMatch(
-      /^A TRA build's details .* Verdicts, trends, comparisons: testReportingAIAgents\.$/,
+      /^A TRA build's details .* Verdicts, trends, comparisons: testFailureAnalysisAIAgent\.$/,
     );
     expect(desc("getFailureLogs")).toMatch(
-      /^Raw logs or video URL .* Why it failed: testReportingAIAgents\./,
+      /^Raw logs or video URL .* Why it failed: testFailureAnalysisAIAgent\./,
     );
   });
 });
@@ -418,7 +418,7 @@ describe("the agent note on single-purpose tra tool results", () => {
 
   it("is conditioned on the user's question, names the agent and says how to call it", () => {
     expect(agentResultNote("tra", session)?.text).toBe(
-      "\nIf the user asked why this session failed: testReportingAIAgents with agent " +
+      "\nIf the user asked why this session failed: testFailureAnalysisAIAgent with agent " +
         "'debug_sessions' explains it. Pass the user's request, verbatim, as `query`.",
     );
   });
@@ -464,7 +464,7 @@ describe("getFailureLogs with the session agent note", () => {
     const out = withSessionNote(["sessionLogs"], ok);
     expect(out.content).toHaveLength(2);
     expect((out.content[1] as any).text).toMatch(
-      /^\nIf the user asked why this session failed: testReportingAIAgents with agent 'debug_sessions' /,
+      /^\nIf the user asked why this session failed: testFailureAnalysisAIAgent with agent 'debug_sessions' /,
     );
   });
 
@@ -488,7 +488,7 @@ describe("fetchRCA after the agent", () => {
 
   it("leads a legacy tool's description with the agent tool", () => {
     expect(agentFirst("tra", "RCA", "fetchRCA")).toBe(
-      "Fallback: for RCA use testReportingAIAgents; call this only if it errors or the user names fetchRCA. ",
+      "Fallback: for RCA use testFailureAnalysisAIAgent unless it errors or fetchRCA is named. ",
     );
   });
 
@@ -513,7 +513,7 @@ describe("fetchRCA after the agent", () => {
     await client.close();
     const fetchRCA = tools.find((t) => t.name === "fetchRCA")!;
     expect(fetchRCA.description).toMatch(
-      /^Fallback: for RCA use testReportingAIAgents; .* user names fetchRCA\. Stored AI root cause /,
+      /^Fallback: for RCA use testFailureAnalysisAIAgent unless .* fetchRCA is named\. AI root cause /,
     );
   });
 
@@ -624,7 +624,7 @@ describe("one RCA order everywhere", () => {
 
   it("names the agent tool first, fetchRCA only on an error", () => {
     expect(rcaRoute()).toBe(
-      "testReportingAIAgents (fetchRCA only if it errors)",
+      "testFailureAnalysisAIAgent (fetchRCA only if it errors)",
     );
   });
 

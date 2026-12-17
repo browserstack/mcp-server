@@ -119,7 +119,7 @@ describe("RCA Agent Tools", () => {
         mockConfig,
       );
       expect(failed.content.at(-1).text).toMatch(
-        /^\nIf the user asked why these tests failed: testReportingAIAgents with agent 'analyse_test_failures' .*'analyse_low_code_test_failures'\. Pass the user's request, verbatim, as `query`\.$/s,
+        /^\nIf the user asked why these tests failed: testFailureAnalysisAIAgent with agent 'analyse_test_failures' .*'analyse_low_code_test_failures'\. Pass the user's request, verbatim, as `query`\.$/s,
       );
 
       expect(fyi(await listTestIdsTool({ buildId: "b" }, mockConfig))).toBe(

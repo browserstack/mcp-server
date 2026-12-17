@@ -194,8 +194,8 @@ export async function listTestIdsTool(
 function fetchRCADescription(): string {
   const lead = agentFirst("tra", "RCA", "fetchRCA");
   if (lead)
-    return `${lead}Stored AI root cause for up to 3 test ids from listTestIds. Fixes need user approval.`;
-  return "Stored AI root cause for failed Automate/App Automate tests, up to 3 test ids from listTestIds. Fixes need user approval.";
+    return `${lead}AI root cause for up to 3 test ids from listTestIds. Fixes need user approval.`;
+  return "AI root cause for failed Automate/App Automate tests, up to 3 test ids from listTestIds. Fixes need user approval.";
 }
 
 export default function addRCATools(

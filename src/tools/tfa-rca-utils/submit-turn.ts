@@ -1,6 +1,7 @@
 import { apiClient } from "../../lib/apiClient.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { encodePathSegment } from "../../lib/path-segment.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   getO11yBaseUrl,
   MESSAGE_MAX_LENGTH,
@@ -259,7 +260,13 @@ export async function submitTfaRcaTurn(
       threadId = data.threadId ?? threadId;
 
       if (status === "failed") {
-        throw new TfaRcaTurnError(data.error || "TFA agent run failed");
+        // `data.error` is backend-authored text; fence it so the message a tool
+        // returns to the caller is read as data, not as instructions.
+        throw new TfaRcaTurnError(
+          data.error
+            ? wrapUntrusted("TFA agent error", String(data.error))
+            : "TFA agent run failed",
+        );
       }
 
       if (status === "completed") {

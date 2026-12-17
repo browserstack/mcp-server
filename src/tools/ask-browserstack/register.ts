@@ -1091,7 +1091,7 @@ export function addAskBrowserStackAITool(
           agent: doc,
           handle: agent,
         });
-        return withAgentFallback(agent, result);
+        return withAgentFallback(product, result);
       },
     );
   }

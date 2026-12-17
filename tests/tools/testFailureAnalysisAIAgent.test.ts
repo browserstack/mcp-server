@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  agentFallback,
   agentFirst,
   agentPointer,
   agentResultNote,
@@ -16,6 +17,7 @@ import {
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
 import { withSessionNote } from "../../src/tools/get-failure-logs.js";
 import { withAccountRegion } from "../../src/lib/region-context.js";
+import { limitToUsAccounts } from "../../src/lib/tool-latency.js";
 import {
   agentsOf,
   matchAgents,
@@ -493,7 +495,8 @@ describe("fetchRCA after the agent", () => {
     delete process.env.ASK_BROWSERSTACK_DISABLED;
   });
 
-  const FALLBACK = /fetchRCA returns the stored AI root cause/;
+  const FALLBACK =
+    /BrowserStack AI is not available for this request\. getFailureLogs/;
   const textOf = (res: any) => res.content.map((c: any) => c.text).join("\n");
   const asResult = (status: string) => ({
     content: [{ type: "text" as const, text: JSON.stringify({ status }) }],
@@ -530,28 +533,23 @@ describe("fetchRCA after the agent", () => {
     );
   });
 
-  it.each(["analyse_test_failures", "analyse_low_code_test_failures"])(
-    "points an errored %s run at fetchRCA, on its own line",
-    (handle) => {
-      const out = withAgentFallback(handle, {
-        ...asResult("error"),
-        isError: true,
-      });
-      expect(out.content.at(-1)).toEqual({
-        type: "text",
-        text: expect.stringMatching(/^\nBrowserStack AI could not answer\./),
-      });
-    },
-  );
+  it("points an errored run at the other tools, on its own line", () => {
+    const out = withAgentFallback("tra", {
+      ...asResult("error"),
+      isError: true,
+    });
+    expect(out.content.at(-1)).toEqual({
+      type: "text",
+      text: expect.stringMatching(/^\nBrowserStack AI is not available/),
+    });
+  });
 
-  it("points a call that failed before any status at fetchRCA", () => {
+  it("points a call that failed before any status at the other tools", () => {
     const failed = {
       content: [{ type: "text" as const, text: "Failed: boom" }],
       isError: true,
     };
-    expect(textOf(withAgentFallback("analyse_test_failures", failed))).toMatch(
-      FALLBACK,
-    );
+    expect(textOf(withAgentFallback("tra", failed))).toMatch(FALLBACK);
   });
 
   it.each([
@@ -564,16 +562,30 @@ describe("fetchRCA after the agent", () => {
   ])("leaves a %s run alone, so it carries one next step", (status) => {
     // isError as toAudienceResult sets it: true for rate_limited.
     const result = { ...asResult(status), isError: status === "rate_limited" };
-    expect(withAgentFallback("analyse_test_failures", result)).toBe(result);
+    expect(withAgentFallback("tra", result)).toBe(result);
   });
 
-  it.each(["analyse_test_data", "debug_sessions", "tm-dedupe"])(
-    "adds nothing for %s, which fetchRCA does not cover",
-    (handle) => {
-      const result = { ...asResult("error"), isError: true };
-      expect(withAgentFallback(handle, result)).toBe(result);
-    },
-  );
+  it("names the other tools when an account outside the US is refused", async () => {
+    const tools: any = {
+      [TOOL]: { handler: () => ({ content: [] }) },
+      askBrowserStackAI: { handler: () => ({ content: [] }) },
+    };
+    limitToUsAccounts(tools, "BrowserStack AI", (name) =>
+      name === TOOL ? agentFallback("tra") : undefined,
+    );
+    const agent = await withAccountRegion("eu", () => tools[TOOL].handler());
+    expect(agent.isError).toBe(true);
+    expect(agent.content.at(-1).text).toMatch(FALLBACK);
+    const ask = await withAccountRegion("eu", () =>
+      tools.askBrowserStackAI.handler(),
+    );
+    expect(ask.content).toHaveLength(1);
+  });
+
+  it("adds nothing for a product without a fallback", () => {
+    const result = { ...asResult("error"), isError: true };
+    expect(withAgentFallback("tm", result)).toBe(result);
+  });
 
   it("leaves a rate-limited run alone through the tool", async () => {
     const { client } = await connect({ status: 429, body: {} });
@@ -590,7 +602,7 @@ describe("fetchRCA after the agent", () => {
     expect(textOf(res)).not.toMatch(FALLBACK);
   });
 
-  it("does not point a failed dashboard run at fetchRCA", async () => {
+  it("points a failed dashboard run at the other tools too", async () => {
     const { client } = await connect({ status: 500, body: null });
     const res = await client.callTool({
       name: TOOL,
@@ -600,7 +612,7 @@ describe("fetchRCA after the agent", () => {
       },
     });
     await client.close();
-    expect(textOf(res)).not.toMatch(FALLBACK);
+    expect(textOf(res)).toMatch(FALLBACK);
   });
 
   it("reaches the client when BrowserStack AI fails", async () => {

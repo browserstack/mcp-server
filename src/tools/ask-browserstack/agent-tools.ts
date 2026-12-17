@@ -195,36 +195,36 @@ export function agentFirst(
 }
 
 /**
- * The legacy tool to fall back to when an agent fails, by agent handle. Only the agents
- * whose job the legacy tool also does: a failed dashboard or session run has no fetchRCA
- * answer to fall back to.
+ * What a client can use instead when a product's agent cannot run for this request (not
+ * enabled for the account, outside the US, or failed). Short: the client picks the tools.
  */
-const RCA_FALLBACK =
-  "BrowserStack AI could not answer. For failed tests, fetchRCA returns the stored AI " +
-  "root cause for up to 3 test ids from listTestIds.";
 const AGENT_FALLBACKS: Record<string, string> = {
-  analyse_test_failures: RCA_FALLBACK,
-  analyse_low_code_test_failures: RCA_FALLBACK,
+  tra:
+    "BrowserStack AI is not available for this request. getFailureLogs, listTestIds, " +
+    "fetchRCA and fetchBuildInsights return the build and test data directly; use them instead.",
 };
 
+/** The product's fallback line, on its own line, or undefined when it has none. */
+export function agentFallback(product: string): string | undefined {
+  const line = AGENT_FALLBACKS[product];
+  return line && `\n${line}`;
+}
+
 /**
- * The agent tool's result, plus the agent's fallback line when the run failed. A run
+ * The agent tool's result, plus the product's fallback line when the run failed. A run
  * waiting on the user, refused by them, finished, or rate-limited (it may still hold an
  * answer to send again) is left alone: a second next step would compete with its own.
  */
 export function withAgentFallback(
-  handle: string,
+  product: string,
   result: CallToolResult,
 ): CallToolResult {
-  const fallback = AGENT_FALLBACKS[handle];
+  const fallback = agentFallback(product);
   if (!fallback || !agentRunFailed(result)) return result;
   return {
     ...result,
     // On its own line: clients join content blocks with no separator.
-    content: [
-      ...(result.content ?? []),
-      { type: "text", text: `\n${fallback}` },
-    ],
+    content: [...(result.content ?? []), { type: "text", text: fallback }],
   };
 }
 

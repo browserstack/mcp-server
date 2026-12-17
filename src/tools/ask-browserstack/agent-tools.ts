@@ -17,6 +17,7 @@ import {
 import { indexPaths } from "../capability-registry/config.js";
 import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
+import { currentRegion } from "../../lib/regional-host.js";
 import { isEnabled as askIsEnabled } from "./config.js";
 import { AgentRequest, AskResult } from "./types.js";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -131,7 +132,7 @@ export function agentResultNote(
   product: string,
   note: AgentNote,
 ): { type: "text"; text: string } | undefined {
-  if (!askIsEnabled()) return undefined;
+  if (!agentToolServes()) return undefined;
   const agents = indexedAgents(product);
   const handleOf = (name: string) => {
     const agent = agents.find((a) => a.name === name);
@@ -164,7 +165,16 @@ export function rcaRoute(): string {
 }
 
 function hasAgentTool(product: string): boolean {
-  return askIsEnabled() && indexedAgents(product).length > 0;
+  return agentToolServes() && indexedAgents(product).length > 0;
+}
+
+/**
+ * Whether this account can use the agent tools at all. They refuse accounts outside the US,
+ * so pointing one there would cost the client a call that can only fail.
+ */
+function agentToolServes(): boolean {
+  const region = currentRegion();
+  return askIsEnabled() && (region === undefined || region === "us");
 }
 
 /**

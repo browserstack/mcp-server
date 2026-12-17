@@ -15,6 +15,7 @@ import {
 } from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
 import { withSessionNote } from "../../src/tools/get-failure-logs.js";
+import { withAccountRegion } from "../../src/lib/region-context.js";
 import {
   agentsOf,
   matchAgents,
@@ -454,6 +455,18 @@ describe("the agent note on single-purpose tra tool results", () => {
     expect(
       agentResultNote("tra", { ...session, agent: "no-such-agent" }),
     ).toBeUndefined();
+  });
+
+  it("is absent for an account outside the US, which the agent tool refuses", () => {
+    expect(
+      withAccountRegion("eu", () => agentResultNote("tra", session)),
+    ).toBeUndefined();
+    expect(withAccountRegion("eu", () => rcaRoute())).toBe(
+      "listTestIds, then fetchRCA",
+    );
+    expect(
+      withAccountRegion("us", () => agentResultNote("tra", session)),
+    ).toBeDefined();
   });
 });
 

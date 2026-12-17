@@ -36,8 +36,8 @@ function buildLookupResult(result: BuildLookupResult): CallToolResult {
     { type: "text", text: result.buildId },
   ];
   // The note starts on its own line. Clients join content blocks with no separator,
-  // so "…nodsmy" + "Build #39 of …" reached the model as "…nodsmyBuild #39", and it
-  // passed "<id>Build" to the next tool (a 404, seen in six eval runs).
+  // so "…abc123" + "Build #39 of …" reached the model as "…abc123Build #39", and it
+  // passed "<id>Build" to the next tool, which then failed with a 404.
   if (result.note) content.push({ type: "text", text: `\n${result.note}` });
   return { content };
 }

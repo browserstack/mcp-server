@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskError } from "../../src/tools/ask-browserstack/config.js";
 import { resetTokenCache } from "../../src/tools/ask-browserstack/central-oauth.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
-import { NEEDS_A11Y_CONFIG_ID, NEEDS_A11Y_SCAN_ID } from "../../src/tools/tool-handoff.js";
+import {
+  NEEDS_A11Y_CONFIG_ID,
+  NEEDS_A11Y_SCAN_ID,
+} from "../../src/tools/tool-handoff.js";
 
 // `apiClient` adapted onto the global `fetch` stub these tests already install.
 //
@@ -343,7 +346,7 @@ describe("askBrowserStackAI, end to end through the server factory", () => {
       expect(description).toMatch(/One task per call/);
     });
 
-    it("offers tm, a11y and tra, and every handoff that names a product names one of them", async () => {
+    it("offers tm, a11y, tra and lca, and every handoff that names a product names one of them", async () => {
       // Pinned because changing a product is a one-word edit that other places have to agree
       // with: the `product` describe text, and the a11y handoffs in tool-handoff.ts, which
       // send the model here with product "a11y". Drop a11y from the enum without moving those
@@ -353,7 +356,7 @@ describe("askBrowserStackAI, end to end through the server factory", () => {
         ?.shape;
       const values = shape?.product?._def?.values ?? shape?.product?.options;
 
-      expect(values).toEqual(["tm", "a11y", "tra"]);
+      expect(values).toEqual(["tm", "a11y", "tra", "lca"]);
 
       const productText = shape?.product?.description as string;
       for (const value of values) expect(productText).toContain(`${value} (`);
@@ -362,7 +365,9 @@ describe("askBrowserStackAI, end to end through the server factory", () => {
       // no longer sends the model to Ask AI; the auth-config one still does.
       expect(NEEDS_A11Y_SCAN_ID).not.toMatch(/askBrowserStackAI/);
       for (const handoff of [NEEDS_A11Y_CONFIG_ID]) {
-        const named = handoff.match(/askBrowserStackAI with product "([^"]+)"/)?.[1];
+        const named = handoff.match(
+          /askBrowserStackAI with product "([^"]+)"/,
+        )?.[1];
         expect(named).toBeDefined();
         expect(values).toContain(named);
       }
@@ -1903,9 +1908,13 @@ describe("askBrowserStackAI, against the injected seam", () => {
           body: { status: "ok", answer: "Fix the contrast first." },
         })) as never,
       });
-      return tools.askBrowserStackAI.handler({ product, query: "what to fix first?" }, {} as any);
+      return tools.askBrowserStackAI.handler(
+        { product, query: "what to fix first?" },
+        {} as any,
+      );
     };
-    const POINTER = "first call fetchAccessibilityIssues with fixWorkflow: true";
+    const POINTER =
+      "first call fetchAccessibilityIssues with fixWorkflow: true";
 
     const a11y = await answered("a11y");
     expect(a11y.content.at(-1).text).toContain(POINTER);
@@ -1923,28 +1932,52 @@ describe("askBrowserStackAI, against the injected seam", () => {
         ok: false,
         status: "needs_approval",
         run_id: "run-" + "b".repeat(32),
-        asks: [{ perm_id: "perm-1", description: "Hide 3 issues", product: "a11y", mode: "ask-always" }],
+        asks: [
+          {
+            perm_id: "perm-1",
+            description: "Hide 3 issues",
+            product: "a11y",
+            mode: "ask-always",
+          },
+        ],
       },
       "needs_approval",
     ],
-    ["a run a human declined", 200, { status: "blocked", answer: "Not done.", needs_approval: ["Hide 3 issues"] }, "blocked"],
-    ["an account without Ask AI", 403, { detail: "agent is not enabled for this account" }, "error"],
-  ])("does not add the pointer to %s", async (_label, status, body, expected) => {
-    const mcp = new McpServer({ name: "t", version: "0" });
-    const tools = addAskBrowserStackAITool(mcp, {
-      agentUrl: () => "https://atlas.example/agent",
-      mintToken: async () => MINTED,
-      credentialsFor: () => ({ username: "u", accessKey: "k" }),
-      deferredTransport: (async () => ({ status, body })) as never,
-    });
+    [
+      "a run a human declined",
+      200,
+      {
+        status: "blocked",
+        answer: "Not done.",
+        needs_approval: ["Hide 3 issues"],
+      },
+      "blocked",
+    ],
+    [
+      "an account without Ask AI",
+      403,
+      { detail: "agent is not enabled for this account" },
+      "error",
+    ],
+  ])(
+    "does not add the pointer to %s",
+    async (_label, status, body, expected) => {
+      const mcp = new McpServer({ name: "t", version: "0" });
+      const tools = addAskBrowserStackAITool(mcp, {
+        agentUrl: () => "https://atlas.example/agent",
+        mintToken: async () => MINTED,
+        credentialsFor: () => ({ username: "u", accessKey: "k" }),
+        deferredTransport: (async () => ({ status, body })) as never,
+      });
 
-    const result = await tools.askBrowserStackAI.handler(
-      { product: "a11y", query: "hide the contrast issues" },
-      {} as any,
-    );
-    expect(JSON.parse(result.content[0].text).status).toBe(expected);
-    expect(JSON.stringify(result.content)).not.toContain("fixWorkflow");
-  });
+      const result = await tools.askBrowserStackAI.handler(
+        { product: "a11y", query: "hide the contrast issues" },
+        {} as any,
+      );
+      expect(JSON.parse(result.content[0].text).status).toBe(expected);
+      expect(JSON.stringify(result.content)).not.toContain("fixWorkflow");
+    },
+  );
 
   it("does not add the pointer to a failed a11y call", async () => {
     const mcp = new McpServer({ name: "t", version: "0" });

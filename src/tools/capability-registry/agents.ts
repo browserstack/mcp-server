@@ -14,7 +14,7 @@
  */
 
 import { singular, terms } from "./search.js";
-import { AgentDoc, ProductIndex } from "./types.js";
+import { AgentDoc, AgentProductIndex, ProductIndex } from "./types.js";
 
 /** Share of one intent's words the request must contain. */
 const MIN_COVERAGE = 0.5;
@@ -37,7 +37,9 @@ function isStringArray(value: unknown): value is string[] {
  * Dropped rather than refused: `agents` is advisory, so a bad entry must not take the
  * capabilities beside it down with a failed load.
  */
-export function agentsOf(bundle: ProductIndex | undefined): AgentDoc[] {
+export function agentsOf(
+  bundle: ProductIndex | AgentProductIndex | undefined,
+): AgentDoc[] {
   const raw = (bundle as { agents?: unknown } | undefined)?.agents;
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -97,6 +99,7 @@ const AGENT_TOOL_NAMES: Record<string, string> = {
   tm: "testManagementAIAgents",
   tra: "testReportingAIAgents",
   a11y: "accessibilityAIAgents",
+  lca: "lowCodeAutomationAIAgents",
 };
 
 /** The tool that runs a product's agents, e.g. `testManagementAIAgents`. */
@@ -120,6 +123,7 @@ const PRODUCT_TITLES: Record<string, string> = {
   tm: "Test Management",
   tra: "Test Reporting & Analytics",
   a11y: "Accessibility",
+  lca: "Low Code Automation",
 };
 
 /**

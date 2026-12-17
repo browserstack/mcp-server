@@ -179,7 +179,7 @@ describe("testManagementAIAgents", () => {
         (t) => t.name === "askBrowserStackAI",
       )!.description!;
     expect(await describe([DEDUPE])).toMatch(
-      / To run a Test Management agent, use testManagementAIAgents\.$/,
+      / To run an agent, use testManagementAIAgents\.$/,
     );
     expect(await describe([])).not.toContain("AIAgents");
   });

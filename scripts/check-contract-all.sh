@@ -28,6 +28,17 @@ fail=0
 for idx in "${indexes[@]}"; do
   p=$(basename "$idx" .capability-index.json)
   echo "== $p"
+  # An agent-only index (its product object has agents and no capabilities) has no
+  # responses to check. The product object sits under the product key, beside the
+  # top-level schema_version, version and build_id.
+  if python3 -c '
+import json, sys
+products = [v for v in json.load(open(sys.argv[1])).values() if isinstance(v, dict)]
+sys.exit(0 if len(products) == 1 and products[0].get("agents") and not products[0].get("capabilities") else 1)
+' "$idx"; then
+    echo "agent-only index: no capabilities to check. OK"
+    continue
+  fi
   baseline="scripts/contract-baseline/$p.json"
   if [ ! -f "$baseline" ]; then
     echo "No baseline for $p. Write one, then review it:"

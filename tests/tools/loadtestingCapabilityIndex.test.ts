@@ -255,6 +255,14 @@ describe("loadtesting capability index — WebSocket metrics and run verdict", (
         /@websocket[^\n]*webSocketPresence[^\n]*neutral/,
       );
     });
+
+    // Runs saved before WebSocket detection are unmarked: no rows must not read as "no WebSocket".
+    it("guidance says missing websocket.* rows mean not known and points to the run report", () => {
+      const g = guidance("compareLoadTestRuns");
+      expect(g).toContain("either run is marked as using WebSocket");
+      expect(g).toMatch(/no webSocketPresence mean not known, never that a run had no WebSocket/);
+      expect(g).toMatch(/getLoadTestRunReport with metrics=@websocket/);
+    });
   });
 
   describe("getLoadTestMetricsManifest", () => {

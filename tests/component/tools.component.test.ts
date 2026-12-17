@@ -77,7 +77,10 @@ function regionHosts(region: GrrRegion): RegExp {
     const host = hostFor(kind, region);
     return host.includes("://") ? new URL(host).hostname : host;
   });
-  const alt = [...new Set(names)].map((n) => n.replace(/\./g, "\\."));
+  // Escape every regex metacharacter, backslash included, not only the dots.
+  const alt = [...new Set(names)].map((n) =>
+    n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
   return new RegExp(`^(${alt.join("|")})$`);
 }
 

@@ -10,14 +10,15 @@
         "name": "tm/lca-automation",
         "title": "Low Code Authoring Agent",
         "handle": "automate_test_cases",
-        "tagline": "existing test cases (picked, a folder, IDs or a CSV) into LCA tests",
-        "description": "Automates test cases as Low Code Automation (LCA) tests: cases picked in Test Management (a selection, a folder or IDs) or a CSV of test cases. It checks which are ready, takes a run configuration and a starting URL, runs them in LCA's browser, shows the results and saves the automated tests. Asks before saving.",
+        "tagline": "a test described in words, or test cases (folder, IDs, CSV), as LCA tests, no code",
+        "description": "Automates browser tests as Low Code Automation (LCA) tests, with no code to write: a test the user describes in words, cases picked in Test Management (a selection, a folder or IDs) or a CSV of test cases. It checks which are ready, takes a run configuration and a starting URL, runs them in LCA's browser, shows the results and saves the automated tests. Asks before saving.",
         "signals": ["automate", "automation", "lca", "low code"],
         "intents": [
           "automate these test cases",
           "automate the test cases in this folder",
           "automate tests for the checkout flow",
           "automate test case TC-123",
+          "automate a test that signs in and adds an item to the cart",
           "convert these test cases into low code tests",
           "import test cases from a CSV and automate them"
         ]

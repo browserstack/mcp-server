@@ -56,8 +56,8 @@ import {
 beforeAll(startMsw);
 afterAll(stopMsw);
 
-// Every kind of regional host (src/lib/regional-host.ts). The type check fails when a kind is
-// added there and not here.
+// Every kind of regional host (src/lib/regional-host.ts). `npm run typecheck:component` fails
+// when a kind is added there and not here.
 const HOST_KINDS = {
   testManagement: true,
   appAutomateCloud: true,
@@ -69,6 +69,9 @@ const HOST_KINDS = {
   appAccessibilityDashboard: true,
   observabilityApi: true,
   automationApi: true,
+  automateApi: true,
+  appAutomateApi: true,
+  appAutomateHub: true,
 } satisfies Record<RegionalHostKind, true>;
 
 /** The hosts regional-host.ts gives one region, as an exact-hostname pattern. */
@@ -146,3 +149,4 @@ for (const profile of PROFILES) suite(profile, profile);
 suite("local-EU (region)", "local-US", "eu");
 suite("local-UK (region)", "local-US", "uk");
 suite("local-AU (region)", "local-US", "au");
+suite("local-IN (region)", "local-US", "in");

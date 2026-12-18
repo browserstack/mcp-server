@@ -11,7 +11,6 @@
  * in tools/list with no row for a kind.
  */
 import type { Profile } from "./server.js";
-import { COMPONENT_ACCESS_KEY } from "./server.js";
 
 export const KINDS = [
   "happy",
@@ -122,8 +121,15 @@ export const EU_HOST = /-eu(-only)?\.browserstack\.com$/;
 /** A stack frame such as "    at fn (/path/file.ts:10:5)". */
 export const STACK_FRAME = /\n\s+at .+[(\s]\/?[\w./-]+:\d+:\d+\)?/;
 
+/**
+ * Text that says the call failed on auth: a credential hint, or the HTTP 401 status.
+ * The mocked 401 body has no auth word (AUTH_BODY), so a tool that only echoes the body
+ * does not pass. `\bauth\b` does not match "author" or "Authorization".
+ */
 const AUTH_TEXT =
-  /credential|access key|auth|unauthori[sz]ed|401|permission|sign in|log in/i;
+  /credential|access key|username|authenticat|\bauth\b|unauthori[sz]ed|\b401\b|permission|sign in|log in/i;
+/** The body of the mocked 401. It has no word that AUTH_TEXT matches. */
+export const AUTH_BODY = { error: "mock upstream rejection" };
 
 export function expandSpec(spec: ToolSpec): Expanded[] {
   const id = (kind: Kind) => `${spec.tool} · ${kind}`;
@@ -189,13 +195,12 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
                 method: "ANY",
                 url: /.*/,
                 status: 401,
-                body: { error: "Unauthorized" },
+                body: AUTH_BODY,
               },
             ],
             expect: {
               isError: true,
               textMatches: [AUTH_TEXT],
-              textNotContains: [COMPONENT_ACCESS_KEY],
             },
           },
           spec.auth,
@@ -217,7 +222,7 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
                 body: { error: "Internal Server Error" },
               },
             ],
-            expect: { isError: true, textNotContains: [COMPONENT_ACCESS_KEY] },
+            expect: { isError: true },
           },
           spec.serverError,
         ),

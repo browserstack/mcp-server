@@ -8,7 +8,7 @@ import { http, HttpResponse, type RequestHandler } from "msw";
 import type { HttpStub, KnownIssue, Row } from "./cases.js";
 import { STACK_FRAME } from "./cases.js";
 import { recordedCalls, resetMsw, unhandledRequests } from "./msw.js";
-import { COMPONENT_ACCESS_KEY } from "./server.js";
+import { SECRETS } from "./server.js";
 
 const UNTRUSTED_BLOCK =
   /«UNTRUSTED [^»\n]{0,80} ([0-9a-f]{12})»\n[\s\S]*?\n«END UNTRUSTED \1»/g;
@@ -117,8 +117,8 @@ export async function runRow(
     if (!re.test(out.text))
       problems.push(`text does not match ${re}. Text: ${short}`);
   }
-  // On every row: the access key never reaches the client.
-  for (const s of [COMPONENT_ACCESS_KEY, ...(e.textNotContains ?? [])]) {
+  // On every row: the access key and the Basic auth value never reach the client.
+  for (const s of [...SECRETS, ...(e.textNotContains ?? [])]) {
     if (out.text.includes(s)) problems.push(`text contains "${s}"`);
   }
   if (row.kind === "server-error" && STACK_FRAME.test(out.text)) {

@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:component": "vitest run --project component",
+    "typecheck:component": "tsc -p tsconfig.component.json",
     "test:contract": "vitest run --project contract",
     "test:coverage": "vitest run --project unit --coverage",
     "test:mutation": "stryker run",

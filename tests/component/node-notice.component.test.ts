@@ -4,7 +4,7 @@ vi.mock("../../src/lib/instrumentation", () => ({ trackMCP: vi.fn() }));
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { BrowserStackMcpServer } from "../../src/server-factory";
+import { BrowserStackMcpServer } from "../../src/server-factory.js";
 
 const NOTICE_MARKER = "Node version > 21.x.x";
 

@@ -136,6 +136,13 @@ const PERCY_CHANGES_HTTP: HttpStub[] = [
 export const accessibilityPercySpecs: ToolSpec[] = [
   {
     tool: "startAccessibilityScan",
+    knownIssues: {
+      auth: {
+        reason:
+          "scanner.ts savedScan() shows refusalReason() and drops the HTTP status when the body has a message; a 401 gives no credential hint",
+        symptom: /^text does not match \/credential/,
+      },
+    },
     // A new scan or a re-run polls its status on a real 5 s interval (scanner.ts
     // waitUntilComplete), past the time one row may take. A re-run whose settings differ
     // from the saved ones stops before it starts a run: one read of the saved scan.
@@ -251,6 +258,15 @@ export const accessibilityPercySpecs: ToolSpec[] = [
   {
     tool: "fetchAccessibilityIssues",
     args: { scanId: "77", scanRunId: "88" },
+    // Another run id, so the export the happy row started (reportExports) is not reused.
+    auth: { args: { scanId: "77", scanRunId: "89" } },
+    knownIssues: {
+      auth: {
+        reason:
+          "report-fetcher.ts startFailure() shows the body's error and drops the HTTP status; a 401 gives no credential hint",
+        symptom: /^text does not match \/credential/,
+      },
+    },
     http: FETCH_ISSUES_HTTP,
     happy: {
       isError: false,

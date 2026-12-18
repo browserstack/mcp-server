@@ -9,16 +9,16 @@ They are component tests, not end-to-end tests. The server runs for real, but MS
                                               │
                                      MSW (axios + fetch)
                                      unknown URL = FAIL
- profiles: local-US, remote-US  ·  region rows: EU, UK, AU accounts
+ profiles: local-US, remote-US  ·  region rows: EU, UK, AU, IN accounts
 ```
 
-Run it with `npm run test:component`. It needs no network and no credentials.
+Run it with `npm run test:component`. It needs no network and no credentials. Type-check the tests with `npm run typecheck:component`: the repo `tsconfig.json` covers only `src`, and Vitest does not check types.
 
 ## Files
 
 | File                                   | What it does                                                                                            |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `tools.component.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK and an AU account.             |
+| `tools.component.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK, an AU and an IN account.             |
 | `registry-local.component.test.ts`     | `invokeCapability` for a capability this server runs itself (false-positive memory).                    |
 | `meta.component.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/component-coverage.json`. |
 | `schema-portability.component.test.ts` | Checks that each tool schema is portable to common AI clients.                                          |
@@ -33,16 +33,16 @@ The annotations audit is a unit test: `tests/tools/annotations-audit.test.ts`.
 | -------------- | ---------------- | ---------------------------------------------------- | --------------------- |
 | `happy`        | 200              | Result OK. Remote text inside the untrusted markers. | none, write it        |
 | `bad-input`    | none             | Validation error. No HTTP call.                      | built from the schema |
-| `auth`         | 401 on every URL | Clear error. No access key in the text.              | yes                   |
+| `auth`         | 401 on every URL | Clear error: a credential hint or the 401 status. The mocked body has no auth word, so an echo of it does not pass.              | yes                   |
 | `server-error` | 500 on every URL | Clear error. No stack trace.                         | yes                   |
 | `region`       | the happy mocks  | Every call goes to a host of the account's region.   | none, write it        |
 
-If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks that the access key is not in the text and that no URL was left without a mock.
+If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks that the access key and the Basic auth value (`base64(user:key)`) are not in the text. It also checks that no URL was left without a mock. The key is random for each run.
 
 ## Add a tool
 
-1. Add a `ToolSpec` to the file of its group in `cases/`. Write the URL patterns so that they match the hosts of every region (US, EU, UK, IN, AU). The rows use `EU_HOST`; the UK and AU runs replace it with the hosts that `src/lib/regional-host.ts` gives that region.
-2. Run `npx vitest run --project component`.
+1. Add a `ToolSpec` to the file of its group in `cases/`. Write the URL patterns so that they match the hosts of every region (US, EU, UK, IN, AU). The rows use `EU_HOST`; the UK, AU and IN runs replace it with the hosts that `src/lib/regional-host.ts` gives that region.
+2. Run `npx vitest run --project component` and `npm run typecheck:component`.
 3. Make sure the meta report shows no gap for the tool.
 
 If a row fails because of a real bug in `src`, do not weaken the case. Add the kind to `knownIssues` with the ticket. The row then runs as an expected failure, and it turns red when the bug is fixed.

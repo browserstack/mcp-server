@@ -1,16 +1,37 @@
-import type { ToolSpec } from "../harness/cases.js";
-import { EU_HOST } from "../harness/cases.js";
+import type { CaseOverride, KnownIssue, ToolSpec } from "../harness/cases.js";
+import { AUTH_BODY, EU_HOST } from "../harness/cases.js";
 
 /** Any Test Management host (US, EU, IN), so a stub serves the region case too. */
 const TM = String.raw`https://test-management(-eu|-in|-uk|-au)?\.browserstack\.com`;
 const tm = (path: string) => new RegExp(`^${TM}${path}(\\?.*)?$`);
 
+/**
+ * errorText() in src/lib/error.ts returns only the upstream body when it has a message, and
+ * drops the HTTP status. A 401 whose body has no auth word gives no hint about credentials.
+ */
+const ERROR_TEXT_DROPS_STATUS: KnownIssue = {
+  reason:
+    "errorText() (src/lib/error.ts) drops the HTTP status when the body has a message; a 401 gives no credential hint",
+  symptom: /^text does not match \/credential/,
+};
+
 /** The US probe of getTMBaseURL: the first host that answers 200 is used. */
 const TM_PROBE = { method: "GET", url: tm("/api/v2/projects/") } as const;
+
+/**
+ * Auth row: the region probe passes, then the tool's own call gets the 401. Local mode
+ * caches the host after the first probe, so without this the row would test the probe
+ * or the tool's call, by test order.
+ */
+const AUTH_AFTER_PROBE: CaseOverride = {
+  http: [TM_PROBE, { method: "ANY", url: /.*/, status: 401, body: AUTH_BODY }],
+};
 
 export const testManagementSpecs: ToolSpec[] = [
   {
     tool: "listTestCases",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -51,6 +72,8 @@ const PROJECT_LOOKUP = {
 testManagementSpecs.push(
   {
     tool: "createProjectOrFolder",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", folder_name: "Checkout" },
     http: [
       TM_PROBE,
@@ -74,6 +97,8 @@ testManagementSpecs.push(
   },
   {
     tool: "createTestCase",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       folder_id: "77",
@@ -109,6 +134,7 @@ testManagementSpecs.push(
   },
   {
     tool: "updateTestCase",
+    auth: AUTH_AFTER_PROBE,
     args: {
       project_identifier: "PR-1",
       test_case_identifier: "TC-9",
@@ -147,6 +173,8 @@ testManagementSpecs.push(
   },
   {
     tool: "listFolders",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -177,6 +205,8 @@ testManagementSpecs.push(
   },
   {
     tool: "listTestCaseTemplates",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {},
     http: [
       TM_PROBE,
@@ -209,6 +239,8 @@ testManagementSpecs.push(
   },
   {
     tool: "createTestRun",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", test_run: { name: "Sprint 9" } },
     http: [
       TM_PROBE,
@@ -231,6 +263,8 @@ testManagementSpecs.push(
   },
   {
     tool: "listTestRuns",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -259,6 +293,8 @@ testManagementSpecs.push(
   },
   {
     tool: "updateTestRun",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       test_run_id: "TR-3",
@@ -290,6 +326,8 @@ testManagementSpecs.push(
   },
   {
     tool: "addTestResult",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       test_run_id: "TR-3",
@@ -326,6 +364,7 @@ testManagementSpecs.push(
   },
   {
     tool: "createLCASteps",
+    auth: AUTH_AFTER_PROBE,
     // wait_for_completion=false: pollLCAStatus waits 2 min before the first poll.
     args: {
       project_identifier: "PR-1",
@@ -385,6 +424,8 @@ testManagementSpecs.push(
   },
   {
     tool: "listTestPlans",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -415,6 +456,8 @@ testManagementSpecs.push(
   },
   {
     tool: "getTestPlan",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", test_plan_identifier: "TP-1" },
     http: [
       TM_PROBE,
@@ -463,6 +506,8 @@ testManagementSpecs.push(
   },
   {
     tool: "listSubTestPlans",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", parent_test_plan_identifier: "TP-1" },
     http: [
       TM_PROBE,
@@ -498,6 +543,8 @@ testManagementSpecs.push(
   },
   {
     tool: "getSubTestPlan",
+    auth: AUTH_AFTER_PROBE,
+    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       parent_test_plan_identifier: "TP-1",

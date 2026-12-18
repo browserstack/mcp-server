@@ -30,7 +30,7 @@ import {
   unhandledRequests,
 } from "./harness/msw.js";
 import { callTool } from "./harness/run.js";
-import { COMPONENT_ACCESS_KEY, startServer } from "./harness/server.js";
+import { SECRETS, startServer } from "./harness/server.js";
 
 const MEMORY =
   /^https:\/\/api-accessibility(-eu|-in|-au)?\.browserstack\.com\/api\/fp-memory\/v2\/memory(\?.*)?$/;
@@ -86,7 +86,7 @@ describe("invokeCapability: a capability served by this server (local handler)",
     expect(out.isError).toBe(false);
     expect(out.text).toMatch(/"ok":true/);
     expect(out.text).toContain("Remote note 4c7");
-    expect(out.text).not.toContain(COMPONENT_ACCESS_KEY);
+    for (const s of SECRETS) expect(out.text).not.toContain(s);
     expect(
       calls.map((c) => `${c.method} ${c.url.host}${c.url.pathname}`),
     ).toEqual([
@@ -111,7 +111,7 @@ describe("invokeCapability: a capability served by this server (local handler)",
     expect(out.text).toMatch(/"status":503/);
     expect(out.text).toMatch(/could not be read .* Retry\./);
     expect(out.text).not.toContain("Remote failure 5e1");
-    expect(out.text).not.toContain(COMPONENT_ACCESS_KEY);
+    for (const s of SECRETS) expect(out.text).not.toContain(s);
     expect(out.text).not.toMatch(/\n\s+at .+:\d+:\d+/);
   });
 

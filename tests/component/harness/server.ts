@@ -5,10 +5,11 @@
  * src/config.ts reads env when it loads. So each start does vi.resetModules(), sets the
  * env of the profile, and imports the server again.
  */
-import { mkdtempSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { vi } from "vitest";
+import { afterAll, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { AccountRegion } from "../../../src/lib/region-context.js";
@@ -17,8 +18,20 @@ export type Profile = "local-US" | "remote-US";
 export const PROFILES: readonly Profile[] = ["local-US", "remote-US"];
 
 export const COMPONENT_USERNAME = "component-user";
-/** A case fails if a tool result contains this text. */
-export const COMPONENT_ACCESS_KEY = "cmpSECRETkey0001";
+/**
+ * A case fails if a tool result contains this key, or the Basic auth value built from it.
+ * The key is new for each run, so a fixed string in a fixture cannot match it by chance.
+ */
+export const COMPONENT_ACCESS_KEY = `cmp${randomBytes(8).toString("hex")}`;
+/** The value tools send in `Authorization: Basic ...`. An error that echoes headers leaks it. */
+export const COMPONENT_BASIC_AUTH = Buffer.from(
+  `${COMPONENT_USERNAME}:${COMPONENT_ACCESS_KEY}`,
+).toString("base64");
+/** The secrets that must never reach the client. */
+export const SECRETS: readonly string[] = [
+  COMPONENT_ACCESS_KEY,
+  COMPONENT_BASIC_AUTH,
+];
 
 /** Env of each profile. Proxy variables are cleared, so no run depends on the host. */
 const PROFILE_ENV: Record<Profile, Record<string, string>> = {
@@ -35,6 +48,11 @@ export const COMPONENT_HOME = mkdtempSync(join(tmpdir(), "component-home-"));
 export const COMPONENT_UPLOAD_DIR = mkdtempSync(
   join(tmpdir(), "component-uploads-"),
 );
+// Each test file loads this module, so each file removes its own two dirs.
+afterAll(() => {
+  for (const dir of [COMPONENT_HOME, COMPONENT_UPLOAD_DIR])
+    rmSync(dir, { recursive: true, force: true });
+});
 
 const FIXED_ENV: Record<string, string> = {
   HOME: COMPONENT_HOME,

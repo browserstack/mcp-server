@@ -136,12 +136,8 @@ const PERCY_CHANGES_HTTP: HttpStub[] = [
 export const accessibilityPercySpecs: ToolSpec[] = [
   {
     tool: "startAccessibilityScan",
-    knownIssues: {
-      auth: {
-        reason:
-          "PMAA-489: scanner.ts savedScan() shows refusalReason() and drops the HTTP status when the body has a message; a 401 gives no credential hint",
-        symptom: /^text does not match \/credential/,
-      },
+    bugs: {
+      auth: "PMAA-489: scanner.ts savedScan() shows refusalReason() and drops the HTTP status when the body has a message; a 401 gives no credential hint",
     },
     // A new scan or a re-run polls its status on a real 5 s interval (scanner.ts
     // waitUntilComplete), past the time one row may take. A re-run whose settings differ
@@ -260,12 +256,8 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     args: { scanId: "77", scanRunId: "88" },
     // Another run id, so the export the happy row started (reportExports) is not reused.
     auth: { args: { scanId: "77", scanRunId: "89" } },
-    knownIssues: {
-      auth: {
-        reason:
-          "PMAA-489: report-fetcher.ts startFailure() shows the body's error and drops the HTTP status; a 401 gives no credential hint",
-        symptom: /^text does not match \/credential/,
-      },
+    bugs: {
+      auth: "PMAA-489: report-fetcher.ts startFailure() shows the body's error and drops the HTTP status; a 401 gives no credential hint",
     },
     http: FETCH_ISSUES_HTTP,
     happy: {
@@ -364,12 +356,9 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     auth: NO_HTTP,
     serverError: NO_HTTP,
     region: US_ONLY_REGION,
-    knownIssues: {
-      happy: {
-        reason:
-          "PMAA-487: percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
-        symptom: /^text does not match \/npx percy exec -- npm test\//,
-      },
+    bugs: {
+      happy:
+        "PMAA-487: percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
     },
   },
   {

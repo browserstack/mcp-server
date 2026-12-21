@@ -1,4 +1,4 @@
-import type { CaseOverride, KnownIssue, ToolSpec } from "../harness/cases.js";
+import type { CaseOverride, ToolSpec } from "../harness/cases.js";
 import { AUTH_BODY, EU_HOST } from "../harness/cases.js";
 
 /** Any Test Management host (US, EU, IN), so a stub serves the region case too. */
@@ -9,11 +9,8 @@ const tm = (path: string) => new RegExp(`^${TM}${path}(\\?.*)?$`);
  * errorText() in src/lib/error.ts returns only the upstream body when it has a message, and
  * drops the HTTP status. A 401 whose body has no auth word gives no hint about credentials.
  */
-const ERROR_TEXT_DROPS_STATUS: KnownIssue = {
-  reason:
-    "PMAA-489: errorText() (src/lib/error.ts) drops the HTTP status when the body has a message; a 401 gives no credential hint",
-  symptom: /^text does not match \/credential/,
-};
+const ERROR_TEXT_DROPS_STATUS =
+  "PMAA-489: errorText() (src/lib/error.ts) drops the HTTP status when the body has a message; a 401 gives no credential hint";
 
 /** The US probe of getTMBaseURL: the first host that answers 200 is used. */
 const TM_PROBE = { method: "GET", url: tm("/api/v2/projects/") } as const;
@@ -31,7 +28,7 @@ export const testManagementSpecs: ToolSpec[] = [
   {
     tool: "listTestCases",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -73,7 +70,7 @@ testManagementSpecs.push(
   {
     tool: "createProjectOrFolder",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", folder_name: "Checkout" },
     http: [
       TM_PROBE,
@@ -98,7 +95,7 @@ testManagementSpecs.push(
   {
     tool: "createTestCase",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       folder_id: "77",
@@ -174,7 +171,7 @@ testManagementSpecs.push(
   {
     tool: "listFolders",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -206,7 +203,7 @@ testManagementSpecs.push(
   {
     tool: "listTestCaseTemplates",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {},
     http: [
       TM_PROBE,
@@ -240,7 +237,7 @@ testManagementSpecs.push(
   {
     tool: "createTestRun",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", test_run: { name: "Sprint 9" } },
     http: [
       TM_PROBE,
@@ -264,7 +261,7 @@ testManagementSpecs.push(
   {
     tool: "listTestRuns",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -294,7 +291,7 @@ testManagementSpecs.push(
   {
     tool: "updateTestRun",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       test_run_id: "TR-3",
@@ -327,7 +324,7 @@ testManagementSpecs.push(
   {
     tool: "addTestResult",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       test_run_id: "TR-3",
@@ -414,18 +411,14 @@ testManagementSpecs.push(
       ],
     },
     region: { hosts: [EU_HOST] },
-    knownIssues: {
-      auth: {
-        reason:
-          "PMAA-488: create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
-        symptom: /^text does not match \/credential/,
-      },
+    bugs: {
+      auth: "PMAA-488: create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
     },
   },
   {
     tool: "listTestPlans",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1" },
     http: [
       TM_PROBE,
@@ -457,7 +450,7 @@ testManagementSpecs.push(
   {
     tool: "getTestPlan",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", test_plan_identifier: "TP-1" },
     http: [
       TM_PROBE,
@@ -507,7 +500,7 @@ testManagementSpecs.push(
   {
     tool: "listSubTestPlans",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: { project_identifier: "PR-1", parent_test_plan_identifier: "TP-1" },
     http: [
       TM_PROBE,
@@ -544,7 +537,7 @@ testManagementSpecs.push(
   {
     tool: "getSubTestPlan",
     auth: AUTH_AFTER_PROBE,
-    knownIssues: { auth: ERROR_TEXT_DROPS_STATUS },
+    bugs: { auth: ERROR_TEXT_DROPS_STATUS },
     args: {
       project_identifier: "PR-1",
       parent_test_plan_identifier: "TP-1",

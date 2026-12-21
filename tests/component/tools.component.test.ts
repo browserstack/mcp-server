@@ -129,10 +129,15 @@ function suite(name: string, profile: Profile, region?: GrrRegion) {
     });
 
     for (const row of rows) {
-      // A known-issue row passes only while it fails with its symptom: it turns red when
-      // the bug is fixed, and when it fails for any other reason.
+      // An accepted bug (row.bug) runs as a normal row, so it fails until the bug is fixed.
+      // A known-issue row (not yet accepted as a bug) passes only while it fails with its
+      // symptom: it turns red when the behaviour changes, and when it fails for any other reason.
       const issue = row.knownIssue;
-      const title = issue ? `${row.id} (known issue: ${issue.reason})` : row.id;
+      const title = row.bug
+        ? `${row.id} (bug ${row.bug})`
+        : issue
+          ? `${row.id} (known issue: ${issue.reason})`
+          : row.id;
       it(title, async () => {
         const problems = await runRow(server.client, row, tools);
         expect(issue ? knownIssueVerdict(problems, issue) : problems).toEqual(

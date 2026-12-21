@@ -18,7 +18,7 @@ Run it with `npm run test:component`. It needs no network and no credentials. Ty
 
 | File                                   | What it does                                                                                            |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `tools.component.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK, an AU and an IN account.             |
+| `tools.component.test.ts`              | Runs every case row in both profiles, and the region rows on an EU, a UK, an AU and an IN account.      |
 | `registry-local.component.test.ts`     | `invokeCapability` for a capability this server runs itself (false-positive memory).                    |
 | `meta.component.test.ts`               | Reports each tool in `tools/list` that has no row for a kind. Writes `reports/component-coverage.json`. |
 | `schema-portability.component.test.ts` | Checks that each tool schema is portable to common AI clients.                                          |
@@ -29,13 +29,13 @@ The annotations audit is a unit test: `tests/tools/annotations-audit.test.ts`.
 
 ## Kinds
 
-| Kind           | Mock             | Expect                                               | Default               |
-| -------------- | ---------------- | ---------------------------------------------------- | --------------------- |
-| `happy`        | 200              | Result OK. Remote text inside the untrusted markers. | none, write it        |
-| `bad-input`    | none             | Validation error. No HTTP call.                      | built from the schema |
-| `auth`         | 401 on every URL | Clear error: a credential hint or the 401 status. The mocked body has no auth word, so an echo of it does not pass.              | yes                   |
-| `server-error` | 500 on every URL | Clear error. No stack trace.                         | yes                   |
-| `region`       | the happy mocks  | Every call goes to a host of the account's region.   | none, write it        |
+| Kind           | Mock             | Expect                                                                                                              | Default               |
+| -------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `happy`        | 200              | Result OK. Remote text inside the untrusted markers.                                                                | none, write it        |
+| `bad-input`    | none             | Validation error. No HTTP call.                                                                                     | built from the schema |
+| `auth`         | 401 on every URL | Clear error: a credential hint or the 401 status. The mocked body has no auth word, so an echo of it does not pass. | yes                   |
+| `server-error` | 500 on every URL | Clear error. No stack trace.                                                                                        | yes                   |
+| `region`       | the happy mocks  | Every call goes to a host of the account's region.                                                                  | none, write it        |
 
 If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks that the access key and the Basic auth value (`base64(user:key)`) are not in the text. It also checks that no URL was left without a mock. The key is random for each run.
 
@@ -45,7 +45,12 @@ If a kind does not apply, set it to `"n/a: <reason>"`. Every row also checks tha
 2. Run `npx vitest run --project component` and `npm run typecheck:component`.
 3. Make sure the meta report shows no gap for the tool.
 
-If a row fails because of a real bug in `src`, do not weaken the case. Add the kind to `knownIssues` with the ticket. The row then runs as an expected failure, and it turns red when the bug is fixed.
+If a row fails because of a behaviour in `src`, do not weaken the case:
+
+- **Accepted bug** (the owners confirmed it and there is a ticket): add the kind to `bugs` as `"<ticket>: <what is wrong>"`. The row runs as a normal test and fails until the bug is fixed. The test title names the ticket.
+- **Not decided yet**: add the kind to `knownIssues` with a `reason` and the `symptom` (the problem text the behaviour gives). The row passes only while it fails with that symptom. It turns red when the behaviour changes. Move it to `bugs` when the owners accept it, or change the row's expectation if they say it is intended.
+
+Open bugs are in Epic PMAA-485.
 
 ```typescript
 {

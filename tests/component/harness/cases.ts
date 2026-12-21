@@ -98,6 +98,12 @@ export interface ToolSpec {
    * with the symptom, so it turns red when the bug is fixed. See KnownIssue.
    */
   knownIssues?: Partial<Record<Kind, KnownIssue>>;
+  /**
+   * A row that fails because of a bug the owners accepted, as "<ticket>: <what is wrong>".
+   * The row runs as a normal test, so it fails until the bug is fixed. The test title
+   * names the ticket.
+   */
+  bugs?: Partial<Record<Kind, string>>;
 }
 
 /** A row to run. `args: "auto"` = built from the tool's input schema at run time. */
@@ -109,6 +115,8 @@ export interface Row {
   http: HttpStub[];
   expect: Expect;
   knownIssue?: KnownIssue;
+  /** An accepted bug: see ToolSpec.bugs. */
+  bug?: string;
 }
 
 export type Expanded =
@@ -151,6 +159,7 @@ export function expandSpec(spec: ToolSpec): Expanded[] {
     http: o?.http ?? base.http,
     expect: { ...base.expect, ...o?.expect },
     knownIssue: spec.knownIssues?.[kind],
+    bug: spec.bugs?.[kind],
   });
 
   const out: Expanded[] = [];

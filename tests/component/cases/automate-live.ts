@@ -177,13 +177,9 @@ export const automateLiveSpecs: ToolSpec[] = [
       calls: [{ method: "POST", url: cloud("/app-live/upload") }],
     },
     region: { hosts: [EU_HOST, WWW_HOST] },
-    knownIssues: {
-      region: {
-        reason:
-          "PMAA-486: the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
-        symptom:
-          /^call to api-cloud\.browserstack\.com \(POST \/app-live\/upload\) does not match /,
-      },
+    bugs: {
+      region:
+        "PMAA-486: the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
     },
   },
 
@@ -301,17 +297,10 @@ export const automateLiveSpecs: ToolSpec[] = [
       ],
     },
     region: { hosts: [EU_HOST] },
-    knownIssues: {
-      auth: {
-        reason:
-          "PMAA-490: 401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
-        symptom: /^isError is false, expected true\./,
-      },
-      "server-error": {
-        reason:
-          "PMAA-490: 500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
-        symptom: /^isError is false, expected true\./,
-      },
+    bugs: {
+      auth: "PMAA-490: 401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+      "server-error":
+        "PMAA-490: 500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
     },
   },
   {
@@ -552,17 +541,10 @@ export const automateLiveSpecs: ToolSpec[] = [
       calls: [{ method: "GET", url: o11y("/ext/v1/testRun/101/testRca") }],
     },
     region: { hosts: [EU_HOST] },
-    knownIssues: {
-      auth: {
-        reason:
-          "PMAA-490: a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
-        symptom: /^isError is false, expected true\./,
-      },
-      "server-error": {
-        reason:
-          "PMAA-490: a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
-        symptom: /^isError is false, expected true\./,
-      },
+    bugs: {
+      auth: "PMAA-490: a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+      "server-error":
+        "PMAA-490: a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
     },
   },
   {

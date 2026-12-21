@@ -1,3 +1,4 @@
+import { recordOnCall } from "./call-context.js";
 import { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ClientInfo, withToolCall } from "./instrumentation.js";
 import { withFeedbackHint } from "./feedback-hint.js";
@@ -52,6 +53,7 @@ export function limitToUsAccounts(
         assertUsAccount(product);
       } catch (error) {
         markCallerFault();
+        if (fallback) recordOnCall({ agent_fallback: true });
         return {
           content: [
             { type: "text", text: (error as Error).message },

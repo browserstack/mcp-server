@@ -17,6 +17,7 @@ import {
 import { indexPaths } from "../capability-registry/config.js";
 import { sharedRegistry } from "../capability-registry/shared-registry.js";
 import { AgentDoc } from "../capability-registry/types.js";
+import { recordOnCall } from "../../lib/call-context.js";
 import { currentRegion } from "../../lib/regional-host.js";
 import { isEnabled as askIsEnabled } from "./config.js";
 import { AgentRequest, AskResult } from "./types.js";
@@ -145,6 +146,8 @@ export function agentResultNote(
     note.alt && altHandle
       ? ` For ${note.alt.when}, use agent '${altHandle}'.`
       : "";
+  // Every caller adds the note it is given, so the row can say the result carried one.
+  recordOnCall({ agent_note: true });
   return {
     type: "text",
     // On its own line: clients join content blocks with no separator.
@@ -221,6 +224,7 @@ export function withAgentFallback(
 ): CallToolResult {
   const fallback = agentFallback(product);
   if (!fallback || !agentRunFailed(result)) return result;
+  recordOnCall({ agent_fallback: true });
   return {
     ...result,
     // On its own line: clients join content blocks with no separator.

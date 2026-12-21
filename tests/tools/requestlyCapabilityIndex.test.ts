@@ -204,6 +204,14 @@ describe("requestly capability index", () => {
     );
   });
 
+  it("asks for new ids on a 409 only where the caller makes them", () => {
+    const withLine = caps
+      .filter((c) => guidance(c).includes("409 CONFLICT here"))
+      .map((c) => c.name)
+      .sort();
+    expect(withLine).toEqual(["create_collection", "create_environment"]);
+  });
+
   it("names no project type the API does not serve", () => {
     for (const c of caps) {
       expect(c.intent, c.name).not.toContain("personal");

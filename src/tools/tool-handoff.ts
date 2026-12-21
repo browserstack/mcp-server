@@ -29,7 +29,7 @@ export const NEEDS_PROJECT_ID =
 
 /** A sibling tool can produce the id — prefer it over the agent. */
 export function needsIdFrom(idLabel: string, sourceTool: string): string {
-  return ` Requires ${idLabel}. Call ${sourceTool} first if you do not have it.`;
+  return ` Needs ${idLabel} from ${sourceTool}.`;
 }
 
 /**
@@ -77,7 +77,7 @@ export const NEEDS_BUILD_ID = needsIdFrom("a TRA build id", "listBuildId");
  * pointing at the agent when a real tool exists is exactly what the header above forbids.
  */
 export const NEEDS_SESSION_ID =
-  " Needs a session id: listSessions or listTestIds list them; listBuildId finds the build.";
+  " Needs a session id from listSessions or listTestIds.";
 
 /**
  * A scan run's ids come from startAccessibilityScan; a build's id is printed by the SDK at

@@ -32,6 +32,7 @@
     "list_screen_reader_agent_runs": [
       "data.reports.id",
       "data.reports.name",
+      "data.reports.reportUrl",
       "data.reports.status",
       "data.total"
     ],

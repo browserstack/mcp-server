@@ -389,6 +389,12 @@ describe("bulk operations in every shipped index", () => {
         items.fields.find((f: any) => f.name === "id")?.required,
         name,
       ).toBe(true);
+      // Each item names one record; no item field can select more.
+      expect(items.fields.map((f: any) => f.name).sort(), name).toEqual(
+        name.endsWith("move_items")
+          ? ["expectedVersion", "id", "rank", "type"]
+          : ["id", "type"],
+      );
       // Nothing beside the list can widen it: only the target and the retry key.
       expect(
         body

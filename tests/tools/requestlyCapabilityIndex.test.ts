@@ -128,6 +128,18 @@ describe("requestly capability index", () => {
     expect(guidance(run)).toContain("not on their machine");
   });
 
+  it("never turns a one-off run into a schedule the user did not ask for", () => {
+    const create = caps.find((c) => c.name === "create_scheduled_run");
+    const run = caps.find((c) => c.name === "run_scheduled_run_now");
+    expect(guidance(create)).toContain(
+      "Never create one to run a collection once",
+    );
+    expect(guidance(run)).toContain(
+      "Never create a schedule just to run it now",
+    );
+    expect(create.intent).toContain("starts paused");
+  });
+
   it("carries the Postman words a user brings", () => {
     const aliases = Object.values<any>(rq.entities).flatMap((e) => e.aliases);
     for (const word of ["workspace", "folder", "api", "endpoint", "monitor"])

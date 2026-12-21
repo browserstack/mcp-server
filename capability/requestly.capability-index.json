@@ -1142,7 +1142,14 @@
             "required": false,
             "description": "Auth, scripts and variables.",
             "example": {
-              "variables": {}
+              "variables": {},
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "preRequest": "",
+                "postResponse": ""
+              }
             },
             "fields": [
               {
@@ -1267,7 +1274,14 @@
             "required": false,
             "description": "Auth, scripts and variables to change.",
             "example": {
-              "variables": {}
+              "variables": {},
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "preRequest": "",
+                "postResponse": ""
+              }
             },
             "fields": [
               {
@@ -1719,6 +1733,7 @@
             "name": "targetCollectionId",
             "type": "string",
             "required": true,
+            "accepts_null": true,
             "description": "Collection UUID to move into; null for the top level.",
             "example": "8262e3fb-a67d-4f93-b722-6c25a0bfb2f0",
             "format": "uuid"
@@ -2411,6 +2426,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Create one only when the user asks for a recurring schedule or monitor. Never create one to run a collection once or to use run-now: tell the user to run the collection from the Requestly app.",
           "Scheduled runs need a team project (403 TEAM_PROJECT_REQUIRED). 403 SCHEDULED_RUN_QUOTA_EXCEEDED: the plan's limit is reached; the user deletes one in the app or upgrades.",
           "Runs happen in Requestly's cloud, not on the user's machine: they cannot reach localhost or private networks, vault secrets, local files, client certificates or gRPC and realtime requests.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
@@ -2596,6 +2612,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Only for a schedule the user already has, or one they asked for as a recurring schedule. Never create a schedule just to run it now.",
           "Before the first run-now of a conversation, tell the user once: it runs in Requestly's cloud, not on their machine, so it cannot reach localhost or private networks, vault secrets, local files, client certificates, NTLM, interactive OAuth sign-in, or gRPC and realtime requests; those requests are reported as failed.",
           "409 RUN_IN_FLIGHT: this schedule is already running; wait, then read its history. 429 MCP_RATE_LIMITED here can mean about 10 runs an hour per user were used; wait, or the user presses Run now in the app.",
           "Make a fresh idempotency_key per run-now and reuse it only to retry. The answer is the runId: read the outcome with get_scheduled_run_result once the run finishes.",
@@ -3441,7 +3458,30 @@
                 "type": "string"
               },
               "data": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "request": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "request"
+                ]
               },
               "updatedBy": {
                 "type": "string"
@@ -3886,12 +3926,14 @@
               "id",
               "version",
               "changed"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "UpdateConfirmation": {
         "type": "object",
@@ -3916,12 +3958,14 @@
               "id",
               "version",
               "changed"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "IdsConfirmation": {
         "type": "object",
@@ -3938,12 +3982,14 @@
             },
             "required": [
               "ids"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ScheduledRunPage": {
         "type": "object",
@@ -4147,12 +4193,14 @@
             },
             "required": [
               "runId"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "RunHistoryPage": {
         "type": "object",

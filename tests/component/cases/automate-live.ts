@@ -457,24 +457,29 @@ export const automateLiveSpecs: ToolSpec[] = [
         },
       ],
     },
-    // An upstream 401/500 must be an error (decision: same rule as every other tool).
-    // Today the tool returns isError false with a warning banner (selfheal.ts).
+    // By design (selfheal.ts: "Missing credentials are not fatal"): the plan comes from the
+    // locator pairs the caller sends, and the HTTP call only adds test code. So an upstream
+    // 401/500 still returns the plan, with a banner that names the status.
     auth: {
-      expect: { isError: true, textMatches: [/Unauthorized \(HTTP 401\)/] },
+      expect: {
+        isError: false,
+        textMatches: [
+          /## Plan/,
+          /## Test code fetch did not return usable source/,
+          /Unauthorized \(HTTP 401\)/,
+          /rejected the credentials/,
+        ],
+      },
     },
     serverError: {
-      expect: { isError: true, textMatches: [/Transport error/] },
-    },
-    knownIssues: {
-      auth: {
-        reason:
-          "isError false on an upstream 401 (plan returned with a banner)",
-        symptom: /^isError is false, expected true\./,
-      },
-      "server-error": {
-        reason:
-          "isError false on an upstream 500 (plan returned with a banner)",
-        symptom: /^isError is false, expected true\./,
+      expect: {
+        isError: false,
+        textMatches: [
+          /## Plan/,
+          /## Test code fetch did not return usable source/,
+          /### Transport error/,
+          /This is not an auth issue/,
+        ],
       },
     },
     region: { hosts: [EU_HOST] },

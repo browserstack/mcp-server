@@ -123,6 +123,7 @@ const USAGE_FIELDS = new Set([
   "mcp_source",
   "plugin_version",
   "skill",
+  "skill_run_id",
   "success",
   "duration_ms",
   "outcome",
@@ -187,13 +188,23 @@ function sourceProperties(config: any): {
 }
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const SKILL_RUN_ID = /^[a-z0-9][a-z0-9-]{7,35}$/;
 
 /**
- * The skill a call says it was made from, as a telemetry extra. Skill names are lowercase
+ * The skill a call says it was made from, as telemetry extras. Skill names are lowercase
  * with hyphens (`log-test-results`); anything else is dropped, so no free text is recorded.
+ *
+ * `skill_run_id` is an id the skill makes up once per run and sends on every call of
+ * that run, so one run's calls can be grouped (and its time summed) even when the same
+ * user runs the same skill twice at once. The server only copies it onto the row and
+ * keeps nothing. It is kept only with a valid skill name, and only in the shape of a
+ * random id (8 to 36 lowercase letters, digits and hyphens).
  */
-export function skillExtras(skill: unknown): MCPEventExtras {
-  return typeof skill === "string" && SKILL_NAME.test(skill) ? { skill } : {};
+export function skillExtras(skill: unknown, runId?: unknown): MCPEventExtras {
+  if (typeof skill !== "string" || !SKILL_NAME.test(skill)) return {};
+  return typeof runId === "string" && SKILL_RUN_ID.test(runId)
+    ? { skill, skill_run_id: runId }
+    : { skill };
 }
 
 function sendEvent(event: MCPEventPayload, config?: any): void {

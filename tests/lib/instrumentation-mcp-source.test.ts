@@ -104,16 +104,50 @@ describe("skillExtras", () => {
     }
   });
 
-  it("keeps the skill for accounts in a restricted region", () => {
+  it("keeps a skill run id that looks like a random id", () => {
+    for (const id of ["k3x9q2m7", "550e8400-e29b-41d4-a716-446655440000"]) {
+      expect(skillExtras("log-test-results", id)).toEqual({
+        skill: "log-test-results",
+        skill_run_id: id,
+      });
+    }
+  });
+
+  it("drops a skill run id that isn't a random id, keeping the skill", () => {
+    for (const bad of [
+      undefined,
+      "",
+      "short",
+      "UPPERCASE1",
+      "has space1",
+      "user@example.com",
+      "-leading1",
+      "a".repeat(37),
+      12345678,
+    ]) {
+      expect(skillExtras("log-test-results", bad)).toEqual({
+        skill: "log-test-results",
+      });
+    }
+  });
+
+  it("drops the skill run id when the skill name is invalid", () => {
+    expect(skillExtras("Not A Skill", "k3x9q2m7")).toEqual({});
+  });
+
+  it("keeps the skill and run id for accounts in a restricted region", () => {
     withAccountRegion("unknown", () =>
       trackMCP(
         "invokeCapability",
         clientInfo,
         undefined,
         fromPlugin,
-        skillExtras("log-test-results"),
+        skillExtras("log-test-results", "k3x9q2m7"),
       ),
     );
-    expect(lastRow().skill).toBe("log-test-results");
+    expect(lastRow()).toMatchObject({
+      skill: "log-test-results",
+      skill_run_id: "k3x9q2m7",
+    });
   });
 });

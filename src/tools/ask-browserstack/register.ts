@@ -1083,11 +1083,15 @@ export function addAskBrowserStackAITool(
           .string()
           .optional()
           .describe("Name of the skill making this call, if any."),
+        skill_run_id: z
+          .string()
+          .optional()
+          .describe("Same id on every call of one skill run."),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, skill, ...args }, extra) => {
-        // Which plugin skill made the call, for usage by skill.
-        if (skill) track(tool, skillExtras(skill));
+      ({ agent, skill, skill_run_id, ...args }, extra) => {
+        // Which plugin skill made the call, and which run of it, for usage by skill.
+        if (skill) track(tool, skillExtras(skill, skill_run_id));
         const doc = byHandle.get(agent) as AgentDoc;
         return runAsk({ ...args, product }, extra, {
           tool,

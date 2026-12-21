@@ -54,6 +54,25 @@ describe("agent tool skill telemetry", () => {
     expect(extras).toContainEqual({ skill: "clean-up-test-repository" });
   });
 
+  it("records the skill run id, separate from the agent's own run_id", async () => {
+    track.mockClear();
+    await (agentTools().testManagementAIAgents as any).handler(
+      {
+        ...refusedCall,
+        skill: "clean-up-test-repository",
+        skill_run_id: "k3x9q2m7",
+      },
+      {},
+    );
+    const extras = track.mock.calls
+      .filter((c) => c[0] === "testManagementAIAgents")
+      .map((c) => c[4]);
+    expect(extras).toContainEqual({
+      skill: "clean-up-test-repository",
+      skill_run_id: "k3x9q2m7",
+    });
+  });
+
   it("records no skill when the call names none", async () => {
     track.mockClear();
     await (agentTools().testManagementAIAgents as any).handler(refusedCall, {});

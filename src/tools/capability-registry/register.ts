@@ -1237,6 +1237,10 @@ export function addCapabilityRegistryTools(
         .string()
         .optional()
         .describe("Name of the skill making this call, if any."),
+      skill_run_id: z
+        .string()
+        .optional()
+        .describe("Same id on every call of one skill run."),
       ...(readOnly
         ? {}
         : {
@@ -1297,7 +1301,8 @@ export function addCapabilityRegistryTools(
       let identity: MCPEventExtras | undefined;
       // Which plugin skill made the call, for usage by skill. Recorded first, so a refusal
       // below is attributed to the skill too.
-      if (input.skill) track("invokeCapability", skillExtras(input.skill));
+      if (input.skill)
+        track("invokeCapability", skillExtras(input.skill, input.skill_run_id));
       try {
         // Either handle resolves to the same capability. `name` wins when both are sent,
         // rather than cross-checking them: a caller pasting a stale path alongside a good

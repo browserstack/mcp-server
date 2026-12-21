@@ -180,7 +180,7 @@ export const automateLiveSpecs: ToolSpec[] = [
     knownIssues: {
       region: {
         reason:
-          "the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
+          "PMAA-486: the App Live upload URL is fixed to api-cloud.browserstack.com (applive-utils/upload-app.ts)",
         symptom:
           /^call to api-cloud\.browserstack\.com \(POST \/app-live\/upload\) does not match /,
       },
@@ -304,12 +304,12 @@ export const automateLiveSpecs: ToolSpec[] = [
     knownIssues: {
       auth: {
         reason:
-          "401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+          "PMAA-490: 401 returns 'please check your credentials' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
         symptom: /^isError is false, expected true\./,
       },
       "server-error": {
         reason:
-          "500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
+          "PMAA-490: 500 returns 'Unable to fetch session logs at this time' with isError false (failurelogs-utils/utils.ts validateLogResponse)",
         symptom: /^isError is false, expected true\./,
       },
     },
@@ -555,12 +555,12 @@ export const automateLiveSpecs: ToolSpec[] = [
     knownIssues: {
       auth: {
         reason:
-          "a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+          "PMAA-490: a 401 becomes an RCA report row 'HTTP 401: Failed to start RCA analysis' with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
         symptom: /^isError is false, expected true\./,
       },
       "server-error": {
         reason:
-          "a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
+          "PMAA-490: a 500 becomes an RCA report row with isError false (rca-agent-utils/rca-data.ts fetchInitialRCA)",
         symptom: /^isError is false, expected true\./,
       },
     },

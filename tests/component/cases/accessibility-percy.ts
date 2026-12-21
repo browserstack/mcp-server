@@ -139,7 +139,7 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     knownIssues: {
       auth: {
         reason:
-          "scanner.ts savedScan() shows refusalReason() and drops the HTTP status when the body has a message; a 401 gives no credential hint",
+          "PMAA-489: scanner.ts savedScan() shows refusalReason() and drops the HTTP status when the body has a message; a 401 gives no credential hint",
         symptom: /^text does not match \/credential/,
       },
     },
@@ -263,7 +263,7 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     knownIssues: {
       auth: {
         reason:
-          "report-fetcher.ts startFailure() shows the body's error and drops the HTTP status; a 401 gives no credential hint",
+          "PMAA-489: report-fetcher.ts startFailure() shows the body's error and drops the HTTP status; a 401 gives no credential hint",
         symptom: /^text does not match \/credential/,
       },
     },
@@ -367,7 +367,7 @@ export const accessibilityPercySpecs: ToolSpec[] = [
     knownIssues: {
       happy: {
         reason:
-          "percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
+          "PMAA-487: percyRunCommand is dropped: run-percy-scan.ts reads args.instruction, which the schema does not have",
         symptom: /^text does not match \/npx percy exec -- npm test\//,
       },
     },

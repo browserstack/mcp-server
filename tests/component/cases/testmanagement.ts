@@ -11,7 +11,7 @@ const tm = (path: string) => new RegExp(`^${TM}${path}(\\?.*)?$`);
  */
 const ERROR_TEXT_DROPS_STATUS: KnownIssue = {
   reason:
-    "errorText() (src/lib/error.ts) drops the HTTP status when the body has a message; a 401 gives no credential hint",
+    "PMAA-489: errorText() (src/lib/error.ts) drops the HTTP status when the body has a message; a 401 gives no credential hint",
   symptom: /^text does not match \/credential/,
 };
 
@@ -417,7 +417,7 @@ testManagementSpecs.push(
     knownIssues: {
       auth: {
         reason:
-          "create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
+          "PMAA-488: create-lca-steps.ts catch replaces a 401 with 'Failed to create LCA steps. Please verify the inputs'; no auth hint",
         symptom: /^text does not match \/credential/,
       },
     },

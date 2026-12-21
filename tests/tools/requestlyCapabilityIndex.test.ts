@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { searchCapabilities } from "../../src/tools/capability-registry/search.js";
+
 // The shipped Requestly index (not a fixture). Guards the authoring rules its writes depend
 // on: a version on every update, a fresh idempotency_key on every create, no deletes, and
 // guidance that says an update cannot be undone. The api-server replays a copy of these
@@ -159,7 +161,10 @@ describe("requestly capability index", () => {
     for (const name of [
       "create_request",
       "update_request",
+      "create_collection",
       "update_collection",
+      "create_example",
+      "update_example",
     ])
       expect(guidance(caps.find((c) => c.name === name)), name).toContain(
         "Add or change a script only when the user asked",
@@ -168,6 +173,35 @@ describe("requestly capability index", () => {
       expect(guidance(caps.find((c) => c.name === name)), name).toMatch(
         /only when the user asked for (it|that change), and show the user the full/,
       );
+  });
+
+  it("lets a write clear auth with null, as the API takes it", () => {
+    for (const name of [
+      "create_request",
+      "update_request",
+      "create_collection",
+      "update_collection",
+      "create_example",
+      "update_example",
+    ]) {
+      const auth = body(
+        caps.find((c) => c.name === name),
+        "data",
+      ).fields.find((f: any) => f.name === "auth");
+      expect(auth.accepts_null, name).toBe(true);
+      expect(auth.description, name).toContain("null means no auth");
+    }
+  });
+
+  it("finds list_projects for 'list projects', though every path names projects", () => {
+    const { hits } = searchCapabilities({ requestly: rq }, "list projects", {
+      product: "requestly",
+      entity: "project",
+    });
+    // Second today: search's isCollection counts /projects/{projectId} as a listing too.
+    expect(hits.slice(0, 2).map((h) => h.capability.name)).toContain(
+      "list_projects",
+    );
   });
 
   it("names no project type the API does not serve", () => {

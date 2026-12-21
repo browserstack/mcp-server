@@ -77,6 +77,8 @@ export interface WireField extends WireConstraints {
   type: string;
   required?: true;
   values?: unknown[];
+  /** As on a parameter: an explicit JSON `null` is passed through, because it means something. */
+  accepts_null?: true;
 }
 
 export interface WireParam extends WireConstraints {

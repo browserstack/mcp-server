@@ -464,8 +464,8 @@ These are catalog capabilities, not tools of their own: your assistant reaches t
 
 | Capability | What it does |
 |---|---|
-| `list_projects` | List the cloud projects you belong to in Requestly, with each project's id, name and type (personal or team). The place to start: every other call needs a projectId from here. |
-| `get_project` | Show the details of one project: its name, type (personal or team) and description. |
+| `list_projects` | List the cloud projects you belong to in Requestly, with each project's id and name. Only team projects are listed. The place to start: every other call needs a projectId from here. |
+| `get_project` | Show the details of one project: its name and description. |
 | `list_project_members` | List who is in a project and the role each has (who can view, edit or administer it). |
 | `get_project_tree` | List what is in a project: its top-level collections, folders and requests, with ids and kinds, no bodies. Use to browse the whole tree of a project. |
 | `get_collection_tree` | List what is inside a collection or folder: its sub-folders and requests, with ids, no bodies. |
@@ -482,8 +482,8 @@ These are catalog capabilities, not tools of their own: your assistant reaches t
 | `update_request` | Change a saved request: its name, description, URL, method, headers, params, body, auth or scripts. Only the fields you send change. |
 | `create_collection` | Create a new collection, or a new folder inside a collection (send parentId). |
 | `update_collection` | Change or rename a collection or folder: description, auth, scripts, variables, pinned environments. Only the fields you send change. |
-| `create_environment` | Create a environment with its variables. |
-| `update_environment` | Change a environment or its variables, the global environment included. Only the fields you send change. |
+| `create_environment` | Create an environment with its variables. |
+| `update_environment` | Change an environment or its variables, the global environment included. Only the fields you send change. |
 | `create_custom_package` | Create a custom script package from JavaScript source. |
 | `update_custom_package` | Replace the JavaScript source of a custom script package. |
 | `move_items` | Move or reorder collections, folders and requests: into another collection, to the top level, or to a new position. Nothing moves if any item changed since it was read. |
@@ -493,8 +493,8 @@ These are catalog capabilities, not tools of their own: your assistant reaches t
 | `list_scheduled_runs` | List the scheduled runs (monitors) of a team project: which collection each runs, how often, and whether it is active or paused. |
 | `get_scheduled_run` | Read one scheduled run: its schedule, retry settings, run order and its last run. |
 | `create_scheduled_run` | Schedule a collection to run in Requestly's cloud every few hours, days, weeks or months. It starts paused unless you send state active. |
-| `update_scheduled_run` | Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused. Every field you send is replaced whole. |
-| `run_scheduled_run_now` | Start a scheduled run right now, in Requestly's cloud, without waiting for its schedule. Works on a paused schedule too. |
+| `update_scheduled_run` | Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused. |
+| `run_scheduled_run_now` | Run an existing scheduled run once, right now, in Requestly's cloud, as its Run now button in the app does. Works on a paused schedule too. |
 | `list_scheduled_run_history` | List the past runs of a scheduled run, newest first: when each ran, what started it (schedule, app or MCP) and its outcome. |
 | `get_scheduled_run_result` | Read the summary of one finished scheduled run: how many requests passed, failed or errored, and each request's status code, time and outcome. |
 

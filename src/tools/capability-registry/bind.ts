@@ -188,6 +188,8 @@ function checkFields(value: unknown, param: WireParam): void {
           );
         continue;
       }
+      // The same opt-in `coerce` honours at the top level: requestly's `data.auth: null` is "no auth".
+      if (record[field.name] === null && field.accepts_null) continue;
       const label = `${param.name}.${field.name}`;
       const coerced = coerceType(record[field.name], field, label);
       checkConstraints(coerced, field, label);

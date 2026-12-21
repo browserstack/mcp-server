@@ -604,6 +604,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],
@@ -651,6 +652,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],
@@ -854,7 +856,7 @@
                 "name": "request",
                 "type": "object",
                 "required": true,
-                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. headers, queryParams and pathVariables are lists of {id, key, value, isEnabled}, where id is a number unique in its list. Read a similar request first and mirror its shape.",
                 "example": {
                   "url": "https://api.example.com/users",
                   "method": "GET",
@@ -871,6 +873,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
+                "accepts_null": true,
                 "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
@@ -926,6 +929,7 @@
           "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
@@ -1026,7 +1030,7 @@
                 "name": "request",
                 "type": "object",
                 "required": false,
-                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. headers, queryParams and pathVariables are lists of {id, key, value, isEnabled}, where id is a number unique in its list. Read a similar request first and mirror its shape.",
                 "example": {
                   "url": "https://api.example.com/users",
                   "method": "GET",
@@ -1043,6 +1047,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
+                "accepts_null": true,
                 "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
@@ -1160,7 +1165,8 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization the requests inside inherit. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
+                "accepts_null": true,
+                "description": "Authorization the requests inside inherit; null means no auth. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
                 "example": {
                   "type": "bearer_token",
                   "token": "{{token}}"
@@ -1209,8 +1215,10 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
@@ -1292,7 +1300,8 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
-                "description": "Authorization the requests inside inherit. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
+                "accepts_null": true,
+                "description": "Authorization the requests inside inherit; null means no auth. type is one of inherit, basic_auth, bearer_token, api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4; read one first and mirror its shape.",
                 "example": {
                   "type": "bearer_token",
                   "token": "{{token}}"
@@ -1424,6 +1433,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
@@ -1578,8 +1588,10 @@
           "Create one only when the user asked for it, and show the user the full source before saving: anyone on the team can require it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -1650,6 +1662,7 @@
           "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
           "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -1948,7 +1961,7 @@
                 "name": "request",
                 "type": "object",
                 "required": true,
-                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. headers, queryParams and pathVariables are lists of {id, key, value, isEnabled}, where id is a number unique in its list. Read a similar request first and mirror its shape.",
                 "example": {
                   "url": "https://api.example.com/users",
                   "method": "GET",
@@ -1965,6 +1978,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
+                "accepts_null": true,
                 "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
@@ -2015,8 +2029,10 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
@@ -2128,7 +2144,7 @@
                 "name": "request",
                 "type": "object",
                 "required": false,
-                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. Read a similar request first and mirror its shape.",
+                "description": "The request itself. For http: url, method, headers, queryParams, pathVariables, contentType and body. headers, queryParams and pathVariables are lists of {id, key, value, isEnabled}, where id is a number unique in its list. Read a similar request first and mirror its shape.",
                 "example": {
                   "url": "https://api.example.com/users",
                   "method": "GET",
@@ -2145,6 +2161,7 @@
                 "name": "auth",
                 "type": "object",
                 "required": false,
+                "accepts_null": true,
                 "description": "Authorization. {\"type\":\"inherit\"} uses the parent collection's; null means no auth. Other types: basic_auth, bearer_token ({\"type\":\"bearer_token\",\"token\":\"{{token}}\"}), api_key, oauth_2, oauth_1, digest_auth, ntlm, hawk, jwt_bearer, aws_sigv4. A {{name}} reference keeps a secret in a variable.",
                 "example": {
                   "type": "inherit"
@@ -2188,6 +2205,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Read the item in full first and send the version from that read. Only the fields you send change.",
           "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
           "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
@@ -2250,6 +2268,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],
@@ -2302,6 +2321,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],
@@ -2437,8 +2457,10 @@
           "Runs happen in Requestly's cloud, not on the user's machine: they cannot reach localhost or private networks, vault secrets, local files, client certificates or gRPC and realtime requests.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
+          "409 CONFLICT on a create: an id you sent is already in use. Make new random UUIDs for the ids and send again.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -2563,6 +2585,7 @@
           "409 CONFLICT or VERSION_CONFLICT: someone changed it since your read. Read it again and re-apply the change; never overwrite their edit.",
           "This change cannot be undone: there is no history to restore from. Say what will change and get the user's yes first.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -2625,6 +2648,7 @@
           "Make a fresh idempotency_key per run-now and reuse it only to retry. The answer is the runId: read the outcome with get_scheduled_run_result once the run finishes.",
           "Running a collection or sending a single request on demand, without a schedule, is not available here: the user runs it from the Requestly app.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -2688,6 +2712,7 @@
           "Empty history: the answer says so in a note; the schedule has not run yet.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],
@@ -2747,6 +2772,7 @@
           "This is the summary only. Full request and response bodies and test assertions are not available here: the user opens the run in the Requestly app.",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
+          "403 PLAN_UPGRADE_REQUIRED: this needs the Team plan; tell the user to upgrade in the Requestly app.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
           "401 UNAUTHORIZED: ask the user to sign in to BrowserStack MCP again, or to sign in to Requestly once with this account. 403 FORBIDDEN: not a member, or the role cannot do this; ask a project admin. 404 NOT_FOUND: it may have been deleted; search again. 503 MCP_DISABLED: Requestly is off for AI tools right now; the app works as usual."
         ],

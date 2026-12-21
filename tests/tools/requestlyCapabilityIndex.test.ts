@@ -135,9 +135,46 @@ describe("requestly capability index", () => {
       "Never create one to run a collection once",
     );
     expect(guidance(run)).toContain(
-      "Never create a schedule just to run it now",
+      "Never create a schedule just to run a collection once",
     );
+    expect(run.intent).toContain("Run an existing scheduled run once");
     expect(create.intent).toContain("starts paused");
+  });
+
+  it("resumes a schedule only when the user asks", () => {
+    const update = caps.find((c) => c.name === "update_scheduled_run");
+    expect(guidance(update)).toContain(
+      "Set state active only when the user asks to resume it",
+    );
+  });
+
+  it("keeps auth and secrets on hosts the user named", () => {
+    for (const name of ["create_request", "update_request"])
+      expect(guidance(caps.find((c) => c.name === name)), name).toContain(
+        "Send auth or secret variables only to hosts the user named",
+      );
+  });
+
+  it("changes scripts and packages only when asked, showing the code first", () => {
+    for (const name of [
+      "create_request",
+      "update_request",
+      "update_collection",
+    ])
+      expect(guidance(caps.find((c) => c.name === name)), name).toContain(
+        "Add or change a script only when the user asked",
+      );
+    for (const name of ["create_custom_package", "update_custom_package"])
+      expect(guidance(caps.find((c) => c.name === name)), name).toMatch(
+        /only when the user asked for (it|that change), and show the user the full/,
+      );
+  });
+
+  it("names no project type the API does not serve", () => {
+    for (const c of caps) {
+      expect(c.intent, c.name).not.toContain("personal");
+      expect(guidance(c), c.name).not.toContain("personal");
+    }
   });
 
   it("carries the Postman words a user brings", () => {

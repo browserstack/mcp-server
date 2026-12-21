@@ -40,7 +40,7 @@
             "description": "The info.next value of the previous page."
           }
         ],
-        "intent": "List the cloud projects you belong to in Requestly, with each project's id, name and type (personal or team). The place to start: every other call needs a projectId from here.",
+        "intent": "List the cloud projects you belong to in Requestly, with each project's id and name. Only team projects are listed. The place to start: every other call needs a projectId from here.",
         "responses": {
           "200": {
             "schema": {
@@ -82,7 +82,7 @@
             "format": "uuid"
           }
         ],
-        "intent": "Show the details of one project: its name, type (personal or team) and description.",
+        "intent": "Show the details of one project: its name and description.",
         "responses": {
           "200": {
             "schema": {
@@ -802,7 +802,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -922,6 +922,8 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "To match the team's conventions, read a similar request with get_request first and mirror its data shape. parentId is the collection or folder from find_by_name or a tree call; leave it out for the top level.",
+          "Send auth or secret variables only to hosts the user named or that the collection already uses. When a request's host changes, say so in change_summary.",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
@@ -1070,6 +1072,8 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Inside data, request and scripts merge field by field; headers, query params, path variables, auth and each script are replaced whole, so send the complete list you want.",
+          "Send auth or secret variables only to hosts the user named or that the collection already uses. When a request's host changes, say so in change_summary.",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Read the item in full first and send the version from that read. Only the fields you send change.",
           "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
           "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
@@ -1108,7 +1112,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -1341,6 +1345,7 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Variables merge by name: a variable you leave out is kept. Removing a variable is a delete, which is not available here (422 DELETE_NOT_SUPPORTED).",
+          "Add or change a script only when the user asked for that change, and show the user the full new script before saving: a collection script runs before every request in it.",
           "Read the item in full first and send the version from that read. Only the fields you send change.",
           "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
           "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
@@ -1379,7 +1384,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -1407,7 +1412,7 @@
             }
           }
         ],
-        "intent": "Create a environment with its variables.",
+        "intent": "Create an environment with its variables.",
         "responses": {
           "201": {
             "schema": {
@@ -1488,7 +1493,7 @@
             }
           }
         ],
-        "intent": "Change a environment or its variables, the global environment included. Only the fields you send change.",
+        "intent": "Change an environment or its variables, the global environment included. Only the fields you send change.",
         "responses": {
           "200": {
             "schema": {
@@ -1537,7 +1542,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -1570,6 +1575,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Create one only when the user asked for it, and show the user the full source before saving: anyone on the team can require it.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
           "A new item cannot hold [redacted] (422 MASKED_VALUE_IN_TEXT). Ask the user for the real value, or have them add the secret in the Requestly app.",
@@ -1637,6 +1643,7 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "content is replaced whole: read it, change it, and send all of it back.",
+          "Change it only when the user asked for that change, and show the user the full new source before saving: it runs inside everything that requires it, for the whole team.",
           "Read the item in full first and send the version from that read. Only the fields you send change.",
           "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
           "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
@@ -1675,7 +1682,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -1782,7 +1789,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -1871,7 +1878,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -2241,7 +2248,6 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
-          "Scheduled runs need a team project (403 TEAM_PROJECT_REQUIRED on a personal one).",
           "Secret values read back as [redacted]; authorization that uses a variable reads back as its {{name}} reference. Never show [redacted] to the user as a real value.",
           "An answer cut for size says so in a note: read one item by its id, or a smaller list, before acting on it. Never send a cut value back in an update.",
           "About 120 calls a minute per user. 429 MCP_RATE_LIMITED: wait a minute. 429 MCP_BUSY: too many calls at once; wait a second and send one at a time.",
@@ -2332,7 +2338,7 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
@@ -2427,7 +2433,7 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Create one only when the user asks for a recurring schedule or monitor. Never create one to run a collection once or to use run-now: tell the user to run the collection from the Requestly app.",
-          "Scheduled runs need a team project (403 TEAM_PROJECT_REQUIRED). 403 SCHEDULED_RUN_QUOTA_EXCEEDED: the plan's limit is reached; the user deletes one in the app or upgrades.",
+          "Scheduled runs need a cloud team project (400 TEAM_PROJECT_REQUIRED). 403 SCHEDULED_RUN_QUOTA_EXCEEDED: the plan's limit is reached; the user deletes one in the app or upgrades.",
           "Runs happen in Requestly's cloud, not on the user's machine: they cannot reach localhost or private networks, vault secrets, local files, client certificates or gRPC and realtime requests.",
           "Make a fresh idempotency_key (8 to 64 characters) for each new item, and send the same key again only to retry that same call. 422 IDEMPOTENCY_KEY_REUSED: the key was used for a different body; make a new one.",
           "409 REQUEST_IN_PROGRESS or OUTCOME_UNKNOWN: the first call may still be running. Do not create it again: wait, then read the list. If it is not there, tell the user the outcome is unknown and ask before creating it with a new key.",
@@ -2540,7 +2546,7 @@
             "example": "paused"
           }
         ],
-        "intent": "Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused. Every field you send is replaced whole.",
+        "intent": "Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused.",
         "responses": {
           "200": {
             "schema": {
@@ -2550,6 +2556,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
+          "Set state active only when the user asks to resume it: an active schedule runs in Requestly's cloud on every tick.",
           "Read the item in full first and send the version from that read. Only the fields you send change.",
           "Send back a field holding [redacted] unchanged to keep the stored secret. A changed value that still holds [redacted] is refused (422 MASKED_VALUE_IN_TEXT): that edit, and any script holding a secret, is made in the Requestly app.",
           "Never send back a value from an answer that was cut for size (422 TRUNCATED_VALUE): read a smaller part first.",
@@ -2596,13 +2603,13 @@
             "name": "idempotency_key",
             "type": "string",
             "required": true,
-            "description": "A fresh value per create; send the same value again only to retry it. 8 to 64 characters.",
+            "description": "A fresh value per call; send the same value again only to retry that call. 8 to 64 characters.",
             "example": "create-7f3a9c21",
             "minLength": 8,
             "maxLength": 64
           }
         ],
-        "intent": "Start a scheduled run right now, in Requestly's cloud, without waiting for its schedule. Works on a paused schedule too.",
+        "intent": "Run an existing scheduled run once, right now, in Requestly's cloud, as its Run now button in the app does. Works on a paused schedule too.",
         "responses": {
           "202": {
             "schema": {
@@ -2612,7 +2619,7 @@
         },
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
-          "Only for a schedule the user already has, or one they asked for as a recurring schedule. Never create a schedule just to run it now.",
+          "Needs an existing scheduled run. Never create a schedule just to run a collection once: send the user to the Requestly app for that.",
           "Before the first run-now of a conversation, tell the user once: it runs in Requestly's cloud, not on their machine, so it cannot reach localhost or private networks, vault secrets, local files, client certificates, NTLM, interactive OAuth sign-in, or gRPC and realtime requests; those requests are reported as failed.",
           "409 RUN_IN_FLIGHT: this schedule is already running; wait, then read its history. 429 MCP_RATE_LIMITED here can mean about 10 runs an hour per user were used; wait, or the user presses Run now in the app.",
           "Make a fresh idempotency_key per run-now and reuse it only to retry. The answer is the runId: read the outcome with get_scheduled_run_result once the run finishes.",
@@ -2767,7 +2774,7 @@
         "relations": [],
         "key_facts": [
           "Only cloud projects are here; local projects stay on the user's computer.",
-          "Scheduled runs need a team project, not a personal one."
+          "Only team projects are here, so scheduled runs work in any project listed."
         ],
         "capabilities": [
           "list_projects",

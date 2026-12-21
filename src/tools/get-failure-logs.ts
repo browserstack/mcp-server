@@ -4,6 +4,11 @@ import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { trackMCP } from "../lib/instrumentation.js";
 import { BrowserStackConfig } from "../lib/types.js";
 import { NEEDS_SESSION_ID } from "./tool-handoff.js";
+import {
+  AgentNote,
+  agentPointer,
+  agentResultNote,
+} from "./ask-browserstack/agent-tools.js";
 
 import {
   retrieveNetworkFailures,
@@ -301,6 +306,31 @@ export async function getFailureLogs(
   return { content: results };
 }
 
+/** Session RCA evals answered from these logs without the agent; the note names it. */
+const SESSION_NOTE: AgentNote = {
+  question: "why this session failed",
+  agent: "tfa-debug-session",
+  adds:
+    "explains it from all of the session's logs: what was observed, what coincided, " +
+    "and the likely cause",
+};
+
+/**
+ * The logs with the session agent's note after them. Not on a video-only fetch (nobody
+ * reads a URL to explain a failure) and not on an error.
+ */
+export function withSessionNote(
+  logTypes: string[],
+  result: CallToolResult,
+): CallToolResult {
+  const readsLogs = logTypes.some((t) => t !== SessionVideoLogType);
+  const note =
+    readsLogs && !result.isError
+      ? agentResultNote("tra", SESSION_NOTE)
+      : undefined;
+  return note ? { ...result, content: [...result.content, note] } : result;
+}
+
 // Register tool with the MCP server
 export default function registerGetFailureLogs(
   server: McpServer,
@@ -310,7 +340,8 @@ export default function registerGetFailureLogs(
 
   tools.getFailureLogs = server.tool(
     "getFailureLogs",
-    "Fetch logs or the video URL for an Automate/App Automate session." +
+    "Raw logs or video URL of an Automate/App Automate session." +
+      agentPointer("tra", "Why it failed") +
       NEEDS_SESSION_ID,
     {
       sessionType: z
@@ -354,7 +385,8 @@ export default function registerGetFailureLogs(
           undefined,
           config,
         );
-        return await getFailureLogs(args, config);
+        const result = await getFailureLogs(args, config);
+        return withSessionNote(args.logTypes, result);
       } catch (error) {
         trackMCP(
           "getFailureLogs",

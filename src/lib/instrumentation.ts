@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { callScope } from "./call-context.js";
 import logger from "../logger.js";
 import { getBrowserStackAuth } from "./get-auth.js";
 import { createRequire } from "module";
@@ -142,6 +143,8 @@ const USAGE_FIELDS = new Set([
   "account_region",
   "auth_failure_kind",
   "probe_status",
+  "agent_note",
+  "agent_fallback",
 ]);
 
 function forDataRegion(
@@ -214,7 +217,8 @@ interface CallContext {
   extras?: MCPEventExtras;
 }
 
-const callContext = new AsyncLocalStorage<CallContext>();
+// Shared with call-context.ts, whose recordOnCall adds fields to the same row.
+const callContext = callScope as unknown as AsyncLocalStorage<CallContext>;
 
 /**
  * Inside `withToolCall` this only records into the call's context; the single row is

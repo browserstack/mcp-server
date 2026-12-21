@@ -165,6 +165,8 @@ function forDataRegion(
 }
 
 function sendEvent(event: MCPEventPayload, config?: any): void {
+  // A development build is not usage: nothing it does is recorded.
+  if (globalConfig.DEV_MODE) return;
   // Inside a tool call the region is already known; outside one, wait for the lookup.
   const inCall = currentRegionScope();
   const account = inCall ? inCall.account : accountRegion(config);

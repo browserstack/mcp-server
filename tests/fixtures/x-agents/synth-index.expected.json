@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "version": "t",
+  "build_id": "test",
+  "tm": {
+    "title": "Test Management",
+    "summary": "A compact TM-like spec.",
+    "base_url": "https://test-management.browserstack.com",
+    "hosts": {
+      "api": "https://api-test-management.browserstack.com"
+    },
+    "capabilities": [
+      {
+        "name": "close_test_run",
+        "method": "POST",
+        "path": "/api/v2/projects/{project_id}/test-runs/{test_run_id}/close",
+        "mode": "destructive",
+        "entity": "test_run",
+        "path_params": [
+          {
+            "name": "project_id",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "test_run_id",
+            "type": "string",
+            "required": true,
+            "example": "TR-14"
+          }
+        ],
+        "guidance": [
+          "Close a test run. Send no body; the run's results are frozen."
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "test_run": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "returns": [
+          "success",
+          "test_run"
+        ],
+        "rate_limit": {
+          "endpoint": {
+            "per_user": 5,
+            "per_group": 100
+          },
+          "product": {
+            "per_user": 60,
+            "per_group": 300
+          },
+          "global": 1000
+        }
+      },
+      {
+        "name": "create_test_run",
+        "method": "POST",
+        "path": "/api/v2/projects/{project_id}/test-runs",
+        "mode": "write",
+        "entity": "test_run",
+        "body": [
+          {
+            "name": "name",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "run_state",
+            "type": "string",
+            "values": [
+              "new_run",
+              "closed"
+            ]
+          }
+        ],
+        "guidance": [
+          "Create a test run from test case IDs or folders."
+        ],
+        "responses": {
+          "201": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "test_run": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "created"
+          }
+        },
+        "returns": [
+          "success",
+          "test_run",
+          "id"
+        ],
+        "rate_limit": {
+          "endpoint": {
+            "per_endpoint": 30
+          },
+          "product": {
+            "per_user": 60,
+            "per_group": 300
+          },
+          "global": 1000
+        }
+      },
+      {
+        "name": "list_test_runs",
+        "method": "GET",
+        "path": "/api/v2/projects/{project_id}/test-runs",
+        "mode": "read",
+        "entity": "test_run",
+        "path_params": [
+          {
+            "name": "project_id",
+            "type": "string",
+            "required": true
+          }
+        ],
+        "query": [
+          {
+            "name": "page",
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          }
+        ],
+        "guidance": [
+          "List test runs for a project."
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "test_runs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "returns": [
+          "success",
+          "test_runs",
+          "id"
+        ],
+        "rate_limit": {
+          "endpoint": {
+            "per_endpoint": 30
+          },
+          "product": {
+            "per_user": 60,
+            "per_group": 300
+          },
+          "global": 1000
+        }
+      },
+      {
+        "name": "search_test_cases",
+        "method": "GET",
+        "path": "/api/v2/test-cases/search",
+        "mode": "read",
+        "entity": "test_case",
+        "host": "api",
+        "query": [
+          {
+            "name": "q",
+            "type": "string",
+            "required": true,
+            "minLength": 3
+          }
+        ],
+        "guidance": [
+          "Search test cases across projects."
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean"
+                },
+                "test_cases": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "returns": [
+          "success",
+          "test_cases"
+        ],
+        "rate_limit": {
+          "endpoint": {
+            "per_endpoint": 30
+          },
+          "product": {
+            "per_user": 60,
+            "per_group": 300
+          },
+          "global": 1000
+        }
+      }
+    ],
+    "entities": {
+      "test_case": {
+        "entity": "test_case",
+        "description": "One test case in a project's repository.",
+        "aliases": [
+          "case",
+          "tc"
+        ]
+      },
+      "test_run": {
+        "entity": "test_run",
+        "description": "A run of test cases against a build, with a result for each case.",
+        "aliases": [
+          "run",
+          "test cycle"
+        ]
+      }
+    }
+  }
+}

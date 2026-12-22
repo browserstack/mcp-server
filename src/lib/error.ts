@@ -63,6 +63,11 @@ function bodyText(data: unknown): string | undefined {
  * with {@link wrapUntrusted}, the same as other backend-supplied output. It is
  * capped first so the wrapper's closing marker is never truncated. The
  * server-authored fallbacks (`err.message`, `defaultText`) are returned plain.
+ *
+ * A non-Axios Error is server-authored and returned plain, except an
+ * {@link HttpError} flagged `fenced`: its message already embeds a segment
+ * wrapped at its source, so it is returned unchanged rather than clipped, and
+ * its closing marker is never truncated.
  * @param err - The error object to describe
  * @param defaultText - The fallback error message
  */
@@ -72,7 +77,14 @@ export function errorText(err: unknown, defaultText: string): string {
     if (text) return wrapUntrusted("API response", text);
     return clip(err.message || defaultText);
   }
-  if (err instanceof Error) return clip(err.message || defaultText);
+  if (err instanceof Error) {
+    const message = err.message || defaultText;
+    // An HttpError flagged `fenced` embeds a segment wrapped at its source;
+    // return it unchanged so we never clip through its closing marker. Every
+    // other Error here, HttpError included, is server-authored and clipped plain.
+    if (err instanceof HttpError && err.fenced) return message;
+    return clip(message);
+  }
   return defaultText;
 }
 
@@ -143,6 +155,13 @@ export class HttpError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /**
+     * True when `message` embeds a segment already fenced with {@link wrapUntrusted}
+     * at its source. {@link errorText} then returns the message unchanged instead of
+     * clipping it, so the closing marker is never truncated. Server-authored
+     * messages (`Failed to …: <status> <statusText>`) leave this false.
+     */
+    readonly fenced: boolean = false,
   ) {
     super(message);
     this.name = "HttpError";

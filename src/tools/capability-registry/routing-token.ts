@@ -34,9 +34,20 @@ export interface RoutingVerdict {
   terms?: string[];
   /** The products the clash was between, for `clash` — the choices the user was given. */
   products?: string[];
+  /**
+   * The request the routing call judged, in the words it was sent, capped at
+   * REQUEST_MAX_CHARS. After the user answers "which product?", the next search is the
+   * caller's rewrite plus that answer — neither carries the words that name the task, so
+   * the search could no longer tell that an agent owns it. Carried here, it travels back
+   * with the answer instead of being remembered. Only agent matching reads it.
+   */
+  request?: string;
   /** Issued-at, epoch seconds. */
   iat: number;
 }
+
+/** Enough for one request in a user's words; a token is not a transcript. */
+export const REQUEST_MAX_CHARS = 300;
 
 /**
  * Per process, and deliberately not persisted.
@@ -60,8 +71,11 @@ function seal(payload: string): string {
 export function signRouting(
   verdict: Omit<RoutingVerdict, "iat"> & { iat?: number },
 ): string {
+  const { request, ...rest } = verdict;
+  const words = request?.trim().slice(0, REQUEST_MAX_CHARS);
   const body: RoutingVerdict = {
-    ...verdict,
+    ...rest,
+    ...(words ? { request: words } : {}),
     iat: verdict.iat ?? Math.floor(Date.now() / 1000),
   };
   const payload = b64(Buffer.from(JSON.stringify(body)));
@@ -104,6 +118,10 @@ export function readRouting(
       body.verdict !== "settled"
     )
       return undefined;
+    // Signed by this process, so only a token from an older shape lacks it; anything
+    // else is dropped rather than trusted as text.
+    if (body.request !== undefined && typeof body.request !== "string")
+      delete body.request;
     return body;
   } catch {
     return undefined;

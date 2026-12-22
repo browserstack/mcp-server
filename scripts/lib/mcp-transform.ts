@@ -12,17 +12,30 @@
  * product envelope.
  *
  * Emitted per capability: `name`, `method`, `path`, `mode`, `entity`, `path_params`, `query`,
- * `body`, `guidance` (the resolved MCP description), `returns` + `responses` (from the 2xx
- * schema), `host` (for a non-default host), and an additive `rate_limit` block.
+ * `body` (a field one level inside a body field keeps its `example`, `description` and
+ * constraints;
+ * `accepts_null` is set only on the names `x-agents.accepts-null` lists, never inferred from a
+ * nullable type), `intent` (from `x-agents.intent`, when authored), `guidance` (from
+ * `x-agents.guidance` when authored — a list, or lines split into `shared` / `local` /
+ * `remote` — else the resolved MCP description as its one line), `returns` + `responses`
+ * (from the 2xx schema), `host` (for a non-default host), and an additive `rate_limit` block.
  *
  * `rate_limit` is ADDITIVE and not part of `types.ts`: the `Capability` contract declares no
  * such field, so the loader ignores it. The resolved numbers (shape `{endpoint, product,
  * global}`) ride along for a future enforcer and change nothing today.
  *
- * NOT emitted: the hand-authored enrichment a shipped index also carries (`intent`, entity
- * `key_facts`, `relations`, curated `guidance` prose, `narrowable`, `fallbacks`, …). Those
- * are authored on top of this derivable skeleton and are out of scope for a spec-to-index
- * transform.
+ * Emitted per product, from the ROOT `x-agents` block: `title`, `summary` (`x-agents.summary`,
+ * else the spec's `info.description`), `routing_terms` (`routing-terms`), `auth`, `base_url` /
+ * `hosts`, and per entity `description`, `aliases`, `title`, `id_convention`
+ * (`id-convention`), `parents`, `relations` and `key_facts` (`key-facts`).
+ *
+ * `paginated` (and `max_page_size`, the page-size parameter's `maximum`) is set on an operation
+ * that takes the page-size parameter named in root `x-agents.paging.size` and whose success
+ * response has a field at `x-agents.paging.cursor`.
+ *
+ * NOT emitted: the rest of the hand-authored enrichment a shipped index carries (a curated
+ * `returns`, `narrowable`, `fallbacks`, …). Those have no `x-agents` key yet, so
+ * they are out of scope for a spec-to-index transform.
  */
 import { SUPPORTED_SCHEMA_VERSION } from "../../src/tools/capability-registry/types.js";
 import type {
@@ -166,11 +179,12 @@ function wireParam(
   for (const k of CONSTRAINT_KEYS) {
     if (k in schema && schema[k] !== null && schema[k] !== undefined) wp[k] = schema[k];
   }
-  // One level of array-item / object fields, matching WireField.
+  // One level of array-item / object fields, matching WireField. `paramType` rather than
+  // `schema.type`, so an object declared as `type: [object, "null"]` keeps its fields.
   const item = isDict(schema["items"]) ? flattenSchema(spec, schema["items"]) : undefined;
   const sub = pyTruthy(item)
     ? (item as Dict)
-    : schema["type"] === "object"
+    : paramType(schema) === "object"
       ? schema
       : undefined;
   if (sub && isDict(sub["properties"])) {
@@ -181,6 +195,14 @@ function wireParam(
       const f: Record<string, unknown> = { name: fname, type: paramType(fs) };
       if (req.has(fname)) f["required"] = true;
       if (Array.isArray(fs["enum"]) && fs["enum"].length > 0) f["values"] = fs["enum"];
+      // What a caller needs to fill the field in: shipped indexes carry both on nested fields.
+      if (fs["example"] !== undefined && fs["example"] !== null) f["example"] = fs["example"];
+      if (isNonEmptyStr(fs["description"])) f["description"] = (fs["description"] as string).trim();
+      // The same constraints a top-level parameter carries. The server checks them on a nested
+      // value before the call leaves, exactly as it does one level up.
+      for (const k of CONSTRAINT_KEYS) {
+        if (k in fs && fs[k] !== null && fs[k] !== undefined) f[k] = fs[k];
+      }
       fields.push(f as unknown as WireField);
     }
     if (fields.length > 0) wp["fields"] = fields;
@@ -241,6 +263,37 @@ function collectBody(spec: Dict, op: Dict): WireParam[] {
   return Object.entries(props).map(([name, pschema]) =>
     wireParam(spec, name, pschema, required.has(name)),
   );
+}
+
+/**
+ * Mark the parameters named by `x-agents.accepts-null` with `accepts_null: true`.
+ *
+ * A name is looked up among the body fields, then the query parameters; `field.child` names a
+ * field one level inside a body field. A name that matches nothing fails the build: the key is
+ * an explicit opt-in, so a misspelt entry would otherwise leave the API's null unreachable
+ * without a word.
+ */
+function applyAcceptsNull(where: string, names: string[], query: WireParam[], body: WireParam[]): void {
+  for (const entry of names) {
+    const parts = entry.split(".");
+    const fail = (why: string): never => {
+      throw new TransformError(`operation ${where}: x-agents.accepts-null names ${JSON.stringify(entry)}, ${why}`);
+    };
+    if (parts.length > 2 || parts.some((part) => part === "")) {
+      fail("but an entry is a parameter name or `field.child` (one level)");
+    }
+    const [head, child] = parts;
+    const param =
+      body.find((p) => p.name === head) ?? (child === undefined ? query.find((p) => p.name === head) : undefined);
+    if (!param) fail(child === undefined ? "which is not a body field or query parameter" : "whose first part is not a body field");
+    if (child === undefined) {
+      (param as unknown as Dict)["accepts_null"] = true;
+      continue;
+    }
+    const field = (param!.fields ?? []).find((f) => f.name === child);
+    if (!field) fail(`but ${JSON.stringify(head)} has no field ${JSON.stringify(child)}`);
+    (field as unknown as Dict)["accepts_null"] = true;
+  }
 }
 
 // ---------------------------------------------------------------- responses & schema table
@@ -362,6 +415,19 @@ function responsesBlock(
   return [out, returns];
 }
 
+// ---------------------------------------------------------------- paging
+
+/** True when `schema` (any `$ref` / `allOf` followed) declares a property at every step of `path`. */
+function schemaHasPath(spec: Dict, schema: unknown, path: string[]): boolean {
+  let node: unknown = schema;
+  for (const segment of path) {
+    const props = flattenSchema(spec, node)["properties"];
+    if (!isDict(props) || !(segment in props)) return false;
+    node = props[segment];
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------- rate limit projection
 
 function rateLimitBlock(resolved: xa.ResolvedOperation): Dict | undefined {
@@ -381,6 +447,7 @@ function buildCapability(
   resolved: xa.ResolvedOperation,
   pathItem: Dict,
   schemasOut: Dict,
+  paging: xa.PagingConvention | undefined,
 ): Capability {
   // `mode` and `entity` are REQUIRED on `Capability` in types.ts (the consumer contract). The
   // reference omits them when unset; here we fail loud instead, so the transform never emits an
@@ -408,17 +475,33 @@ function buildCapability(
 
   const [pathParams, query] = collectParams(spec, resolved.operation, pathItem);
   const body = BODY_METHODS.has(resolved.method) ? collectBody(spec, resolved.operation) : [];
+  applyAcceptsNull(where, resolved.acceptsNull, query, body);
   if (pathParams.length > 0) cap["path_params"] = pathParams;
   if (query.length > 0) cap["query"] = query;
   if (body.length > 0) cap["body"] = body;
 
-  if (resolved.description) cap["guidance"] = [resolved.description];
+  if (resolved.intent) cap["intent"] = resolved.intent;
+  // Authored `x-agents` guidance wins. Without it the resolved description is the one line of
+  // guidance, as before `guidance` could be authored.
+  if (resolved.guidance) cap["guidance"] = resolved.guidance;
+  else if (resolved.description) cap["guidance"] = [resolved.description];
 
   const [status, schema] = successSchema(spec, resolved.operation);
   const [responses, returns] = responsesBlock(spec, resolved.operation, status, schema, schemasOut);
   if (Object.keys(responses).length > 0) cap["responses"] = responses;
   if (returns.length > 0) cap["returns"] = returns;
   else cap["shape"] = "discovered";
+
+  // Paginated: the operation takes the product's page-size parameter AND its success response
+  // carries the product's next-page cursor (root `x-agents.paging`). Both come from the spec,
+  // so nothing is inferred from names the product did not state.
+  if (paging) {
+    const sizeParam = query.find((p) => p.name === paging.size);
+    if (sizeParam && schemaHasPath(spec, schema, paging.cursor)) {
+      cap["paginated"] = true;
+      if (typeof sizeParam.maximum === "number") cap["max_page_size"] = sizeParam.maximum;
+    }
+  }
 
   const rl = rateLimitBlock(resolved);
   if (rl) cap["rate_limit"] = rl;
@@ -446,9 +529,18 @@ function hostFields(root: Dict | undefined, usedHosts: Set<string>): Dict {
   return out;
 }
 
+/** The non-empty strings of a list, trimmed. `[]` for anything that is not a list. */
+function textList(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is string => isNonEmptyStr(x)).map((x) => x.trim());
+}
+
 /**
- * The entity records for every entity an emitted capability uses, keyed by entity name
- * (description + aliases only — the authored enrichment is not here).
+ * The entity records for every entity an emitted capability uses, keyed by entity name.
+ *
+ * From root `x-agents.entities.<name>`: `description` and `aliases`, plus the authored
+ * enrichment when it is there — `title`, `id-convention` (-> `id_convention`), `parents`,
+ * `relations` (each `{entity, via}`) and `key-facts` (-> `key_facts`).
  */
 function entitiesBlock(root: Dict | undefined, usedEntities: Set<string>): Record<string, EntityDoc> {
   const table = xa.rootEntities(root);
@@ -457,15 +549,48 @@ function entitiesBlock(root: Dict | undefined, usedEntities: Set<string>): Recor
     const doc = table[name];
     const rec: Record<string, unknown> = { entity: name };
     if (isDict(doc)) {
+      if (isNonEmptyStr(doc["title"])) rec["title"] = (doc["title"] as string).trim();
       if (isNonEmptyStr(doc["description"])) rec["description"] = (doc["description"] as string).trim();
-      if (Array.isArray(doc["aliases"])) {
-        const aliases = (doc["aliases"] as unknown[]).filter(
-          (a): a is string => typeof a === "string" && a.trim() !== "",
-        );
-        if (aliases.length > 0) rec["aliases"] = aliases;
+      const aliases = textList(doc["aliases"]);
+      if (aliases.length > 0) rec["aliases"] = aliases;
+      if (isNonEmptyStr(doc["id-convention"])) {
+        rec["id_convention"] = (doc["id-convention"] as string).trim();
       }
+      const parents = textList(doc["parents"]);
+      if (parents.length > 0) rec["parents"] = parents;
+      if (Array.isArray(doc["relations"])) {
+        const relations: { entity?: string; via?: string }[] = [];
+        for (const raw of doc["relations"] as unknown[]) {
+          if (!isDict(raw)) continue;
+          const rel: { entity?: string; via?: string } = {};
+          if (isNonEmptyStr(raw["entity"])) rel.entity = raw["entity"].trim();
+          if (isNonEmptyStr(raw["via"])) rel.via = raw["via"].trim();
+          if (rel.entity || rel.via) relations.push(rel);
+        }
+        if (relations.length > 0) rec["relations"] = relations;
+      }
+      const keyFacts = textList(doc["key-facts"]);
+      if (keyFacts.length > 0) rec["key_facts"] = keyFacts;
     }
     out[name] = rec as unknown as EntityDoc;
+  }
+  return out;
+}
+
+/** The `AuthScheme` keys of the registry contract, in the order they are emitted. */
+const AUTH_KEYS = ["type", "in", "name", "scheme", "template", "token_url", "scopes"] as const;
+
+/**
+ * Root `x-agents.auth` as the index's `auth`: how calls to this product sign in. The block is
+ * written in the registry's own `AuthScheme` shape, so its known keys are carried as they are.
+ * `undefined` when unset or without a `type`, which leaves the server's default in force.
+ */
+function authBlock(root: Dict | undefined): Dict | undefined {
+  const auth = isDict(root) ? root["auth"] : undefined;
+  if (!isDict(auth) || !isNonEmptyStr(auth["type"])) return undefined;
+  const out: Dict = {};
+  for (const k of AUTH_KEYS) {
+    if (k in auth && auth[k] !== null && auth[k] !== undefined) out[k] = auth[k];
   }
   return out;
 }
@@ -502,9 +627,15 @@ export function buildIndex(spec: unknown, opts: BuildOptions = {}): CapabilityIn
   const usedEntities = new Set<string>();
   const usedHosts = new Set<string>();
   const schemasOut: Dict = {};
+  const paging = xa.pagingRule(root);
+  if (paging === null) {
+    throw new TransformError(
+      "root x-agents.paging is malformed: it needs `size` (the page-size query parameter) and `cursor` (a JSON path into the response, e.g. /info/next)",
+    );
+  }
   for (const resolved of xa.resolvedOperations(spec, "mcp", true)) {
     const pathItem = pathItems.get(`${resolved.method}\u0000${resolved.path}`) ?? {};
-    const cap = buildCapability(specDict, resolved, pathItem, schemasOut);
+    const cap = buildCapability(specDict, resolved, pathItem, schemasOut, paging);
     capabilities.push(cap);
     if (resolved.entity) usedEntities.add(resolved.entity);
     usedHosts.add(resolved.hostName);
@@ -517,13 +648,24 @@ export function buildIndex(spec: unknown, opts: BuildOptions = {}): CapabilityIn
   const productObj: Record<string, unknown> = {};
   if (isDict(root) && isNonEmptyStr(root["title"])) productObj["title"] = root["title"];
   const info = isDict(spec) ? spec["info"] : undefined;
-  // `summary` is REQUIRED on `ProductIndex` in types.ts; it is the spec's `info.description`.
-  if (!isDict(info) || !isNonEmptyStr(info["description"])) {
+  // `summary` is REQUIRED on `ProductIndex` in types.ts. Root `x-agents.summary` is the text
+  // written for agents; without it the spec's `info.description` stands in.
+  const summary =
+    isDict(root) && isNonEmptyStr(root["summary"])
+      ? root["summary"]
+      : isDict(info) && isNonEmptyStr(info["description"])
+        ? info["description"]
+        : undefined;
+  if (summary === undefined) {
     throw new TransformError(
-      `product ${JSON.stringify(productKey)} has no summary: the spec's info.description is required`,
+      `product ${JSON.stringify(productKey)} has no summary: set root x-agents.summary or the spec's info.description`,
     );
   }
-  productObj["summary"] = (info["description"] as string).trim();
+  productObj["summary"] = summary.trim();
+  const routingTerms = textList(isDict(root) ? root["routing-terms"] : undefined);
+  if (routingTerms.length > 0) productObj["routing_terms"] = routingTerms;
+  const auth = authBlock(root);
+  if (auth) productObj["auth"] = auth;
   Object.assign(productObj, hostFields(root, usedHosts));
   productObj["capabilities"] = capabilities;
   productObj["entities"] = entitiesBlock(root, usedEntities);

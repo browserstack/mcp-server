@@ -136,3 +136,88 @@ describe("x-agents shared resolver", () => {
     ]);
   });
 });
+
+describe("intent and guidance", () => {
+  it("reads intent as trimmed text, with no fallback", () => {
+    expect(xa.intentFor({ intent: " List the widgets of a project. " })).toBe("List the widgets of a project.");
+    // No fallback to the description: an operation without the key has no intent.
+    expect(xa.intentFor({ description: "Lists widgets." })).toBeUndefined();
+    expect(xa.intentFor({ intent: "   " })).toBeUndefined();
+    expect(xa.intentFor({ intent: ["not", "text"] })).toBeUndefined();
+    expect(xa.intentFor(undefined)).toBeUndefined();
+  });
+
+  it("accepts guidance as one string or as a list of strings", () => {
+    expect(xa.guidanceFor({ guidance: " Send the id from a list call. " })).toEqual([
+      "Send the id from a list call.",
+    ]);
+    expect(xa.guidanceFor({ guidance: ["First line.", "  Second line.  "] })).toEqual([
+      "First line.",
+      "Second line.",
+    ]);
+    // Entries that are not non-empty text are dropped; an empty result means "not set".
+    expect(xa.guidanceFor({ guidance: ["Kept.", "", 3, null] })).toEqual(["Kept."]);
+    expect(xa.guidanceFor({ guidance: [] })).toBeUndefined();
+    expect(xa.guidanceFor({ guidance: 7 })).toBeUndefined();
+    expect(xa.guidanceFor({})).toBeUndefined();
+    expect(xa.guidanceFor(undefined)).toBeUndefined();
+  });
+
+  it("accepts guidance split by surface, and keeps the split only when it carries one", () => {
+    expect(
+      xa.guidanceFor({
+        guidance: { shared: ["True everywhere."], local: "Open the file.", remote: ["Ask for a link."] },
+      }),
+    ).toEqual({
+      shared: ["True everywhere."],
+      local: ["Open the file."],
+      remote: ["Ask for a link."],
+    });
+    // Only `shared` lines: the plain list says the same thing.
+    expect(xa.guidanceFor({ guidance: { shared: ["One.", "Two."] } })).toEqual(["One.", "Two."]);
+    // A surface with no usable line is left out; an unknown key is ignored.
+    expect(xa.guidanceFor({ guidance: { remote: ["Only remote."], local: [], other: ["x"] } })).toEqual({
+      remote: ["Only remote."],
+    });
+    expect(xa.guidanceFor({ guidance: { other: ["x"] } })).toBeUndefined();
+  });
+});
+
+describe("accepts-null", () => {
+  it("reads one name or a list of names, and nothing else", () => {
+    expect(xa.acceptsNullFor({ "accepts-null": " parentId " })).toEqual(["parentId"]);
+    expect(xa.acceptsNullFor({ "accepts-null": ["parentId", "data.auth", "", 3] })).toEqual(["parentId", "data.auth"]);
+    expect(xa.acceptsNullFor({ "accepts-null": true })).toEqual([]);
+    expect(xa.acceptsNullFor({})).toEqual([]);
+    expect(xa.acceptsNullFor(undefined)).toEqual([]);
+  });
+});
+
+describe("paging", () => {
+  it("reads the product's page-size parameter and the cursor's path in the response", () => {
+    expect(xa.pagingRule({ paging: { size: " limit ", cursor: "/info/next" } })).toEqual({
+      size: "limit",
+      cursor: ["info", "next"],
+    });
+    expect(xa.pagingRule({ paging: { size: "per_page", cursor: "/next" } })).toEqual({ size: "per_page", cursor: ["next"] });
+  });
+
+  it("is undefined when the product declares no paging", () => {
+    expect(xa.pagingRule({})).toBeUndefined();
+    expect(xa.pagingRule(undefined)).toBeUndefined();
+  });
+
+  it("is null, not undefined, when the block is there but unusable", () => {
+    for (const paging of [
+      "limit",
+      {},
+      { size: "limit" },
+      { cursor: "/info/next" },
+      { size: "limit", cursor: "info.next" }, // not written as a path
+      { size: "limit", cursor: "/info//next" },
+      { size: "", cursor: "/next" },
+    ]) {
+      expect(xa.pagingRule({ paging })).toBeNull();
+    }
+  });
+});

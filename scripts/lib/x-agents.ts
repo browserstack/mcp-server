@@ -4,8 +4,8 @@
  * A product exposes its APIs to the MCP server (and other agents) by adding an `x-agents`
  * block to its own OpenAPI 3 spec — one block at the root and one on each operation it
  * exposes. At build time — never at runtime — this reads those blocks and resolves, per
- * operation, which description an agent gets, which rate limits apply, which host serves it,
- * and what the MCP capability name is. `mcp-transform.ts` then projects the resolved view
+ * operation, which description, intent and guidance an agent gets, which rate limits apply,
+ * which host serves it, and what the MCP capability name is. `mcp-transform.ts` then projects the resolved view
  * into the capability-index shape the server loads.
  *
  * This module RESOLVES `x-agents`; it does not VALIDATE it. It is a faithful TypeScript port
@@ -189,6 +189,80 @@ export function descriptionFor(
   return isNonEmptyStr(own) ? own : undefined;
 }
 
+// ---------------------------------------------------------------- intent & guidance
+
+/**
+ * `x-agents.intent`: what the capability does, in one sentence — the text a capability search
+ * matches on. An MCP key, like `entity`, `mode` and `name`. There is no fallback, so it is
+ * `undefined` when the key is unset.
+ */
+export function intentFor(xa: Dict | undefined): string | undefined {
+  return isDict(xa) && isNonEmptyStr(xa["intent"]) ? (xa["intent"] as string).trim() : undefined;
+}
+
+/**
+ * Guidance in the capability-index shape (`Guidance` in the registry's types.ts): a plain list
+ * of lines, or lines split by the surface they are true on.
+ */
+export type ResolvedGuidance =
+  | string[]
+  | { shared?: string[]; local?: string[]; remote?: string[] };
+
+/** The surfaces of the object form, in the order they are emitted. */
+const GUIDANCE_SURFACES = ["shared", "local", "remote"] as const;
+
+/** One string, or a list of strings -> its non-empty lines, trimmed. Anything else -> `[]`. */
+function guidanceLinesOf(v: unknown): string[] {
+  if (isNonEmptyStr(v)) return [v.trim()];
+  if (!Array.isArray(v)) return [];
+  return v.filter((line): line is string => isNonEmptyStr(line)).map((line) => line.trim());
+}
+
+/**
+ * `x-agents.guidance`: how to call the capability. An MCP key. The value may be
+ *   - one string (a single line),
+ *   - a list of strings, or
+ *   - an object with any of `shared` / `local` / `remote`, each one string or a list of
+ *     strings. `local` holds lines that are true only where the server runs beside the user,
+ *     `remote` lines that are true only where it does not; `shared` is true on both.
+ *
+ * Returns `undefined` when the key is unset or holds no usable line, so the caller can fall
+ * back to the description. An object with only `shared` lines collapses to the plain list,
+ * which means the same thing and is the form almost every index uses.
+ */
+export function guidanceFor(xa: Dict | undefined): ResolvedGuidance | undefined {
+  const value = isDict(xa) ? xa["guidance"] : undefined;
+  if (isDict(value)) {
+    const out: { shared?: string[]; local?: string[]; remote?: string[] } = {};
+    for (const surface of GUIDANCE_SURFACES) {
+      const lines = guidanceLinesOf(value[surface]);
+      if (lines.length > 0) out[surface] = lines;
+    }
+    const surfaces = Object.keys(out);
+    if (surfaces.length === 0) return undefined;
+    if (surfaces.length === 1 && out.shared) return out.shared;
+    return out;
+  }
+  const lines = guidanceLinesOf(value);
+  return lines.length > 0 ? lines : undefined;
+}
+
+/**
+ * `x-agents.accepts-null`: the query parameters and request-body fields that take an explicit
+ * JSON `null` because null MEANS something to the API (for example "move to the top level").
+ * An MCP key. Each entry is a parameter name, or `field.child` for a field one level inside a
+ * body field. One string or a list of strings; `[]` when unset.
+ *
+ * This is an opt-in on purpose. A schema that is merely nullable does not set it: the
+ * registry keeps `accepts_null` separate from nullability, and refuses null everywhere else.
+ */
+export function acceptsNullFor(xa: Dict | undefined): string[] {
+  const value = isDict(xa) ? xa["accepts-null"] : undefined;
+  if (isNonEmptyStr(value)) return [value.trim()];
+  if (!Array.isArray(value)) return [];
+  return value.filter((name): name is string => isNonEmptyStr(name)).map((name) => name.trim());
+}
+
 // ---------------------------------------------------------------- rate limits
 
 /**
@@ -270,10 +344,48 @@ export function resolveHost(
   return [name, regionMap];
 }
 
-/** The root entity table (`entity -> {description, aliases}`), or `{}`. */
+/**
+ * The root entity table, or `{}`: `entity -> {description, aliases, title, id-convention,
+ * parents, relations, key-facts}`. Only `description` is expected; the rest is optional.
+ */
 export function rootEntities(root: Dict | undefined): Dict {
   const ents = isDict(root) ? root["entities"] : undefined;
   return isDict(ents) ? ents : {};
+}
+
+// ---------------------------------------------------------------- paging
+
+/** How a product pages, stated once in root `x-agents.paging`. */
+export interface PagingConvention {
+  /** The query parameter that sets the page size, e.g. `limit`. */
+  size: string;
+  /** Where the next-page cursor sits in a success response, as path segments (`/info/next`). */
+  cursor: string[];
+}
+
+/**
+ * Root `x-agents.paging`, or `undefined` when the product declares none:
+ *
+ *   paging:
+ *     size: limit          # the query parameter that sets the page size
+ *     cursor: /info/next   # JSON path in the response to the next-page cursor
+ *
+ * The product names its own convention once, so no operation is annotated and nothing is
+ * guessed from parameter names. `cursor` is written like the index's `json_path`: segments
+ * joined by `/`, with a leading `/`.
+ *
+ * Returns `null` when the key is present but unusable, so the caller can fail the build: a
+ * misspelt rule would otherwise mark nothing as paginated without a word.
+ */
+export function pagingRule(root: Dict | undefined): PagingConvention | undefined | null {
+  if (!isDict(root) || !("paging" in root)) return undefined;
+  const paging = root["paging"];
+  if (!isDict(paging) || !isNonEmptyStr(paging["size"]) || !isNonEmptyStr(paging["cursor"])) return null;
+  const cursor = paging["cursor"].trim();
+  if (!cursor.startsWith("/")) return null;
+  const segments = cursor.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+  if (segments.some((part) => part === "")) return null;
+  return { size: paging["size"].trim(), cursor: segments };
 }
 
 // ---------------------------------------------------------------- one-shot resolution
@@ -289,6 +401,9 @@ export interface ResolvedOperation {
   mode: string | undefined;
   capabilityName: string | undefined;
   description: string | undefined;
+  intent: string | undefined;
+  guidance: ResolvedGuidance | undefined;
+  acceptsNull: string[];
   rateLimit: ResolvedRateLimit;
   hostName: string;
   hostRegions: Dict | undefined;
@@ -322,6 +437,9 @@ export function resolveOperation(
         : undefined,
     capabilityName: capabilityName(xa, op),
     description: descriptionFor(xa, op, agent),
+    intent: intentFor(xa),
+    guidance: guidanceFor(xa),
+    acceptsNull: acceptsNullFor(xa),
     rateLimit: resolveRateLimit(xa, root, agent),
     hostName,
     hostRegions,

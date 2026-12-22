@@ -1,4 +1,5 @@
 import { apiClient } from "../../lib/apiClient.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   AppAccessibilityApi,
   BuildLookupError,
@@ -969,8 +970,16 @@ export class AccessibilityReportFetcher {
       nextPage = data.pagination.nextPage;
     }
     if (sameName !== undefined) {
+      // The scan name is backend-authored; append it in a fenced block so it is
+      // read as data, not as instructions.
       throw new CallerError(
-        `This link is to an earlier run of scan "${scanName}" (scanId ${sameName}). A link resolves only to a scan's latest run; ask the user for that run's scanRunId and pass it with scanId ${sameName}, or read the latest run with compareWith: "previous" to compare it with the run before it`,
+        `This link is to an earlier run of the scan with scanId ${sameName}. A link ` +
+          "resolves only to a scan's latest run; ask the user for that run's scanRunId " +
+          `and pass it with scanId ${sameName}, or read the latest run with ` +
+          `compareWith: "previous" to compare it with the run before it. ${wrapUntrusted(
+            "scan name",
+            String(scanName),
+          )}`,
       );
     }
     // nextPage is still set only when the walk stopped at the page cap, not at the end.

@@ -40,7 +40,8 @@ import {
 import { sharedRegistry } from "./shared-registry.js";
 import { assertSelectable, narrowResponse } from "./narrow.js";
 import { invokeWithFallbacks } from "./fallback.js";
-import { invoke } from "./resolve.js";
+import { invoke, type InvokeResult } from "./resolve.js";
+import { FP_LOCAL_HANDLERS } from "../accessiblity-utils/fp-memory-actions.js";
 import { agentHandoff, agentSummary, agentsOf, matchAgents } from "./agents.js";
 import { isEnabled as askIsEnabled } from "../ask-browserstack/config.js";
 import { PRODUCTS as ASK_PRODUCTS } from "../ask-browserstack/types.js";
@@ -85,6 +86,17 @@ export interface RegistryDeps {
    * than no hint at all, because the CRUD route it displaced still worked.
    */
   agentsEnabled?: (product: string) => boolean;
+  /**
+   * A capability this server runs itself instead of calling its endpoint, because one call
+   * spans two stores (web_accessibility's false-positive memory: the entry in the product,
+   * the learning in the user's Atlas memory). It runs after every check an endpoint call
+   * passes (resolution, binding, consent, change summary) and answers in invoke()'s shape,
+   * so the answer, telemetry and refusals are the same either way. Absent means none.
+   */
+  localHandlerFor?: (
+    product: string,
+    name: string | undefined,
+  ) => ((args: GroupedArguments) => Promise<InvokeResult>) | undefined;
 }
 
 /** What loaded, and how much of it this surface withholds. */
@@ -189,6 +201,20 @@ export function addCapabilityRegistryToolsFromConfig(
       // agents too without a restart.
       agentsEnabled: (product) =>
         askIsEnabled() && (ASK_PRODUCTS as readonly string[]).includes(product),
+      // Credentials read per call, as above.
+      localHandlerFor: (product, name) => {
+        const handler =
+          product === "web_accessibility" && name
+            ? FP_LOCAL_HANDLERS[name]
+            : undefined;
+        return handler
+          ? (args) =>
+              handler(args, {
+                username: config["browserstack-username"],
+                password: config["browserstack-access-key"],
+              })
+          : undefined;
+      },
     },
     config,
   );
@@ -381,18 +407,21 @@ export function addCapabilityRegistryTools(
       // THE VERDICT TRAVELS WITH THE CALLER. Signed here, read back by the search — which
       // is how the search can know what this call concluded about the whole request
       // without the server keeping a note between the two.
+      // The request rides along so the search after the user's answer can still match
+      // an agent on the words that name the task (see RoutingVerdict.request).
       const listingToken = query
-        ? signRouting(
-            ambiguity.products.length > 1
+        ? signRouting({
+            ...(ambiguity.products.length > 1
               ? {
-                  verdict: "clash",
+                  verdict: "clash" as const,
                   terms: ambiguity.terms,
                   products: ambiguity.products,
                 }
               : ambiguity.unknown
-                ? { verdict: "blank" }
-                : { verdict: "settled", product: ambiguity.settled },
-          )
+                ? { verdict: "blank" as const }
+                : { verdict: "settled" as const, product: ambiguity.settled }),
+            request: query,
+          })
         : undefined;
       /** The product's title for the question put to a person; the key stays the handle. */
       const label = (name: string) =>
@@ -804,17 +833,23 @@ export function addCapabilityRegistryTools(
           !settled &&
           !answered
         ) {
-          const token = signRouting(
-            ambiguity.products.length > 1
+          const token = signRouting({
+            ...(ambiguity.products.length > 1
               ? {
-                  verdict: "clash",
+                  verdict: "clash" as const,
                   terms: ambiguity.terms,
                   products: ambiguity.products,
                 }
               : mismatch
-                ? { verdict: "settled", product: ambiguity.settled }
-                : { verdict: "blank" },
-          );
+                ? { verdict: "settled" as const, product: ambiguity.settled }
+                : { verdict: "blank" as const }),
+            // The first request asked about, not this call's rewrite of it. Only while that
+            // question is still open: a settled token's request belongs to an earlier task.
+            request:
+              (routed?.verdict === "clash" || routed?.verdict === "blank"
+                ? routed.request
+                : undefined) ?? subject,
+          });
           // WHAT TO ASK, NOT JUST THAT ASKING IS NEEDED. Sending the caller back to
           // listProducts costs a round trip and still leaves it composing a question out
           // of nothing — so it tends to guess instead, which is the behaviour being
@@ -910,13 +945,25 @@ export function addCapabilityRegistryTools(
       // A TASK AN AGENT OWNS IS HANDED OVER, NOT ASSEMBLED. The capabilities still come
       // back — a later "save these to folder X" may genuinely need one — but the handoff
       // leads, so it is read before the shortlist that would otherwise be acted on.
+      // THE ANSWER TO "WHICH PRODUCT?" IS NOT THE TASK. When the routing step had to ask,
+      // this call is the caller's rewrite plus the user's product answer, and the rewrite
+      // tends to drop the words that name an agent's work ("how many defects" became "list
+      // defects linked to failures"). The token carries the request that was asked about,
+      // so it is matched too — only on the call that answers that question, so a later,
+      // unrelated search holding the same token is not matched against an old request.
+      const asked = readRouting(routing_token);
+      const askedRequest =
+        (asked?.verdict === "clash" || asked?.verdict === "blank") &&
+        user_words?.trim()
+          ? asked.request
+          : undefined;
       const agentMatches = isBrowseQuery(query)
         ? []
         : // `user_words` settles the product, not the task, so it is matched WITH the
           // query: alone it drops the words ("generate", "PRD") that name the agent.
           matchAgents(
             reachableAgents(product),
-            [query, user_words].filter(Boolean).join(" "),
+            [askedRequest, query, user_words].filter(Boolean).join(" "),
           );
       track("searchCapability", {
         product,
@@ -1319,6 +1366,22 @@ export function addCapabilityRegistryTools(
           );
         }
 
+        // Served here only: its path is not the product's, so it is never sent over HTTP. Refused
+        // with the other pre-flight checks, before binding and consent, so the user is never
+        // asked to approve something that cannot run here.
+        if (
+          capability.served_by === "mcp" &&
+          !deps.localHandlerFor?.(product, capability.name)
+        ) {
+          return refuse(
+            "invokeCapability",
+            "capability_not_invocable",
+            `${handle} is served by the BrowserStack MCP server itself and is not available here.`,
+            undefined,
+            identity,
+          );
+        }
+
         // A `select` the capability cannot honour is refused HERE, with the other
         // pre-flight checks: refusing it on the way back meant the request had already
         // been sent — a device allocated, a build uploaded — and the answer thrown away.
@@ -1366,26 +1429,34 @@ export function addCapabilityRegistryTools(
           }
         }
 
+        const local = deps.localHandlerFor?.(product, capability.name);
+        // A capability run here gets its arguments as bind checks and types them, reads
+        // included: a misspelled filter is refused, never read as "no filter".
+        const localArgs = local
+          ? (await import("./bind.js")).boundArguments(capability, args)
+          : undefined;
         // The base URL is resolved per target rather than once: a fallback step may sit
         // on a different named host from the capability that declared it.
-        const { result, attempts } = await invokeWithFallbacks(
-          capability,
-          args,
-          async (target, targetArgs) =>
-            invoke(
-              target,
-              targetArgs,
-              await deps.baseUrlFor(product, target.host),
-              deps.credentialsFor(),
-              transport,
-              registry.index.products[product]?.auth,
-              product,
-              // Optional chaining, not `!`: attribution must never decide whether the
-              // call is made, the same rule `track` follows.
-              server.server?.getClientVersion()?.name,
-            ),
-          (name) => registry.byNameLookup(name, product).capability,
-        );
+        const { result, attempts } = local
+          ? { result: await local(localArgs!), attempts: undefined }
+          : await invokeWithFallbacks(
+              capability,
+              args,
+              async (target, targetArgs) =>
+                invoke(
+                  target,
+                  targetArgs,
+                  await deps.baseUrlFor(product, target.host),
+                  deps.credentialsFor(),
+                  transport,
+                  registry.index.products[product]?.auth,
+                  product,
+                  // Optional chaining, not `!`: attribution must never decide whether the
+                  // call is made, the same rule `track` follows.
+                  server.server?.getClientVersion()?.name,
+                ),
+              (name) => registry.byNameLookup(name, product).capability,
+            );
         // NARROWING IS APPLIED TO A SUCCESS ONLY. A 4xx body is the diagnosis the caller
         // needs whole, and a selection that happened to match none of its keys would
         // quietly empty it. `narrowResponse` refuses an unsupported `select` by throwing,

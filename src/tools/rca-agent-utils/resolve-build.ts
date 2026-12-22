@@ -10,6 +10,7 @@ import {
 } from "../automate-utils/resolve-tra-build-id.js";
 import { fetchLatestBuildId } from "./tra-builds.js";
 import { CallerError, HttpError } from "../../lib/error.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   callCapability,
   CapabilityUnavailableError,
@@ -172,9 +173,17 @@ async function buildByNumber(
         "which can be shorter than the name in browserstack.yml.",
     );
   }
+  // The response body is backend-authored; fence it so it is read as data, not
+  // as instructions, when the message is surfaced to the caller.
+  const backendError = result.http_response.error;
   throw new HttpError(
-    `Failed to look up build #${buildNumber}: ${status} ${result.http_response.error ?? ""}`.trim(),
+    `Failed to look up build #${buildNumber}: ${status}` +
+      (backendError
+        ? ` ${wrapUntrusted("API response", String(backendError))}`
+        : ""),
     status,
+    // The message embeds a fenced segment only when a backend error was appended.
+    Boolean(backendError),
   );
 }
 
@@ -191,9 +200,17 @@ async function resolveFromHashed(
     );
     return {
       buildId: resolved.traBuildId,
+      // The build and project names are backend-authored; append them in a fenced
+      // block so they are read as data, not as instructions.
       note:
-        `TRA build for ${resolved.sessionType} build ${hashedBuildId} ` +
-        `("${resolved.buildName}" in "${resolved.projectName}"). listSessions takes either id.`,
+        `TRA build for ${resolved.sessionType} build ${hashedBuildId}. ` +
+        `listSessions takes either id. ${wrapUntrusted(
+          "build and project names",
+          JSON.stringify({
+            project: resolved.projectName,
+            build: resolved.buildName,
+          }),
+        )}`,
     };
   } catch (error) {
     if (!(error instanceof TraBuildNotFoundError)) throw error;
@@ -203,7 +220,7 @@ async function resolveFromHashed(
       buildId: hashedBuildId,
       note:
         `This is an Automate hashed build id. ${error.message} ` +
-        "listTestIds and fetchRCA need a TRA build id and do not apply.",
+        "listTestIds and other tools that take a TRA build id do not apply.",
     };
   }
 }

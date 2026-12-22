@@ -61,7 +61,7 @@ describe("telemetry by the account's region", () => {
     });
   });
 
-  it.each(["eu", "in"])(
+  it.each(["eu", "uk", "in", "au"])(
     "drops free text but keeps usage fields for a %s account",
     (region) => {
       withAccountRegion(region as any, () =>
@@ -94,7 +94,7 @@ describe("telemetry by the account's region", () => {
     },
   );
 
-  it.each(["eu", "in"])(
+  it.each(["eu", "uk", "in", "au"])(
     "drops the error text of a returned failure for a %s account",
     async (region) => {
       await withAccountRegion(region as any, () =>

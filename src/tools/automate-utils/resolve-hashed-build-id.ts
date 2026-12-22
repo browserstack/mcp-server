@@ -1,4 +1,4 @@
-import { HttpError } from "../../lib/error.js";
+import { CallerError, HttpError } from "../../lib/error.js";
 import { SessionType } from "../../lib/constants.js";
 import { getBrowserStackAuth } from "../../lib/get-auth.js";
 import { BrowserStackConfig } from "../../lib/types.js";
@@ -7,6 +7,7 @@ import logger from "../../logger.js";
 import { extractTestIds } from "../rca-agent-utils/get-failed-test-id.js";
 import { TestRun } from "../rca-agent-utils/types.js";
 import { getRegionalHost, sessionApiHost } from "../../lib/regional-host.js";
+import { rcaRoute } from "../ask-browserstack/agent-tools.js";
 
 // Automate build ids are hex; TRA build ids are base-36 (older ones UUIDs). A TRA
 // id can be all hex by chance, so hex only means "probably Automate".
@@ -38,12 +39,13 @@ export function otherSessionType(sessionType: SessionType): SessionType {
     : SessionType.Automate;
 }
 
-export class NoSessionsError extends Error {
+/** A build that never had sessions to list: the build's own kind, so the caller's. */
+export class NoSessionsError extends CallerError {
   constructor(buildId: string) {
     super(
       `TRA build "${buildId}" has no BrowserStack sessions: its results were uploaded ` +
         "(e.g. a JUnit report), so it has no Automate sessions, logs or video. " +
-        "Use listTestIds and fetchRCA for this build instead.",
+        `Use ${rcaRoute()} for this build instead.`,
     );
     this.name = "NoSessionsError";
   }

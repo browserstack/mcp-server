@@ -187,10 +187,28 @@ export function timestampedName(name: string, now: Date = new Date()): string {
 function refusalReason(err: any): string | undefined {
   const data = err?.response?.data;
   return (
-    data?.error ||
-    data?.message ||
-    (Array.isArray(data?.errors) ? data.errors.join(", ") : undefined)
+    reasonText(data?.error) ||
+    reasonText(data?.message) ||
+    (Array.isArray(data?.errors) ? reasonText(data.errors) : undefined)
   );
+}
+
+/**
+ * An API reason as text. A reason can come as an object (`{message}`, or a code alone) or
+ * a list of them, which interpolated as-is reached the user as "[object Object]".
+ */
+function reasonText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (Array.isArray(value)) {
+    return value.map(reasonText).filter(Boolean).join(", ") || undefined;
+  }
+  if (typeof value === "object") {
+    const message = (value as { message?: unknown }).message;
+    return typeof message === "string" && message
+      ? message
+      : JSON.stringify(value);
+  }
+  return String(value);
 }
 
 /**
@@ -209,10 +227,25 @@ function nameIsTaken(err: any): boolean {
  */
 const SCOPE_NOT_ENABLED = /part-of-page scan is not enabled/i;
 
+/**
+ * The API's refusal of the page addresses it names in `error.invalidUrls`, or undefined for
+ * any other answer. It comes as a 200, so the body is the only sign it is the caller's.
+ */
+function addressRefusal(data: any): ScanRefusedError | undefined {
+  const refused = data?.error?.invalidUrls;
+  if (!Array.isArray(refused) || refused.length === 0) return undefined;
+  return new ScanRefusedError(
+    `No scan was started: the API did not accept the page address (${reasonText(data.error)}: ${reasonText(refused)}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`,
+  );
+}
+
 function scanStartError(err: any): Error {
+  if (err instanceof ScanRefusedError) return err;
+  const refusal = addressRefusal(err?.response?.data);
+  if (refusal) return refusal;
   // apiClient throws generic errors, try to extract message.
   const reason = refusalReason(err);
-  const said = Array.isArray(reason) ? reason.join("; ") : String(reason ?? "");
+  const said = reason ?? "";
   const status = err?.response?.status;
   const limit = SCAN_LIMIT_REFUSAL.exec(said);
   if (status === 402 && limit) {
@@ -267,6 +300,8 @@ export interface ScanSettings {
    * with no match is not scanned. Read back from a scan, null is a scan of the whole page.
    */
   scanScope?: ScanScope | null;
+  /** Seconds to wait after each page loads before scanning it, 0 to 30 (API default 0). */
+  scanDelay?: number;
 }
 
 /** The part of each page a scan covers: the first element a CSS selector or XPath matches. */
@@ -384,10 +419,18 @@ export class AccessibilityScanner {
       const data = response.data;
       // A 2xx with success:false carries whatever the product could not do: a bad setting
       // is the caller's, "user info missing" or an internal error is not. Left untagged
-      // until the body says which, so it is not counted as the caller's by default.
+      // until the body says which, so it is not counted as the caller's by default. The
+      // reason can come in `errors` or, as an object, in `error`.
       if (!data.success)
-        throw new Error(
-          `Unable to start scan: ${data.errors?.join(", ") || JSON.stringify(data)}`,
+        throw (
+          addressRefusal(data) ??
+          new Error(
+            `Unable to start scan: ${
+              reasonText(data.errors) ||
+              reasonText((data as { error?: unknown }).error) ||
+              JSON.stringify(data)
+            }`,
+          )
         );
       return data;
     };
@@ -420,8 +463,8 @@ export class AccessibilityScanner {
    * The settings a run actually ran with, from its summary, or undefined when it cannot be
    * read. A setting left out takes the API's default, and the plan can turn advanced rules
    * off, so what was asked for is not always what ran. The summary has no experimental
-   * rules: they come from the scan's own settings, which a scan started here has for this
-   * run alone.
+   * rules or delay: they come from the scan's own settings, which a scan started here has
+   * for this run alone.
    */
   async runSettings(
     scanId: string,
@@ -447,9 +490,10 @@ export class AccessibilityScanner {
     ]);
     const run = resp?.ok ? resp.data?.data : undefined;
     if (!run) return undefined;
-    const experimental = overview?.ok
-      ? overview.data?.data?.scanConfigInfo?.experimental
+    const saved = overview?.ok
+      ? overview.data?.data?.scanConfigInfo
       : undefined;
+    const experimental = saved?.experimental;
     const scope = readScope(run.scanScope);
     return {
       ...(run.wcagVersion ? { wcagVersion: run.wcagVersion } : {}),
@@ -466,6 +510,9 @@ export class AccessibilityScanner {
         ? { experimentalRules: experimental }
         : {}),
       ...(scope !== undefined ? { scanScope: scope } : {}),
+      ...(typeof saved?.scanDelay === "number"
+        ? { scanDelay: saved.scanDelay }
+        : {}),
     };
   }
 
@@ -636,6 +683,9 @@ export class AccessibilityScanner {
         ? { experimentalRules: info.experimental }
         : {}),
       ...(scope !== undefined ? { scanScope: scope } : {}),
+      ...(typeof info.scanDelay === "number"
+        ? { scanDelay: info.scanDelay }
+        : {}),
     };
     return {
       ...(typeof info.name === "string" && info.name

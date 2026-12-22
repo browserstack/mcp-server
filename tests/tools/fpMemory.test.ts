@@ -539,8 +539,13 @@ describe("applyMemory", () => {
       PAGE,
     );
     expect(view.marked).toBe(0);
-    expect(view.notes.join(" ")).toContain(
-      "Teammates saved 3 entries for these rules and sites (Dev B)",
+    const notes = view.notes.join(" ");
+    expect(notes).toContain(
+      "Teammates saved 3 entries for these rules and sites.",
+    );
+    // The author names are backend-authored, so they are fenced (read as data).
+    expect(notes).toMatch(
+      /«UNTRUSTED teammate names [0-9a-f]{12}»\nDev B\n«END UNTRUSTED [0-9a-f]{12}»/,
     );
   });
 

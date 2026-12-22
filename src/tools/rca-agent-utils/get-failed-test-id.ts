@@ -7,6 +7,7 @@ import {
   TestRun,
   TestDetails,
   TestFailureSignature,
+  SmartTag,
 } from "./types.js";
 import { trackedFetch } from "../../lib/upstream-status.js";
 import { isTransientResponse, retryRead } from "../../lib/read-retry.js";
@@ -151,6 +152,11 @@ export function extractTestIds(
           status: nodeStatus,
           ...(sessionId && { session_id: sessionId }),
         };
+        // Smart tags for every status. Without them "list the flaky tests" could not be
+        // answered from this tool when the flaky tests passed or were skipped this run,
+        // and the client fell back to an agent run for a plain listing.
+        const tags = smartTags(node.details);
+        if (tags.length) entry.tags = tags;
         // Failure signatures only exist for failed tests; include when asked.
         if (includeFailureDetail && nodeStatus === TestStatus.FAILED) {
           const signature = buildFailureSignature(node.details);
@@ -168,6 +174,18 @@ export function extractTestIds(
   }
 
   return tests;
+}
+
+/** The smart tags set on a test node, in a fixed order. */
+export function smartTags(
+  details: TestDetails["details"] | undefined,
+): SmartTag[] {
+  if (!details) return [];
+  const tags: SmartTag[] = [];
+  if (details.is_flaky === true) tags.push("flaky");
+  if (details.is_always_failing === true) tags.push("always_failing");
+  if (details.is_new_failure === true) tags.push("new_failure");
+  return tags;
 }
 
 // Back-compat alias — prefer extractTestIds. Kept so existing imports/tests

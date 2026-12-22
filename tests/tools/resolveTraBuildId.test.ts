@@ -87,8 +87,10 @@ describe("resolveTraBuildIdFromHashed", () => {
       sessionType: SessionType.Automate,
     });
 
+    // The backend build name is still surfaced, but inside an untrusted block so
+    // it is read as data, not as instructions.
     await expect(resolveTraBuildIdFromHashed(HASHED, config)).rejects.toThrow(
-      /is not the latest TRA build named "nightly-42"/,
+      /is not the latest TRA build for that project and build name.*«UNTRUSTED build and project names [0-9a-f]{12}».*nightly-42/s,
     );
     // One session read and one latest lookup: no walk over older builds.
     const urls = (apiClient.get as Mock).mock.calls.map(([req]) => req.url);

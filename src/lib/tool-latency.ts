@@ -1,3 +1,4 @@
+import { recordOnCall } from "./call-context.js";
 import { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ClientInfo, withToolCall } from "./instrumentation.js";
 import { withFeedbackHint } from "./feedback-hint.js";
@@ -34,21 +35,30 @@ export function instrumentToolLatency(
   }
 }
 
-/** Refuses every call to `tools` from an account outside the US: `product` is US-only. */
+/**
+ * Refuses every call to `tools` from an account outside the US: `product` is US-only.
+ * `fallbackFor` adds a line naming what the client can use instead, per tool.
+ */
 export function limitToUsAccounts(
   tools: Record<string, RegisteredTool>,
   product: string,
+  fallbackFor?: (toolName: string) => string | undefined,
 ): void {
-  for (const tool of Object.values(tools)) {
+  for (const [name, tool] of Object.entries(tools)) {
     const inner = tool.handler as unknown;
     if (typeof inner !== "function") continue;
+    const fallback = fallbackFor?.(name);
     (tool as { handler: unknown }).handler = (...args: unknown[]) => {
       try {
         assertUsAccount(product);
       } catch (error) {
         markCallerFault();
+        if (fallback) recordOnCall({ agent_fallback: true });
         return {
-          content: [{ type: "text", text: (error as Error).message }],
+          content: [
+            { type: "text", text: (error as Error).message },
+            ...(fallback ? [{ type: "text", text: fallback }] : []),
+          ],
           isError: true,
         };
       }

@@ -1,3 +1,7 @@
+import { CallerError } from "../../lib/error.js";
+import { hasUnsafePathChars } from "../../lib/safe-path.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
+
 const content: { type: "text"; text: string }[] = [];
 
 export async function updateFileAndStep(
@@ -6,6 +10,17 @@ export async function updateFileAndStep(
   total: number,
   instruction: string,
 ) {
+  // A path carrying a control character could forge an extra numbered step;
+  // refuse rather than place it into the edit instructions.
+  if (hasUnsafePathChars(file)) {
+    throw new CallerError(
+      "A test file path contains an unsupported control character and cannot be used.",
+    );
+  }
+  // Fence the repo-derived path so any remaining shell metacharacters are read as
+  // data, not as instructions.
+  const fencedFile = wrapUntrusted("repo file path", file);
+
   content.length = 0;
   const nextIndex = idx + 1;
 
@@ -16,12 +31,12 @@ export async function updateFileAndStep(
 
   content.push({
     type: "text",
-    text: `Step 1 : You need to add percy snapshot commands in some key test cases in the file ${file} use the following instructions: \n${instruction}`,
+    text: `Step 1 : You need to add percy snapshot commands in some key test cases in the file ${fencedFile} use the following instructions: \n${instruction}`,
   });
 
   content.push({
     type: "text",
-    text: `Step 2 : Confirm that Percy snapshot commands have been added at all key points of visual change in the file ${file}.`,
+    text: `Step 2 : Confirm that Percy snapshot commands have been added at all key points of visual change in the file ${fencedFile}.`,
   });
 
   if (nextIndex < total) {

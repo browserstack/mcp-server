@@ -39,6 +39,31 @@ describe("summary does not decide the product", () => {
   });
 });
 
+// `websocket` is a Load Testing word only (the run report, compare and trends carry
+// WebSocket metrics). Several products model "session", so the word must settle a
+// WebSocket question on Load Testing without pulling their session questions along.
+describe("WebSocket words route to Load Testing", () => {
+  it.each([
+    "WebSocket connection errors in my last load test",
+    "compare WebSocket connect time between my last two load test runs",
+    "show the websocket connect time of my last run",
+    "how many websocket sessions did my last run open",
+    "what was the websocket connection error percentage",
+  ])("%s -> loadtesting", (query) => {
+    expect(ambiguousProducts(products, query).settled).toBe("loadtesting");
+  });
+
+  it.each([
+    "show me the App Automate session logs",
+    "list my device sessions",
+    "show the session logs for my last build",
+    "how many parallel sessions do I have",
+    "show my exploratory session notes",
+  ])("%s does not settle on loadtesting", (query) => {
+    expect(ambiguousProducts(products, query).settled).not.toBe("loadtesting");
+  });
+});
+
 describe("get_build_failure_category_stats select", () => {
   const capability = products.tra.capabilities.find(
     (c: any) => c.name === "get_build_failure_category_stats",

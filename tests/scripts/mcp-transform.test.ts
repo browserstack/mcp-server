@@ -2,8 +2,10 @@
  * Tests for the build-time MCP transformer (scripts/lib/mcp-transform.ts).
  *
  * Ported from the reference transformer's Python test suite, plus:
- *  - a byte-for-byte parity check against the committed oracle (`synth-index.expected.json`),
- *    which was produced by the reference Python transformer on the same fixture spec; and
+ *  - a byte-for-byte check against the committed golden file (`synth-index.expected.json`). It
+ *    began as the reference Python transformer's output on the same fixture spec; the one
+ *    addition since is the per-entity `capabilities` list, which this transformer derives and
+ *    the reference does not emit; and
  *  - a round-trip that loads the generated index through `CapabilityRegistry` and resolves its
  *    `$schema` references, so a dangling reference fails the test.
  */
@@ -298,7 +300,7 @@ paths:
 `;
 
 describe("mcp-transform build", () => {
-  it("reproduces the reference Python output byte-for-byte", () => {
+  it("reproduces the committed golden output byte-for-byte", () => {
     const got = JSON.stringify(build(loadSpecFile(SPEC_PATH)), null, 2);
     const expected = readFileSync(EXPECTED_PATH, "utf8").replace(/\n$/, "");
     expect(got).toBe(expected);
@@ -506,6 +508,7 @@ x-agents:
         parents: ["project"],
         relations: [{ entity: "project", via: "projectId" }, { via: "ownerId" }],
         key_facts: ["A widget keeps no history."],
+        capabilities: ["list_widgets"],
       });
     });
 
@@ -514,7 +517,11 @@ x-agents:
       expect(p["summary"]).toBe("a guided spec");
       expect("routing_terms" in p).toBe(false);
       expect("auth" in p).toBe(false);
-      expect((p["entities"] as Record<string, unknown>)["widget"]).toEqual({ entity: "widget", description: "A widget." });
+      expect((p["entities"] as Record<string, unknown>)["widget"]).toEqual({
+        entity: "widget",
+        description: "A widget.",
+        capabilities: ["create_widget", "get_widget", "list_widgets", "upload_widget_file"],
+      });
     });
 
     it("loads through the registry with the product auth and routing terms in place", () => {
@@ -626,6 +633,33 @@ x-agents:
     it("fails the build on a paging block it cannot use", () => {
       expect(() => caps(PAGED_SPEC.replace("cursor: /info/next", "cursor: info.next"))).toThrow(TransformError);
       expect(() => caps(PAGED_SPEC.replace("    size: limit\n", ""))).toThrow(/x-agents.paging is malformed/);
+    });
+  });
+
+  describe("the capabilities list of an entity", () => {
+    it("is derived: every capability that names the entity, in the order they are emitted", () => {
+      const tm = build(loadSpecFile(SPEC_PATH))["tm"] as {
+        capabilities: Array<{ name: string; entity: string }>;
+        entities: Record<string, { capabilities?: string[] }>;
+      };
+      expect(tm.entities["test_run"].capabilities).toEqual(["close_test_run", "create_test_run", "list_test_runs"]);
+      expect(tm.entities["test_case"].capabilities).toEqual(["search_test_cases"]);
+      // Complete and exclusive: each capability is listed once, under its own entity.
+      const listed = Object.entries(tm.entities).flatMap(([entity, doc]) =>
+        (doc.capabilities ?? []).map((name) => `${entity}/${name}`),
+      );
+      expect(listed.sort()).toEqual(tm.capabilities.map((c) => `${c.entity}/${c.name}`).sort());
+    });
+
+    it("cannot be authored: a list written in the spec is not what is emitted", () => {
+      const spec = GUIDED_SPEC.replace(
+        "widget: {description: A widget.}",
+        "widget: {description: A widget., capabilities: [made_up]}",
+      );
+      const widget = (buildIndex(loadSpecText(spec), { buildId: "b", version: "v" })["p"] as {
+        entities: Record<string, { capabilities?: string[] }>;
+      }).entities["widget"];
+      expect(widget.capabilities).toEqual(["create_widget", "get_widget", "list_widgets", "upload_widget_file"]);
     });
   });
 

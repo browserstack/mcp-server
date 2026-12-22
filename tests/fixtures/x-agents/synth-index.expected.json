@@ -249,6 +249,9 @@
         "aliases": [
           "case",
           "tc"
+        ],
+        "capabilities": [
+          "search_test_cases"
         ]
       },
       "test_run": {
@@ -257,6 +260,11 @@
         "aliases": [
           "run",
           "test cycle"
+        ],
+        "capabilities": [
+          "close_test_run",
+          "create_test_run",
+          "list_test_runs"
         ]
       }
     }

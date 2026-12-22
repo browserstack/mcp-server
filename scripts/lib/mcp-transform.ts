@@ -27,7 +27,8 @@
  * Emitted per product, from the ROOT `x-agents` block: `title`, `summary` (`x-agents.summary`,
  * else the spec's `info.description`), `routing_terms` (`routing-terms`), `auth`, `base_url` /
  * `hosts`, and per entity `description`, `aliases`, `title`, `id_convention`
- * (`id-convention`), `parents`, `relations` and `key_facts` (`key-facts`).
+ * (`id-convention`), `parents`, `relations` and `key_facts` (`key-facts`). Each entity also
+ * gets `capabilities`, derived: the names of the capabilities that name it.
  *
  * `paginated` (and `max_page_size`, the page-size parameter's `maximum`) is set on an operation
  * that takes the page-size parameter named in root `x-agents.paging.size` and whose success
@@ -541,8 +542,17 @@ function textList(v: unknown): string[] {
  * From root `x-agents.entities.<name>`: `description` and `aliases`, plus the authored
  * enrichment when it is there — `title`, `id-convention` (-> `id_convention`), `parents`,
  * `relations` (each `{entity, via}`) and `key-facts` (-> `key_facts`).
+ *
+ * `capabilities` is DERIVED, never authored: the name of every emitted capability whose
+ * `entity` is this one, in the order the capabilities are emitted. `describeEntity` hands the
+ * record back as it is, so this list is what a caller sees it can do with the entity. Built
+ * here it is complete by construction and cannot drift from the capabilities themselves.
  */
-function entitiesBlock(root: Dict | undefined, usedEntities: Set<string>): Record<string, EntityDoc> {
+function entitiesBlock(
+  root: Dict | undefined,
+  usedEntities: Set<string>,
+  capabilities: Capability[],
+): Record<string, EntityDoc> {
   const table = xa.rootEntities(root);
   const out: Record<string, EntityDoc> = {};
   for (const name of [...usedEntities].sort(byCodePoint)) {
@@ -572,6 +582,8 @@ function entitiesBlock(root: Dict | undefined, usedEntities: Set<string>): Recor
       const keyFacts = textList(doc["key-facts"]);
       if (keyFacts.length > 0) rec["key_facts"] = keyFacts;
     }
+    const owned = capabilities.filter((c) => c.entity === name && isNonEmptyStr(c.name)).map((c) => c.name);
+    if (owned.length > 0) rec["capabilities"] = owned;
     out[name] = rec as unknown as EntityDoc;
   }
   return out;
@@ -668,7 +680,7 @@ export function buildIndex(spec: unknown, opts: BuildOptions = {}): CapabilityIn
   if (auth) productObj["auth"] = auth;
   Object.assign(productObj, hostFields(root, usedHosts));
   productObj["capabilities"] = capabilities;
-  productObj["entities"] = entitiesBlock(root, usedEntities);
+  productObj["entities"] = entitiesBlock(root, usedEntities, capabilities);
   if (Object.keys(schemasOut).length > 0) productObj["schemas"] = schemasOut;
 
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");

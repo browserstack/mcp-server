@@ -15,6 +15,7 @@ export const AppAutomateLogType = {
   DeviceLogs: "deviceLogs",
   AppiumLogs: "appiumLogs",
   CrashLogs: "crashLogs",
+  PageSource: "pageSource",
   Video: SessionVideoLogType,
 } as const;
 

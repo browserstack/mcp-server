@@ -143,6 +143,143 @@ export async function retrieveCrashLogs(
     : "No crash failures found";
 }
 
+// PAGE SOURCE
+// The session's text logs keep each command and its full response. Appium logs cut every
+// response at about 1,000 characters, so a page source is only readable from here.
+export async function retrievePageSource(
+  sessionId: string,
+  buildId: string,
+  config: BrowserStackConfig,
+): Promise<string> {
+  const url = `${getRegionalHost("appAutomateApi")}/app-automate/builds/${encodePathSegment(buildId, "buildId")}/sessions/${encodePathSegment(sessionId, "sessionId")}/logs`;
+  const authString = getBrowserStackAuth(config);
+  const auth = Buffer.from(authString).toString("base64");
+
+  const response = await apiClient.get({
+    url,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Basic ${auth}`,
+    },
+    maxContentLength: MAX_LOG_BYTES,
+    raise_error: false,
+  });
+
+  const validationError = validateLogResponse(response, "text logs");
+  if (validationError) return validationError.message!;
+
+  const logText =
+    typeof response.data === "string"
+      ? response.data
+      : JSON.stringify(response.data);
+  const { captures, failure } = findPageSources(logText);
+  if (captures.length === 0) return NO_PAGE_SOURCE;
+
+  const last = captures[captures.length - 1];
+  const xml =
+    last.xml.length > MAX_PAGE_SOURCE_CHARS
+      ? `${last.xml.slice(0, MAX_PAGE_SOURCE_CHARS)}\n… (cut at ${MAX_PAGE_SOURCE_CHARS} of ${last.xml.length} characters)`
+      : last.xml;
+  const header = [
+    `Page source captured at ${last.at}` +
+      (captures.length > 1
+        ? ` (the last of ${captures.length} in this session).`
+        : "."),
+    ...(failure
+      ? [`Last failed command before it: ${failure.command} → ${failure.error}`]
+      : []),
+  ].join("\n");
+  return `${header}\n${wrapUntrusted("page source", xml)}`;
+}
+
+const NO_PAGE_SOURCE =
+  "No page source in this session's text logs. App Automate records the page source " +
+  "only when the test asks for it: call driver.getPageSource() when a test fails, for " +
+  "example in an after-test hook, and it appears here for that session.";
+
+const MAX_PAGE_SOURCE_CHARS = 60_000;
+const MAX_COMMAND_TEXT = 300;
+const TEXT_LOG_LINE = /^(\S+ \S+) (REQUEST|RESPONSE) (.*)$/;
+const TEXT_LOG_REQUEST = /^\[[^\]]*\] (GET|POST|DELETE) (\S+)\s*(.*)$/;
+const SOURCE_PATH = /^\/session\/[^/]+\/source$/;
+const EXECUTE_PATH = /^\/session\/[^/]+\/execute(\/sync)?$/;
+const FIND_PATH = /^\/session\/[^/]+\/element(s)?$/;
+
+export interface PageSourceCapture {
+  at: string;
+  xml: string;
+}
+
+/**
+ * Every page source the test requested (`getPageSource()`, or `mobile: source`), in log
+ * order, and the last command that failed before the final one. Only element lookups show
+ * their arguments: another command's body can hold text typed into the app.
+ */
+export function findPageSources(logText: string): {
+  captures: PageSourceCapture[];
+  failure?: { command: string; error: string };
+} {
+  const captures: PageSourceCapture[] = [];
+  let failure: { command: string; error: string } | undefined;
+  let failureBeforeLast: typeof failure;
+  let pendingSource: string | undefined;
+  let lastCommand: string | undefined;
+
+  for (const rawLine of logText.split(/\r?\n/)) {
+    const line = TEXT_LOG_LINE.exec(rawLine.trim());
+    if (!line) continue;
+    const [, at, kind, rest] = line;
+
+    if (kind === "REQUEST") {
+      const request = TEXT_LOG_REQUEST.exec(rest);
+      if (!request) continue;
+      const [, method, path, body] = request;
+      const isSource =
+        (method === "GET" && SOURCE_PATH.test(path)) ||
+        (method === "POST" &&
+          EXECUTE_PATH.test(path) &&
+          body.includes("mobile: source"));
+      pendingSource = isSource ? at : undefined;
+      const command = FIND_PATH.test(path)
+        ? `${method} ${path} ${body}`
+        : `${method} ${path}`;
+      lastCommand =
+        command.length > MAX_COMMAND_TEXT
+          ? `${command.slice(0, MAX_COMMAND_TEXT)}…`
+          : command;
+      continue;
+    }
+
+    let value: unknown;
+    try {
+      value = (JSON.parse(rest) as { value?: unknown }).value;
+    } catch {
+      pendingSource = undefined;
+      continue;
+    }
+    if (pendingSource && typeof value === "string" && value.startsWith("<")) {
+      captures.push({ at: pendingSource, xml: value });
+      failureBeforeLast = failure;
+    } else if (
+      value &&
+      typeof value === "object" &&
+      typeof (value as { error?: unknown }).error === "string" &&
+      lastCommand
+    ) {
+      failure = {
+        command: lastCommand,
+        error: (value as { error: string }).error,
+      };
+    }
+    pendingSource = undefined;
+  }
+
+  return {
+    captures,
+    ...(failureBeforeLast && { failure: failureBeforeLast }),
+  };
+}
+
 // FILTER HELPERS
 export function filterDeviceFailures(logText: string): string[] {
   const keywords = [

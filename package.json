@@ -29,7 +29,8 @@
     "seed:live:tra": "tsx scripts/seed-live-tra.mts",
     "plan:tests": "tsx scripts/plan-capability-tests.mts",
     "replay:live": "tsx scripts/replay-live.mts",
-    "gen:capability": "tsx scripts/gen-capability.mts"
+    "gen:capability": "tsx scripts/gen-capability.mts",
+    "validate:spec": "tsx scripts/validate-spec.mts"
   },
   "bin": {
     "browserstack-mcp-server": "dist/index.js"

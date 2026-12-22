@@ -274,7 +274,7 @@ function collectBody(spec: Dict, op: Dict): WireParam[] {
  * an explicit opt-in, so a misspelt entry would otherwise leave the API's null unreachable
  * without a word.
  */
-function applyAcceptsNull(where: string, names: string[], query: WireParam[], body: WireParam[]): void {
+export function applyAcceptsNull(where: string, names: string[], query: WireParam[], body: WireParam[]): void {
   for (const entry of names) {
     const parts = entry.split(".");
     const fail = (why: string): never => {
@@ -416,6 +416,40 @@ function responsesBlock(
   return [out, returns];
 }
 
+// ---------------------------------------------------------------- shared with the validator
+
+/**
+ * The parameters this module binds for one operation. The validator calls the same function,
+ * so a spec that validates is a spec this module can project: there is one resolution of
+ * `$ref`, `allOf` and nested fields, not two.
+ */
+export function operationParams(
+  spec: Dict,
+  method: string,
+  op: Dict,
+  pathItem: Dict,
+): { pathParams: WireParam[]; query: WireParam[]; body: WireParam[] } {
+  const [pathParams, query] = collectParams(spec, op, pathItem);
+  const body = BODY_METHODS.has(method.toUpperCase()) ? collectBody(spec, op) : [];
+  return { pathParams, query, body };
+}
+
+/**
+ * The page-size parameter of an operation that `paging` pages, else `undefined`: the operation
+ * takes the product's size parameter AND its success response has a field at the cursor path.
+ */
+export function pageSizeParam(
+  spec: Dict,
+  op: Dict,
+  query: WireParam[],
+  paging: xa.PagingConvention,
+): WireParam | undefined {
+  const sizeParam = query.find((p) => p.name === paging.size);
+  if (!sizeParam) return undefined;
+  const [, schema] = successSchema(spec, op);
+  return schemaHasPath(spec, schema, paging.cursor) ? sizeParam : undefined;
+}
+
 // ---------------------------------------------------------------- paging
 
 /** True when `schema` (any `$ref` / `allOf` followed) declares a property at every step of `path`. */
@@ -474,8 +508,7 @@ function buildCapability(
   // A non-default host names the product host that serves this one capability.
   if (resolved.hostName && resolved.hostName !== "default") cap["host"] = resolved.hostName;
 
-  const [pathParams, query] = collectParams(spec, resolved.operation, pathItem);
-  const body = BODY_METHODS.has(resolved.method) ? collectBody(spec, resolved.operation) : [];
+  const { pathParams, query, body } = operationParams(spec, resolved.method, resolved.operation, pathItem);
   applyAcceptsNull(where, resolved.acceptsNull, query, body);
   if (pathParams.length > 0) cap["path_params"] = pathParams;
   if (query.length > 0) cap["query"] = query;
@@ -497,8 +530,8 @@ function buildCapability(
   // carries the product's next-page cursor (root `x-agents.paging`). Both come from the spec,
   // so nothing is inferred from names the product did not state.
   if (paging) {
-    const sizeParam = query.find((p) => p.name === paging.size);
-    if (sizeParam && schemaHasPath(spec, schema, paging.cursor)) {
+    const sizeParam = pageSizeParam(spec, resolved.operation, query, paging);
+    if (sizeParam) {
       cap["paginated"] = true;
       if (typeof sizeParam.maximum === "number") cap["max_page_size"] = sizeParam.maximum;
     }

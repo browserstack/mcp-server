@@ -306,6 +306,7 @@
       "console_logs and network_logs must be asked for here; they cannot be turned on once the session is running, and get_session only links to them when they were.",
       "Someone can only INTERACT with the browser if interactive_debugging was set true in this call \u2014 it cannot be turned on once the session is running, and it needs video left on. Without it the dashboard view is watch-only, which is enough for following along. Ask for it up front when a person will take over, because the alternative is restarting the session; and when they do, their clicks land on the page you are driving, so find the element you are about to act on again before every action.",
       "Credentials belong in the Authorization header, never inside bstack:options: capabilities are echoed back in session-not-created errors.",
+      "local and geo_location are set here and hold for the whole session. For a site that serves a different version by country, geo_location alone is enough. local needs the user to have BrowserStack Local running on their own machine under the same account, started with BrowserStackLocal --key <access key>; add --force-local to send all traffic, public sites too, through their network, and pass local_identifier when they started it with --local-identifier. This call cannot start the tunnel; if none is running, the session is refused.",
       "resolution takes one of a fixed set of values per operating system, not any width and height: an unsupported pair is refused outright rather than rounded to the nearest one. The browser window is well short of the screen it sits on \u2014 1920x1080 gives a viewport around 930x860 \u2014 so measure it rather than assuming the request was honoured."
      ],
      "local": [
@@ -431,6 +432,27 @@
       "json_path": "/capabilities/alwaysMatch/bstack:options/networkLogs",
       "description": "Capture network traffic as a HAR, linked from get_session.",
       "example": true
+     },
+     {
+      "name": "local",
+      "type": "boolean",
+      "json_path": "/capabilities/alwaysMatch/bstack:options/local",
+      "description": "Route the session through the user's running BrowserStack Local tunnel, to reach private or local sites, or to browse from the user's own network.",
+      "example": true
+     },
+     {
+      "name": "local_identifier",
+      "type": "string",
+      "json_path": "/capabilities/alwaysMatch/bstack:options/localIdentifier",
+      "description": "With local: the --local-identifier the tunnel was started with. Needed only when the tunnel was started with one.",
+      "example": "my-tunnel"
+     },
+     {
+      "name": "geo_location",
+      "type": "string",
+      "json_path": "/capabilities/alwaysMatch/bstack:options/geoLocation",
+      "description": "Two-letter country code to browse from that country's IP, e.g. GB. No tunnel needed.",
+      "example": "GB"
      },
      {
       "name": "project_name",

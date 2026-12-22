@@ -425,7 +425,13 @@ describe("accepts-null", () => {
 describe("keys and operations of another agent", () => {
   it("another agent's keys are known by name, so they are not typos", () => {
     const { s, xa } = withRuns(); // mcp only
-    Object.assign(xa, { permission: "ask-always", warning: "Careful.", "atlas-description": "For the other agent." });
+    Object.assign(xa, {
+      permission: "ask-always",
+      warning: "Careful.",
+      "approval-label": "List runs",
+      "atlas-summary": "List the runs of a project",
+      "atlas-description": "For the other agent.",
+    });
     expectClean(s);
   });
 

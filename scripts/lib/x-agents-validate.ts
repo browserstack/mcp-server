@@ -18,8 +18,8 @@
  *
  * WHAT IT LEAVES ALONE
  * An `x-agents` block is shared with other agents. Keys that only another agent reads
- * (`atlas-description`, `atlas-rate-limit`, `permission`, `warning`, `async`,
- * `stage-into-sandbox`, `attachments`) are known by NAME here, so they are not reported as
+ * (`atlas-description`, `atlas-summary`, `atlas-rate-limit`, `permission`, `warning`,
+ * `approval-label`, `async`, `stage-into-sandbox`, `attachments`) are known by NAME here, so they are not reported as
  * typos, but their shapes are not checked: that agent's own validator owns them. An operation
  * that is not enabled for mcp is checked only for the shape of its block (A1-A3) and for mcp
  * keys that have no effect on it (A8).
@@ -64,7 +64,7 @@ const ROOT_KEYS = [
 const ENTITY_KEYS = ["description", "aliases", "title", "id-convention", "parents", "relations", "key-facts"];
 const AUTH_TYPES = ["apiKey", "http", "oauth2"];
 const AUTH_KEYS = ["type", "in", "name", "scheme", "template", "token_url", "scopes"];
-/** Operation `x-agents` keys. The last seven belong to another agent and are known by name only. */
+/** Operation `x-agents` keys. The last nine belong to another agent and are known by name only. */
 const OP_KEYS = [
   "enabled-for",
   "entity",
@@ -82,6 +82,8 @@ const OP_KEYS = [
   "atlas-rate-limit",
   "permission",
   "warning",
+  "approval-label",
+  "atlas-summary",
   "async",
   "stage-into-sandbox",
   "attachments",

@@ -352,9 +352,9 @@ describe("bulk operations in every shipped index", () => {
   }
 
   /**
-   * Bulk by route only: each item is named by an explicit id, and nothing is deleted. A move
-   * goes back with another move; a copy sits beside its original. Requestly serves both under
-   * `/bulk/`, which is the only reason the name check matches them.
+   * Bulk writes kept on a short leash: each item is named by an explicit id, a call carries at
+   * most 50 of them, and nothing is deleted. A move goes back with another move; a copy sits
+   * beside its original. Requestly serves both under `/bulk/`.
    */
   const EXPLICIT_ID_BULK = new Set([
     "requestly.move_items",
@@ -385,6 +385,9 @@ describe("bulk operations in every shipped index", () => {
       const body = (c.body ?? []) as any[];
       const items = body.find((p) => p.name === "items");
       expect(items?.type, name).toBe("array");
+      // Explicit ids still add up to a bulk write: the exception holds only with a cap.
+      expect(items.maxItems, name).toBeGreaterThan(0);
+      expect(items.maxItems, name).toBeLessThanOrEqual(50);
       expect(
         items.fields.find((f: any) => f.name === "id")?.required,
         name,

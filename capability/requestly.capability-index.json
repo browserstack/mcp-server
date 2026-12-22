@@ -1745,7 +1745,8 @@
                 "expectedVersion": 1
               }
             ],
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 50
           },
           {
             "name": "targetCollectionId",
@@ -1769,6 +1770,7 @@
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Each item needs the version from your latest read as expectedVersion. 409 CONFLICT: one changed; read again and retry the whole move.",
           "Make a fresh idempotency_key for each move, and send the same key again only to retry it.",
+          "At most 50 items a call. For more, confirm with the user before each further call.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",
@@ -1836,7 +1838,8 @@
                 "type": "api"
               }
             ],
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 50
           }
         ],
         "intent": "Duplicate, copy or clone collections, folders or requests, with everything inside them; answers the ids of the copies.",
@@ -1850,6 +1853,7 @@
         "guidance": [
           "Name the project the user means. If list_projects shows more than one that could fit, ask which one; never guess.",
           "Make a fresh idempotency_key for each duplicate, and send the same key again only to retry it, or you get two copies.",
+          "At most 50 items a call. For more, confirm with the user before each further call.",
           "In change_summary describe the change in your own words; never copy a value the user typed into it.",
           "Deletes are not available here: tell the user to delete it in the Requestly app.",
           "403 ITEM_ACCESS_DENIED: the user can view but not edit some items; whoever manages their access gives edit access in the Requestly app.",

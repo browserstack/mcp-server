@@ -1,0 +1,160 @@
+openapi: 3.0.1
+info:
+  title: Test Management
+  version: 2.0.0
+  description: A compact TM-like spec.
+paths:
+  /api/v2/projects/{project_id}/test-runs:
+    get:
+      operationId: getTestRunsV2
+      description: List test runs for a project.
+      x-agents:
+        enabled-for: [mcp, atlas]
+        name: list_test_runs
+        entity: test_run
+        mode: read
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  test_runs: {type: array, items: {type: object, properties: {id: {type: string}}}}
+    post:
+      operationId: createTestRunV2
+      description: Create a test run.
+      x-agents:
+        enabled-for: [mcp]
+        name: create_test_run
+        entity: test_run
+        mode: write
+        mcp-description: Create a test run from test case IDs or folders.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+                run_state: {type: string, enum: [new_run, closed]}
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  test_run: {type: object, properties: {id: {type: string}}}
+  /api/v2/projects/{project_id}/test-runs/{test_run_id}/close:
+    post:
+      operationId: closeTestRunV2
+      description: Close a test run.
+      x-agents:
+        enabled-for: [mcp, atlas]
+        name: close_test_run
+        entity: test_run
+        mode: destructive
+        description: Close a test run. Its results are frozen and it can't be reopened.
+        mcp-description: Close a test run. Send no body; the run's results are frozen.
+        atlas-description: Close a test run after the user confirms.
+        rate-limit: {per_user: 10, per_group: 100}
+        mcp-rate-limit: {per_user: 5}
+        permission: ask-always
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: test_run_id
+          in: path
+          required: true
+          schema: {type: string, example: TR-14}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  test_run: {type: object}
+  /api/v2/test-cases/search:
+    get:
+      operationId: searchTestCases
+      description: Search test cases across projects.
+      x-agents:
+        enabled-for: [mcp]
+        entity: test_case
+        mode: read
+        host: api
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 3}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  test_cases: {type: array, items: {type: object}}
+  /api/v1/attachments:
+    post:
+      operationId: uploadAttachments
+      description: Atlas-only upload.
+      x-agents:
+        enabled-for: [atlas]
+        permission: ask-always
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: {type: object, properties: {success: {type: boolean}}}
+  /api/v1/internal/ping:
+    get:
+      operationId: internalPing
+      description: Not exposed to any agent.
+      responses:
+        '200': {description: ok}
+x-agents:
+  product: tm
+  title: Test Management
+  hosts:
+    default:
+      us: https://test-management.browserstack.com
+      eu: https://test-management-eu.browserstack.com
+      in: https://test-management-in.browserstack.com
+    api:
+      us: https://api-test-management.browserstack.com
+      eu: https://api-test-management-eu.browserstack.com
+  entities:
+    test_run:
+      description: A run of test cases against a build, with a result for each case.
+      aliases: [run, test cycle]
+    test_case:
+      description: One test case in a project's repository.
+      aliases: [case, tc]
+  rate-limit: {global: 1000, per_user: 120, per_group: 300, per_endpoint: 30}
+  mcp-rate-limit: {per_user: 60}
+  atlas-rate-limit: {per_endpoint: 40}

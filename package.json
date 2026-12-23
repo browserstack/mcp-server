@@ -28,7 +28,9 @@
     "seed:live": "tsx scripts/seed-live.mts",
     "seed:live:tra": "tsx scripts/seed-live-tra.mts",
     "plan:tests": "tsx scripts/plan-capability-tests.mts",
-    "replay:live": "tsx scripts/replay-live.mts"
+    "replay:live": "tsx scripts/replay-live.mts",
+    "gen:capability": "tsx scripts/gen-capability.mts",
+    "validate:spec": "tsx scripts/validate-spec.mts"
   },
   "bin": {
     "browserstack-mcp-server": "dist/index.js"
@@ -69,10 +71,12 @@
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/csv-parse": "^1.2.5",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^25.0.3",
     "@types/uuid": "^11.0.0",
     "@vitest/coverage-v8": "4.1.7",
     "eslint": "^9.39.2",
+    "js-yaml": "^4.1.0",
     "prettier": "^3.7.4",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",

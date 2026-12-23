@@ -1,0 +1,212 @@
+{
+  "product": "requestly",
+  "note": "Search-eval cases for requestly: a typical user question, and the capability that should answer it. Write the question in the words a user would type, not the capability name. See tests/contract/indexEval.test.ts for the fields.",
+  "cases": [
+    {
+      "group": "project",
+      "q": "which Requestly projects do I have",
+      "name": "list_projects",
+      "maxRank": 1
+    },
+    {
+      "group": "project",
+      "q": "show the details of my payments project",
+      "name": "get_project",
+      "maxRank": 1
+    },
+    {
+      "group": "member",
+      "q": "who has access to this project and what role do they have",
+      "name": "list_project_members",
+      "maxRank": 1
+    },
+    {
+      "group": "tree",
+      "q": "what collections are in my project",
+      "name": "get_project_tree",
+      "maxRank": 6,
+      "why": "The word 'collection' matches every collection capability's path, while the tree's path says 'structure'. The answer is in the top 8, and the entity search lands it."
+    },
+    {
+      "group": "tree",
+      "q": "show me what is inside the auth folder",
+      "name": "get_collection_tree",
+      "maxRank": 1
+    },
+    {
+      "group": "search",
+      "q": "search for the request called user signup",
+      "name": "find_by_name",
+      "maxRank": 1
+    },
+    {
+      "group": "collection",
+      "q": "show the auth and scripts of my orders collection",
+      "name": "get_collection",
+      "maxRank": 1
+    },
+    {
+      "group": "request",
+      "q": "show me the headers and body of the login request",
+      "name": "get_request",
+      "maxRank": 1
+    },
+    {
+      "group": "environment",
+      "q": "list my environments",
+      "name": "list_environments",
+      "maxRank": 1
+    },
+    {
+      "group": "environment",
+      "q": "what variables are in the staging environment",
+      "name": "get_environment",
+      "maxRank": 2,
+      "why": "list_environments is a fair first answer: it is how the environment's id is found before get_environment reads its variables."
+    },
+    {
+      "group": "package",
+      "q": "which custom script packages does this project have",
+      "name": "list_custom_packages",
+      "maxRank": 3,
+      "why": "'custom', 'script' and 'package' match every package capability equally; the read and update capabilities rank above the list."
+    },
+    {
+      "group": "package",
+      "q": "show the source code of the auth-helpers package",
+      "name": "get_custom_package",
+      "maxRank": 1
+    },
+    {
+      "group": "example",
+      "q": "list the saved examples for this request",
+      "name": "list_examples",
+      "maxRank": 1
+    },
+    {
+      "group": "example",
+      "q": "show the saved 404 example response",
+      "name": "get_example",
+      "maxRank": 2,
+      "why": "list_examples is a fair first answer: the 404 example's id comes from that list."
+    },
+    {
+      "group": "request",
+      "q": "add a new POST request to create an order",
+      "name": "create_request",
+      "maxRank": 2,
+      "why": "'create' matches create_collection as strongly; 'POST request' is not a phrase in any haystack."
+    },
+    {
+      "group": "request",
+      "q": "change the URL of the login request",
+      "name": "update_request",
+      "maxRank": 1
+    },
+    {
+      "group": "collection",
+      "q": "create a new folder called payments",
+      "name": "create_collection",
+      "maxRank": 1
+    },
+    {
+      "group": "collection",
+      "q": "rename the checkout collection",
+      "name": "update_collection",
+      "maxRank": 1
+    },
+    {
+      "group": "environment",
+      "q": "create a production environment with a baseUrl variable",
+      "name": "create_environment",
+      "maxRank": 1
+    },
+    {
+      "group": "environment",
+      "q": "set the token variable in the staging environment",
+      "name": "update_environment",
+      "maxRank": 1
+    },
+    {
+      "group": "package",
+      "q": "create a custom package with my signing helpers",
+      "name": "create_custom_package",
+      "maxRank": 1
+    },
+    {
+      "group": "package",
+      "q": "update the code of my custom script package",
+      "name": "update_custom_package",
+      "maxRank": 1
+    },
+    {
+      "group": "organize",
+      "q": "move these requests into the orders folder",
+      "name": "move_items",
+      "maxRank": 1
+    },
+    {
+      "group": "organize",
+      "q": "make a copy of the users collection",
+      "name": "duplicate_items",
+      "maxRank": 1
+    },
+    {
+      "group": "example",
+      "q": "save this response as an example of the request",
+      "name": "create_example",
+      "maxRank": 1
+    },
+    {
+      "group": "example",
+      "q": "rename the saved example",
+      "name": "update_example",
+      "maxRank": 1
+    },
+    {
+      "group": "schedule",
+      "q": "list my scheduled runs",
+      "name": "list_scheduled_runs",
+      "maxRank": 3,
+      "why": "The run history and run result paths also contain 'scheduled-runs' and their entity 'run' matches the plural 'runs'."
+    },
+    {
+      "group": "schedule",
+      "q": "how often does the nightly scheduled run go",
+      "name": "get_scheduled_run",
+      "maxRank": 4,
+      "why": "No capability's words say 'how often'; the schedule's words match run-now, update and the list as well as the getter."
+    },
+    {
+      "group": "schedule",
+      "q": "schedule my smoke tests collection to run every hour",
+      "name": "create_scheduled_run",
+      "maxRank": 1
+    },
+    {
+      "group": "schedule",
+      "q": "pause the nightly monitor",
+      "name": "update_scheduled_run",
+      "maxRank": 1
+    },
+    {
+      "group": "schedule",
+      "q": "run the nightly schedule now",
+      "name": "run_scheduled_run_now",
+      "maxRank": 1
+    },
+    {
+      "group": "history",
+      "q": "show the past runs of my nightly monitor",
+      "name": "list_scheduled_run_history",
+      "maxRank": 1
+    },
+    {
+      "group": "history",
+      "q": "which requests failed in the last scheduled run",
+      "name": "get_scheduled_run_result",
+      "maxRank": 2,
+      "why": "get_scheduled_run shares every path word; the result's 'outcome' and 'failed' wording ranks second, and the agent reaches it through the history list."
+    }
+  ]
+}

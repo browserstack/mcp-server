@@ -456,8 +456,17 @@ function rarity(documents: string[], forms: string[]): number {
     if (forms.some((form) => text.includes(form))) df += 1;
   }
   const total = documents.length || 1;
-  return Math.log((total + 1) / (df + 1)) / Math.log(total + 1);
+  // A word in EVERY capability (requestly's `projects`, the scope of all 33 paths) scored
+  // exactly 0, so `matched` was 0 and "list projects" found nothing. Still matched, at a weight
+  // too small to move any other ranking; the bonuses below decide among the hits.
+  return Math.max(
+    Math.log((total + 1) / (df + 1)) / Math.log(total + 1),
+    UNIVERSAL_TERM_WEIGHT,
+  );
 }
+
+/** What a word found in every capability is worth: enough to match, not to rank. */
+const UNIVERSAL_TERM_WEIGHT = 1e-3;
 
 /**
  * Sized to sit alongside the mode (+6) and cardinality (+8) constants, not to dwarf them.

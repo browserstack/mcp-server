@@ -50,6 +50,75 @@ describe("capability registry telemetry", () => {
     vi.unstubAllGlobals();
   });
 
+  it("records the skill that made the call, and drops a malformed one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: async () => JSON.stringify({ success: true, test_cases: [] }),
+      }),
+    );
+    const server = await buildServer();
+    const args = {
+      name: "list_archived_test_cases",
+      product: "tm",
+      path_params: { project_id: 1 },
+    };
+
+    await call(server, "invokeCapability", {
+      ...args,
+      skill: "log-test-results",
+    });
+    let recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).toMatchObject({
+      skill: "log-test-results",
+      capability: "list_archived_test_cases",
+    });
+
+    await call(server, "invokeCapability", { ...args, skill: "Not A Skill" });
+    recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).not.toHaveProperty("skill");
+  });
+
+  it("records the skill run id, and drops a malformed one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: async () => JSON.stringify({ success: true, test_cases: [] }),
+      }),
+    );
+    const server = await buildServer();
+    const args = {
+      name: "list_archived_test_cases",
+      product: "tm",
+      path_params: { project_id: 1 },
+      skill: "log-test-results",
+    };
+
+    await call(server, "invokeCapability", {
+      ...args,
+      skill_run_id: "k3x9q2m7",
+    });
+    let recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).toMatchObject({
+      skill: "log-test-results",
+      skill_run_id: "k3x9q2m7",
+    });
+
+    await call(server, "invokeCapability", {
+      ...args,
+      skill_run_id: "user@example.com",
+    });
+    recorded = await rowsFor("invokeCapability");
+    expect(recorded[recorded.length - 1]).toMatchObject({
+      skill: "log-test-results",
+    });
+    expect(recorded[recorded.length - 1]).not.toHaveProperty("skill_run_id");
+  });
+
   it("records what was invoked and how the product answered", async () => {
     vi.stubGlobal(
       "fetch",

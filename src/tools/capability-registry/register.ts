@@ -23,7 +23,11 @@ import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import logger from "../../logger.js";
-import { MCPEventExtras, trackMCP } from "../../lib/instrumentation.js";
+import {
+  MCPEventExtras,
+  skillExtras,
+  trackMCP,
+} from "../../lib/instrumentation.js";
 import { RegionProbeError } from "../../lib/error.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { GroupedArguments, replacedFixed, withoutFixed } from "./bind.js";
@@ -1250,6 +1254,8 @@ export function addCapabilityRegistryTools(
       product: productArg()
         .optional()
         .describe("Owning product; needed only when names or paths collide."),
+      skill: z.string().optional().describe("Calling skill, if any."),
+      skill_run_id: z.string().optional().describe("Id of this skill run."),
       ...(readOnly
         ? {}
         : {
@@ -1308,6 +1314,10 @@ export function addCapabilityRegistryTools(
       // Left undefined until resolution succeeds, which is the only point it is known —
       // a refusal before that genuinely has no capability to name.
       let identity: MCPEventExtras | undefined;
+      // Which plugin skill made the call, for usage by skill. Recorded first, so a refusal
+      // below is attributed to the skill too.
+      if (input.skill)
+        track("invokeCapability", skillExtras(input.skill, input.skill_run_id));
       try {
         // Either handle resolves to the same capability. `name` wins when both are sent,
         // rather than cross-checking them: a caller pasting a stale path alongside a good

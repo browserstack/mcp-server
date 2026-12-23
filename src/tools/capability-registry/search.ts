@@ -19,6 +19,7 @@ import {
   ProductIndex,
   guidanceLines,
 } from "./types.js";
+import { resolveImports } from "./imports.js";
 
 /**
  * Every non-alphanumeric character separates, `_` included.
@@ -736,6 +737,12 @@ export interface ProductAmbiguity {
   settled?: string;
   /** The words that pointed there — the evidence for `settled`. */
   because?: string[];
+  /**
+   * The product the request named, when `settled` serves it on that product's behalf: a
+   * Test Management request for a quality gate settles on tra, for tm. The user's product
+   * has not changed, so there is nothing to ask them about.
+   */
+  served_for?: string;
   /** No word in the request belongs to ANY product: there is nothing to route on. */
   unknown?: boolean;
 }
@@ -882,7 +889,7 @@ function ownServes(
  * The clause judged is the user's own when `text` carries the term, else the query's; only
  * that clause counts, so a verb aimed at something else does not move it.
  */
-function servedBy(
+export function servedBy(
   products: Record<string, ProductIndex>,
   product: string,
   text: string | undefined,
@@ -893,22 +900,114 @@ function servedBy(
   const said = clausesOf(text);
   const asked = clausesOf(context);
   let names: string[] | undefined;
+  for (const rule of servingRules(products)) {
+    if (rule.product !== product) continue;
+    for (const key of rule.terms) {
+      const carries = (c: string) => ` ${fold(c)} `.includes(` ${key} `);
+      if (context?.trim() && !asked.some(carries)) continue;
+      const clause = said.find(carries) ?? asked.find(carries);
+      if (!clause) continue;
+      names ??= productNames(products).get(product) ?? [];
+      if (ownServes(index, product, names, key, clause)) continue;
+      return { product: rule.server, term: key };
+    }
+  }
+  return undefined;
+}
+
+/** A request on `product` that carries one of `terms` belongs to `server`. Terms are folded. */
+interface ServingRule {
+  server: string;
+  product: string;
+  terms: string[];
+}
+
+const SERVING_RULES = new WeakMap<
+  Record<string, ProductIndex>,
+  ServingRule[]
+>();
+
+/**
+ * Every handoff the indexes declare, from either side.
+ *
+ * The owner can say it (`serves_for`: "tm's dashboards are mine") or the consumer can
+ * (`imports`: "tra's quality gates are part of me"). They are the same rule read from two
+ * ends, so routing reads both as one list. The owner's rules come first, as declared.
+ */
+function servingRules(products: Record<string, ProductIndex>): ServingRule[] {
+  const cached = SERVING_RULES.get(products);
+  if (cached) return cached;
+  const rules: ServingRule[] = [];
   for (const [server, serving] of Object.entries(products))
-    for (const rule of serving.serves_for ?? []) {
-      if (rule.product !== product) continue;
-      for (const term of rule.terms) {
-        const key = fold(term);
-        if (!key) continue;
-        const carries = (c: string) => ` ${fold(c)} `.includes(` ${key} `);
-        if (context?.trim() && !asked.some(carries)) continue;
-        const clause = said.find(carries) ?? asked.find(carries);
-        if (!clause) continue;
-        names ??= productNames(products).get(product) ?? [];
-        if (ownServes(index, product, names, key, clause)) continue;
-        return { product: server, term: key };
+    for (const rule of serving.serves_for ?? [])
+      rules.push({
+        server,
+        product: rule.product,
+        terms: rule.terms.map((term) => fold(term)).filter(Boolean),
+      });
+  for (const consumer of Object.keys(products))
+    for (const [server, terms] of Object.entries(
+      importedTerms(products, consumer),
+    ))
+      rules.push({ server, product: consumer, terms });
+  SERVING_RULES.set(products, rules);
+  return rules;
+}
+
+/**
+ * The words that route a `consumer` request to each product it imports from.
+ *
+ * THE OWNER'S OWN VOCABULARY FOR THE SLICE, and nothing written for routing: the name and
+ * aliases of each imported entity. An import therefore cannot introduce a word, only say
+ * that words the owner already answers to are reachable from the consumer too.
+ *
+ * MINUS THE CONSUMER'S OWN WORDS. tra's dashboard answers to `report` and its test run to
+ * `run`, and Test Management has a report and a run of its own. A word the consumer models
+ * means the consumer's thing when the consumer is the product named, so it never moves.
+ * The same goes for the words too common to settle anything, and for `deny.terms`.
+ *
+ * Longest first, so the term reported for a handoff is the phrase and not a word inside it.
+ */
+export function importedTerms(
+  products: Record<string, ProductIndex>,
+  consumer: string,
+): Record<string, string[]> {
+  const own = new Set<string>();
+  for (const [entity, doc] of Object.entries(
+    products[consumer]?.entities ?? {},
+  ))
+    for (const word of [
+      entity,
+      ...(((doc as EntityDoc).aliases ?? []) as string[]),
+    ])
+      own.add(fold(String(word)));
+  for (const word of products[consumer]?.routing_terms ?? [])
+    own.add(fold(String(word)));
+
+  const out: Record<string, string[]> = {};
+  for (const slice of resolveImports(products, consumer)) {
+    const spec = (products[consumer].imports ?? []).find(
+      (candidate) => candidate?.from === slice.from,
+    );
+    const denied = new Set(
+      (spec?.deny?.terms ?? []).map((term) => fold(String(term))),
+    );
+    const keys = new Set<string>();
+    for (const entity of slice.entities) {
+      const doc = products[slice.from].entities[entity] as EntityDoc;
+      for (const word of [entity, ...((doc.aliases ?? []) as string[])]) {
+        const key = fold(String(word));
+        if (!key || own.has(key) || denied.has(key)) continue;
+        if (GENERIC_ANCHORS.has(key)) continue;
+        keys.add(key);
       }
     }
-  return undefined;
+    if (keys.size)
+      out[slice.from] = [...keys].sort(
+        (a, b) => b.length - a.length || a.localeCompare(b),
+      );
+  }
+  return out;
 }
 
 export function ambiguousProducts(
@@ -916,14 +1015,24 @@ export function ambiguousProducts(
   query: string | undefined,
   context?: string,
 ): ProductAmbiguity {
-  const found = ambiguousProductsByWords(products, query);
+  const found = ambiguousProductsByWords(products, query, (product) =>
+    servedBy(products, product, query, context),
+  );
   if (found.settled) {
     const server = servedBy(products, found.settled, query, context);
     return server
-      ? { ...found, settled: server.product, because: [server.term] }
+      ? {
+          ...found,
+          settled: server.product,
+          because: [server.term],
+          served_for: found.settled,
+        }
       : found;
   }
   if (found.products.length > 1) {
+    const moved = found.products.filter((p) =>
+      servedBy(products, p, query, context),
+    );
     const handed = new Set(
       found.products.map(
         (p) => servedBy(products, p, query, context)?.product ?? p,
@@ -935,6 +1044,7 @@ export function ambiguousProducts(
         terms: [],
         settled: [...handed][0],
         because: found.terms,
+        ...(moved.length ? { served_for: moved[0] } : {}),
       };
     return { ...found, products: [...handed].sort() };
   }
@@ -944,6 +1054,7 @@ export function ambiguousProducts(
 function ambiguousProductsByWords(
   products: Record<string, ProductIndex>,
   query: string | undefined,
+  handoff?: (product: string) => { product: string; term: string } | undefined,
 ): ProductAmbiguity {
   const none: ProductAmbiguity = { products: [], terms: [] };
   if (terms(query).length === 0) return none;
@@ -1044,6 +1155,27 @@ function ambiguousProductsByWords(
     }
     shared.set(key, claimants);
   }
+  // TWO PRODUCTS POINTED AT, AND ONE OF THEM SERVES THE OTHER'S REQUEST. "the runs in my
+  // Test Management project that failed the quality gate" names tm and carries a word only
+  // tra claims, so both are decided and the sentence used to fall through to its shared
+  // words (`project`, `run`) and a question between every product that has a project. Test
+  // Management imports tra's quality gate, so the two are one request, and it is tra's.
+  // Only a product that hands off is removed: one that keeps the request stays decided.
+  let servedFor: string | undefined;
+  if (handoff && decided.size > 1)
+    for (const product of [...decided]) {
+      const server = handoff(product);
+      if (!server || server.product === product) continue;
+      decided.delete(product);
+      decided.add(server.product);
+      if (!decidedBy.get(server.product)?.includes(server.term))
+        decidedBy.set(server.product, [
+          ...(decidedBy.get(server.product) ?? []),
+          server.term,
+        ]);
+      servedFor ??= product;
+    }
+  const handed = servedFor ? { served_for: servedFor } : {};
   // NOTHING RECOGNISED IS THE MOST AMBIGUOUS CASE, NOT THE LEAST.
   //
   // "Can we ship this?", "What should we fix first?", "Show me the failed tests." — no
@@ -1062,6 +1194,7 @@ function ambiguousProductsByWords(
           ...none,
           settled: [...decided][0],
           because: (decidedBy.get([...decided][0]) ?? []).sort(),
+          ...handed,
         }
       : none;
   // One product, and only one, is pointed at by the unshared words: the sentence answers
@@ -1074,6 +1207,7 @@ function ambiguousProductsByWords(
       ...none,
       settled: [...decided][0],
       because: (decidedBy.get([...decided][0]) ?? []).sort(),
+      ...handed,
     };
 
   // EVERY SHARED WORD, CLAIMED BY ONE PRODUCT, IS THAT PRODUCT'S REQUEST. "test my

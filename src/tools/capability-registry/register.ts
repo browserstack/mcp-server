@@ -57,11 +57,18 @@ import {
   productAnchors,
   isBrowseQuery,
   searchCapabilities,
+  servedBy,
   singular,
   terms,
   unreadable,
   vocabularyOf,
 } from "./search.js";
+import {
+  importedEntity,
+  importedSlice,
+  resolveImports,
+  type ResolvedImport,
+} from "./imports.js";
 import { Mode, guidanceLines } from "./types.js";
 
 export const PERMISSION_VALUES = ["not_asked", "granted", "denied"] as const;
@@ -423,7 +430,13 @@ export function addCapabilityRegistryTools(
                 }
               : ambiguity.unknown
                 ? { verdict: "blank" as const }
-                : { verdict: "settled" as const, product: ambiguity.settled }),
+                : {
+                    verdict: "settled" as const,
+                    product: ambiguity.settled,
+                    ...(ambiguity.settled && ambiguity.served_for
+                      ? { served_for: ambiguity.served_for }
+                      : {}),
+                  }),
             request: query,
           })
         : undefined;
@@ -490,17 +503,46 @@ export function addCapabilityRegistryTools(
             : query
               ? {
                   verdict: "no_clash" as const,
-                  note: ambiguity.settled
-                    ? `This request names words only ${ambiguity.settled} claims` +
-                      (ambiguity.because?.length
-                        ? ` (${ambiguity.because.map((t) => `'${t}'`).join(", ")})`
-                        : "") +
-                      `, so it settles on ${ambiguity.settled} without asking. SEARCH ` +
-                      `${ambiguity.settled}; the other products do not answer this request.`
-                    : "No word in this request is claimed by more than one product, so the " +
-                      "entity lists below settle it without asking.",
+                  // THE TOKEN IS HOW THE SEARCH KNOWS THIS WAS SETTLED. The search judges
+                  // the caller's own query, which is a rewrite: "list the dashboards in
+                  // my Test Management project" settles here, and "list dashboards in a
+                  // project" is a word three products share. Sent without the token, the
+                  // search this note asks for was refused as a clash. The note used to
+                  // name the token only for a clash, so a caller that was told there was
+                  // none left it behind.
+                  // SERVED FOR ANOTHER PRODUCT IS STILL ONE REQUEST. The user named Test
+                  // Management and asked for a quality gate, which Test Management shows
+                  // and tra serves. Saying only "this settles on tra" left the caller to
+                  // square that with the product the user named, and the way it squared it
+                  // was to ask the user whether to switch. So the note says whose request
+                  // it is, who answers it, and that there is nothing to confirm.
+                  note:
+                    ambiguity.settled && ambiguity.served_for
+                      ? `${label(ambiguity.served_for)} shows ` +
+                        (ambiguity.because?.length
+                          ? ambiguity.because.map((t) => `'${t}'`).join(", ")
+                          : "this") +
+                        ` as its own feature, and ${label(ambiguity.settled)} ` +
+                        `(${ambiguity.settled}) serves it. SEARCH ${ambiguity.settled}, ` +
+                        "sending this `routing_token` with every search for this request. " +
+                        `This is still the user's ${label(ambiguity.served_for)} request: do ` +
+                        "not ask them to choose a product or to confirm a switch, and do " +
+                        `not report it as missing from ${label(ambiguity.served_for)}.`
+                      : ambiguity.settled
+                        ? `This request names words only ${ambiguity.settled} claims` +
+                          (ambiguity.because?.length
+                            ? ` (${ambiguity.because.map((t) => `'${t}'`).join(", ")})`
+                            : "") +
+                          `, so it settles on ${ambiguity.settled} without asking. SEARCH ` +
+                          `${ambiguity.settled}, sending this \`routing_token\` with every ` +
+                          "search for this request; the other products do not answer it."
+                        : "No word in this request is claimed by more than one product, so the " +
+                          "entity lists below settle it without asking.",
                   routing_token: listingToken,
                   ...(ambiguity.settled ? { product: ambiguity.settled } : {}),
+                  ...(ambiguity.settled && ambiguity.served_for
+                    ? { served_for: ambiguity.served_for }
+                    : {}),
                   ...(ambiguity.because?.length
                     ? { deciding_terms: ambiguity.because }
                     : {}),
@@ -556,6 +598,24 @@ export function addCapabilityRegistryTools(
             entity,
             ...(description ? { description } : {}),
           })),
+          // WHAT THIS PRODUCT SHOWS THAT ANOTHER ONE SERVES. Without it the entity list
+          // above reads as everything the product has, and a caller that finds no quality
+          // gate under Test Management concludes there is none. Names only: each entity is
+          // described once, under the product that owns it.
+          ...(resolveImports(registry.index.products, name).length
+            ? {
+                imports: resolveImports(registry.index.products, name).map(
+                  (slice) => ({
+                    from: slice.from,
+                    summary: slice.summary,
+                    entities: slice.entities,
+                    note:
+                      `Part of ${label(name)} for its users. Search ${slice.from} for ` +
+                      "these without asking the user to switch product.",
+                  }),
+                ),
+              }
+            : {}),
           // NO build_id OR version. They are provenance — for our logs and for cache
           // busting — and capability resolution must never depend on them, which means
           // no caller has anything to do with them. They rode on the one call an agent
@@ -605,6 +665,18 @@ export function addCapabilityRegistryTools(
           { product },
         );
       const doc = bundle.entities[entity];
+      // AN IMPORTED ENTITY IS DESCRIBED UNDER THE PRODUCT THAT ASKED. The caller read it
+      // off this product's listing, so "unknown entity" here would contradict that listing.
+      const imported = doc
+        ? undefined
+        : importedEntity(registry.index.products, product, entity);
+      if (imported)
+        return ok({
+          product: imported.product,
+          entity,
+          imported_into: product,
+          ...registry.index.products[imported.product].entities[entity],
+        });
       if (!doc) {
         // A refusal, like the unknown product above, not a bare failed(): the row then
         // carries refusal_reason and is the caller's, rather than an unexplained failure.
@@ -668,7 +740,7 @@ export function addCapabilityRegistryTools(
         .string()
         .optional()
         .describe(
-          "Latest `routing_token` from listProducts or a clash refusal; send with `user_words` after a clash.",
+          "Latest `routing_token` from listProducts or a refusal. Send it always; add `user_words` after a clash.",
         ),
       user_words: z
         .string()
@@ -743,6 +815,8 @@ export function addCapabilityRegistryTools(
       }
       /** The product was taken on the caller's word, for a quote the index cannot read. */
       let routingUnverified = false;
+      /** The other product's slice this search is answered from, when `product` imports it. */
+      let imported: ResolvedImport | undefined;
       if (!isBrowseQuery(query)) {
         // JUDGE THE USER'S WORDS, NOT THE AGENT'S REWRITE.
         //
@@ -801,7 +875,10 @@ export function addCapabilityRegistryTools(
         // read the user's whole request, which is more than the fragment quoted here.
         const settled =
           (anchor.products.length === 1 && anchor.products[0] === product) ||
-          (routed?.verdict === "settled" && routed.product === product);
+          // The product the request was served FOR counts too: the user named it, and
+          // the request needs both (tra's dashboards, tm's project to find them by).
+          (routed?.verdict === "settled" &&
+            (routed.product === product || routed.served_for === product));
         // NOTHING TO ASK WHEN THERE IS NOTHING TO CHOOSE BETWEEN. A registry serving one
         // product cannot route a request to the wrong one, so every refusal below is a
         // question with a single possible answer — pure obstruction.
@@ -825,6 +902,22 @@ export function addCapabilityRegistryTools(
         // evidence, and when they disagree the evidence is the thing to go on. The refusal
         // already had the sentence for it ("the words you quoted point at X, not Y") and
         // nothing could reach it.
+        // A SEARCH OF THE CONSUMER FOR SOMETHING IT IMPORTS IS ANSWERED, NOT REFUSED. The
+        // words point at the owner and the caller named the consumer, which is the
+        // mismatch below in every respect but one: the consumer declares that slice of
+        // the owner as part of itself. Refusing sent the caller back to the user with a
+        // product question the user cannot answer, as they only know the one product.
+        const handed = servedBy(
+          registry.index.products,
+          product,
+          subject,
+          query,
+        );
+        imported =
+          handed && ambiguity.settled === handed.product
+            ? importedSlice(registry.index.products, product, handed.product)
+            : undefined;
+        // Still a mismatch by the words; `imported` is what stops it being refused, below.
         const mismatch =
           routable && !!ambiguity.settled && ambiguity.settled !== product;
         // NOTHING RECOGNISED IS NOT PERMISSION TO PICK. A request carrying no product's
@@ -835,7 +928,8 @@ export function addCapabilityRegistryTools(
           routable &&
           (ambiguity.products.length > 1 || reopened || blank || mismatch) &&
           !settled &&
-          !answered
+          !answered &&
+          !imported
         ) {
           const token = signRouting({
             ...(ambiguity.products.length > 1
@@ -907,6 +1001,18 @@ export function addCapabilityRegistryTools(
                 : `'${subject}' could mean ${ambiguity.products.join(" or ")} — ` +
                   `${ambiguity.terms.map((t) => `'${t}'`).join(", ")} ` +
                   `${ambiguity.terms.length === 1 ? "belongs" : "belong"} to both. `) +
+              // NO TOKEN CAME WITH THIS SEARCH, so nothing here says what listProducts
+              // concluded. The commonest reason is not a caller dodging the question: it
+              // is one that was told the request settled on this product and searched
+              // without the token. Everything after this sentence sends it to the user,
+              // who was never the one to ask. A settled token is the only kind that
+              // gets through on its own, so naming this way out opens nothing.
+              (!routed
+                ? `No valid \`routing_token\` came with this search. If listProducts ` +
+                  `settled the user's request on ${product}, resend this search with ` +
+                  "the `routing_token` it returned: there is nothing to ask the user. " +
+                  "Otherwise: "
+                : "") +
               (named
                 ? `The words you quoted (${anchor.terms.map((t) => `'${t}'`).join(", ")}) ` +
                   `point at ${anchor.products.join(" and ")}, not ${product}. `
@@ -935,13 +1041,26 @@ export function addCapabilityRegistryTools(
       const { hits, weak, top_matched, ...rest } = searchCapabilities(
         registry.index.products,
         query,
-        {
-          entity,
-          product,
-          mode: mode as Mode | undefined,
-          limit,
-          offset,
-        },
+        imported
+          ? {
+              // The caller's `entity` is the consumer's; it narrows only when the slice
+              // has an entity of that name.
+              ...(entity && imported.entities.includes(entity)
+                ? { entity }
+                : {}),
+              product: imported.from,
+              among: imported.capabilities,
+              mode: mode as Mode | undefined,
+              limit,
+              offset,
+            }
+          : {
+              entity,
+              product,
+              mode: mode as Mode | undefined,
+              limit,
+              offset,
+            },
       );
       // Whether the search FOUND anything useful: zero results, or a weak match (the
       // caller's words are not the product's), is a miss worth counting even though the
@@ -980,10 +1099,31 @@ export function addCapabilityRegistryTools(
         weak_match: weak,
         coverage: Math.round(rest.coverage * 100) / 100,
         ...(routingUnverified ? { routing_unverified: true } : {}),
+        ...(imported ? { imported_from: imported.from } : {}),
       });
+      const title = (name: string) =>
+        registry.index.products[name]?.title ?? DEFAULT_TITLES[name] ?? name;
       return ok({
         ...(agentMatches.length
           ? { use_agent: agentHandoff(product, agentMatches) }
+          : {}),
+        // SAID FIRST, BECAUSE EVERY ROW BELOW BELONGS TO ANOTHER PRODUCT. The caller asked
+        // one product and is reading another's capabilities; without this it either
+        // distrusts the rows or tells the user the feature lives somewhere else.
+        ...(imported
+          ? {
+              imported: {
+                from: imported.from,
+                into: product,
+                note:
+                  `${title(product)} shows this as its own feature and ` +
+                  `${title(imported.from)} (${imported.from}) serves it. These are ` +
+                  `${imported.from} capabilities: pass product '${imported.from}' to ` +
+                  "describeCapability and invokeCapability. This is still the user's " +
+                  `${title(product)} request, so do not ask them to choose a product or ` +
+                  "to confirm a switch.",
+              },
+            }
           : {}),
         // NO build_id. It is provenance — for our logs and for cache busting — and
         // resolution must never depend on it, which is exactly why no caller has anything
@@ -1014,6 +1154,8 @@ export function addCapabilityRegistryTools(
           ...(capability.name
             ? { name: capability.name }
             : { method: capability.method, path: capability.path }),
+          // Only on an imported row, where the product is not the one searched.
+          ...(imported ? { product: imported.from } : {}),
           mode: capability.mode,
           entity: capability.entity,
           ...(capability.intent ? { intent: capability.intent } : {}),
@@ -1035,10 +1177,17 @@ export function addCapabilityRegistryTools(
         ...(weak
           ? {
               weak_match: true,
-              suggested_vocabulary: vocabularyOf(
-                registry.index.products,
-                product,
-              ),
+              suggested_vocabulary: imported
+                ? {
+                    [imported.from]: (
+                      vocabularyOf(registry.index.products, imported.from)[
+                        imported.from
+                      ] ?? []
+                    ).filter(({ entity: name }) =>
+                      imported!.entities.includes(name),
+                    ),
+                  }
+                : vocabularyOf(registry.index.products, product),
               hint:
                 "Nothing matched the product's own words strongly (best term score " +
                 `${top_matched.toFixed(1)}). The results below may not answer the ` +

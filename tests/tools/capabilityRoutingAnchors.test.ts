@@ -29,7 +29,9 @@ describe("productAnchors", () => {
     // `flaky` is TRA's word. Neither index models it as an entity, so until products
     // could claim their own vocabulary it anchored nothing at all.
     ["Which tests are flaky?", ["tra"]],
-    ["Show me the tags on the Automate builds", ["tm", "tra"]],
+    // `tag` is tm's word and `build` is tra's. Test Management imports tra's builds, so a
+    // request that lands on tm and asks about builds is tra's: one product, not two.
+    ["Show me the tags on the Automate builds", ["tra"]],
     ["I mean the dashboards", ["tra"]],
   ];
   for (const [text, want] of cases)

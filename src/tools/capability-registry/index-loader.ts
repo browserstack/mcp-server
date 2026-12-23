@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import appConfig from "../../config.js";
 import { MEDIA_TYPES } from "./media.js";
+import { importedCapability } from "./imports.js";
 import { basename, dirname } from "node:path";
 import {
   Capability,
@@ -600,6 +601,19 @@ export class CapabilityRegistry {
       const capability = lookup.get(name);
       if (capability) matches.push({ product: owner, capability });
     }
+    if (matches.length === 0 && product) {
+      // A HANDLE FROM AN IMPORTED SLICE, ASKED FOR UNDER THE PRODUCT THAT IMPORTS IT. The
+      // caller searched Test Management and was handed a tra capability; passing the
+      // product it searched is the natural mistake, and the import is what makes the
+      // answer unambiguous. The product's own names are looked up first, above, so an
+      // import never shadows one.
+      const viaImport = importedCapability(
+        this.index.products,
+        product,
+        (capability) => capability.name === name,
+      );
+      if (viaImport) return viaImport;
+    }
     if (matches.length === 0) {
       // A WITHHELD HANDLE ANSWERS THE SAME WAY AS AN ABSENT ONE. Search, describe and the
       // listings already behave as though it does not exist, and invocation is no place to
@@ -658,6 +672,15 @@ export class CapabilityRegistry {
       if (product && name !== product) continue;
       const capability = lookup.get(key);
       if (capability) matches.push({ product: name, capability });
+    }
+    if (matches.length === 0 && product) {
+      // The same import fallback as the lookup by name.
+      const viaImport = importedCapability(
+        this.index.products,
+        product,
+        (capability) => endpointKey(capability.method, capability.path) === key,
+      );
+      if (viaImport) return viaImport;
     }
     if (matches.length === 0) {
       const error = new InvocationError(

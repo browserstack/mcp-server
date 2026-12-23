@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "31eb2a52_2026-12-16T06:36:35Z",
+  "build_id": "77a6dde0_2026-12-23T06:47:41Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -2025,7 +2025,7 @@
           {
             "name": "q",
             "type": "object",
-            "description": "Accepted but IGNORED on this route: the archive scope is fixed to `is_archived: true` before the selection is resolved, so a filter here cannot narrow what is un-archived."
+            "description": "Optional filter object (search text, owner, tags, dates and the like) that narrows which ARCHIVED cases `select_all` resolves to. Keys `folder_id`, `folder_ids`, `not_in_any_test_run`, `automation_state` and `automation_state_id` are dropped. `archived_at` takes the same preset/range shape as `created_at`."
           },
           {
             "name": "folder_id",
@@ -2040,7 +2040,7 @@
           {
             "name": "include_subfolders_tc",
             "type": "boolean",
-            "description": "Extend the selection into subfolders of the top-level `folder_id`. Compared as the string `true`. Merged into the search scope, so it also changes what `select_all` resolves to."
+            "description": "Accepted but ignored on this route: the selection is rebuilt from `q` and the archive scope, so this neither widens nor narrows what `select_all` resolves to."
           },
           {
             "name": "ids",
@@ -2057,7 +2057,7 @@
           {
             "name": "select_all",
             "type": "boolean",
-            "description": "Restore EVERY archived case in the project, minus `de_selected_ids`. The scope is the whole archive — `q` and `folder_id` do not narrow it here. Compared as the string `true`.",
+            "description": "Restore EVERY archived case that matches `q` — the whole archive when `q` is absent — minus `de_selected_ids`. `folder_id` does not narrow it. Compared as the string `true`.",
             "json_path": "/test_case/select_all"
           },
           {
@@ -2096,7 +2096,7 @@
         },
         "guidance": [
           "This is the un-archive, not a read. It takes ARCHIVED case ids: list them with the archived test cases call first, because a live case id here simply resolves to nothing.",
-          "The scope is forced to the archive before your selection is resolved, so `q` and `folder_id` are accepted and then ignored. `select_all: true` therefore means the WHOLE archive, not the filtered subset you may think you asked for.",
+          "The scope is always the archive. `q` narrows what `select_all: true` resolves to, within archived cases only; `folder_id` and `include_subfolders_tc` are accepted and then ignored, and `folder_id`, `folder_ids`, `not_in_any_test_run`, `automation_state` and `automation_state_id` inside `q` are dropped. With no `q`, `select_all: true` means the WHOLE archive.",
           "Plan-gated: on a workspace that is not a paid plan this returns HTTP 200 with `{success:false, error:\"...\"}` and does nothing. Check `success`, not the status code.",
           "The 200 body is `{success:true, folders:{...}, folders_renamed:[...]}` — folder case counts, NOT the restored test cases. Nothing in the response names what was restored; re-read the folders to confirm. `folders_renamed` is an array of objects returned by the product for folders it had to rename on restore, and is empty when none were.",
           "An empty selection is a bare 400 `{success:false}` with no message — that is what you get when `ids` is empty, or when `select_all` is true but `q` matched nothing.",
@@ -4800,6 +4800,14 @@
             "type": "object",
             "required": true,
             "description": "The condition set the view applies, in the product UI's filter-state shape — NOT the flat id lists the entity search takes. The UI only applies a view whose conditions are in this shape: {systemFields: {priority: [{labelInnerText: 'High', label: 'High', value: 9262}]}, extraSystemFields: {issue_type: {label: 'Jira', value: 'jira'}}, matchAllMatchAny: {global: {value: 'all'}, priority: {value: 'any'}}}. Each selected option carries the project's numeric option id as `value` (resolve it with get_project_form_fields or get_system_field_values — the ids differ per project) and its display name as `label` and `labelInnerText`. `extraSystemFields.issue_type` is REQUIRED even when the view does not filter on linked issues: without it the view saves but the UI does not apply it. matchAllMatchAny carries `global` ('all' = match every filter, 'any' = match any one) plus one entry per filtered field ('any' = contains any one value, 'all' = contains all values). Nothing inside is validated, so a wrong shape still saves with a success response. Sent only when non-empty: `{}` is treated as absent and the backing service then rejects the create with 400 'Filters cannot be empty'."
+          },
+          {
+            "name": "view",
+            "type": "string",
+            "values": [
+              "archived"
+            ],
+            "description": "Send archived together with entity testcase and `filters` to save the view for the archived test-case list instead of the main one. Omit for the main list. Any other value is rejected with 400 'Invalid JSON data'."
           }
         ],
         "intent": "Save a reusable named filter view on a project — the condition set behind a test case, test run, test plan or exploratory-session list — so the same selection can be reapplied later or shared with everyone on the project",
@@ -4837,12 +4845,13 @@
           }
         },
         "guidance": [
-          "The body is flat — there is no wrapper object. It is also closed: any key other than name, entity, is_project_level and filters is rejected with 400 'Invalid JSON data' by the request-body schema before the handler sees it.",
+          "The body is flat — there is no wrapper object. It is also closed: any key other than name, entity, is_project_level, filters and view is rejected with 400 'Invalid JSON data' by the request-body schema before the handler sees it.",
           "name AND entity are both required on create even though the conditions live in `filters`. entity is what binds the view to a list type; it is not derived from the contents of `filters`.",
-          "`filters: {}` is dropped as blank before the request is built, so an empty object behaves exactly like omitting the key and the create then fails downstream. Send at least one real condition.",
+          "`filters: {}` is dropped as blank before the request is built, so an empty object behaves exactly like omitting the key and the create then fails downstream. Send at least one real condition. The one exception is view `archived`: with the `filters` key present, even as `{}`, an archived view is saved.",
           "Conditions are not checked against the project's custom fields at write time. A condition on a custom field that does not exist is accepted here and is silently pruned — permanently — the first time anyone reads the filter back.",
           "Carry `data.id` from the response: that integer is the filter_id every later read, update and delete takes.",
           "`extraSystemFields.issue_type` names the issue tracker the view's linked-issues condition searches, and must always be present. Send {label: 'Jira', value: 'jira'} unless the view filters on linked issues from another tracker. The allowed values are the product's own tracker names — jira, azure, asana, linear, clickup, devrev, github, gitlab, zoho, trello — not the integration route names (`jira-app` and the rest), which are a different vocabulary. Nothing checks that the project has that tracker connected; get_project_settings shows which trackers a project uses. To filter on another tracker's linked issues, take the value from the `issue_type` those issues carry on the test case.",
+          "Archived test-case views are kept apart from the main ones: a view saved with `view: archived` belongs to the archived test-case list, and list_filters returns it only when called with the same `view`.",
           "Only the backing service's 400 is translated into `{success:false, message:...}`; any other failure from it is re-raised and surfaces as a 500, so a 500 here is not necessarily a server bug.",
           "Not permission-gated — the filter controller has no entry in the RBAC map, so anyone with product access to the project can create a project-level view."
         ]
@@ -4894,6 +4903,16 @@
             ],
             "json_path": "/project/users",
             "description": "Per-user grants applied at creation, as [{user, role}]. Only read when access_type is also sent AND project-level RBAC is on; ignored entirely otherwise."
+          },
+          {
+            "name": "tags",
+            "type": "array",
+            "example": [
+              "smoke",
+              "checkout"
+            ],
+            "json_path": "/project/tags",
+            "description": "Tag names to put on the new project, as an array of strings. Names are trimmed, blanks are dropped and duplicates are removed; a name that does not exist yet is created. Applied at creation only."
           }
         ],
         "intent": "Create a new project — the top-level container every folder, test case, run, plan and report lives under; returns both the integer id the v1 routes take and the PR-NNN identifier the v2 routes take",
@@ -4950,6 +4969,7 @@
           "`name` is the only field that must be present. It is stripped of surrounding whitespace, and name uniqueness is not enforced here — creating a second project with an existing name succeeds and gives you two projects that are indistinguishable by name.",
           "`description` is HTML-escaped server-side, so the stored value can differ from what you sent.",
           "`access_type` and `users` are read only when project-level RBAC is enabled for the group; with that off both keys are accepted and silently ignored, and the project is created with the group default. With it on, an access_type outside private/restricted/org_wide fails the whole call with 400 'Invalid access type'.",
+          "`tags` is read only on create. Send tag names, not ids; a name already in use is reused rather than duplicated. Tags cannot be changed through the project update call.",
           "The new project is at `data.project` — this v1 route wraps its payload in a `data` envelope. Carry `data.project.id` (integer) for every other the v1 surface project route and `data.project.identifier` (PR-NNN) for anything under the v2 surface; the two id forms are not interchangeable.",
           "Requires the project_create permission under RBAC; without it the call is 403 'This action is not permitted for the user'.",
           "There is no delete-project capability in this index, so a project created by mistake cannot be removed through the registry — only through the UI."
@@ -5004,7 +5024,9 @@
               "Exploratory Session Summary",
               "User Workload Report",
               "Defects Summary",
-              "Defects Detailed Report"
+              "Defects Detailed Report",
+              "Custom Entity Report",
+              "Review & Approval"
             ],
             "example": "Test Run Summary",
             "description": "Report type as its DISPLAY NAME, not a slug. `Defects Summary` and `Defects Detailed Report` are accepted but have no server-side data branch, so such a report always reads back `report_data: null` — for defect figures use `Test Run Summary` and its `issues_by_priority` / `issues_by_status` sections. `Test Plan Detailed Report` is feature-flagged: an unflagged group gets 403."
@@ -5063,6 +5085,17 @@
             "name": "is_dynamic",
             "type": "boolean",
             "description": "Whether the report re-resolves its selection each run. Omit and the server infers it from whether any `dynamic_filters` value is non-blank."
+          },
+          {
+            "name": "layout",
+            "type": "object",
+            "description": "Optional curated layout: `hidden_widgets` lists the widget keys to hide on the report. Hiding every widget of the report type is 400, and so is an unknown widget key. Omit the key to show every widget; null or `{}` stores no layout, so every widget shows.",
+            "fields": [
+              {
+                "name": "hidden_widgets",
+                "type": "array"
+              }
+            ]
           },
           {
             "name": "test_run",
@@ -5307,7 +5340,8 @@
           "`report_creation_mode: system_generated` on a Requirement Traceability Report makes the server fetch every linked requirement in the project and populate `report_filters.requirements` for you — do not also send that filter.",
           "`grain: test_plan` is Requirement Traceability Report only, single-project only, and immutable after creation (a later edit that changes it is refused 400). Omit it for the normal test-case grain.",
           "Requires the report_create permission on the project; 403 otherwise. `Test Plan Detailed Report` additionally needs a per-group feature flag and returns 403 `Operation not permitted` without it.",
-          "The write also syncs the report to Test Observability. If that sync fails the created row is deleted again and the call errors — a 5xx here means nothing was kept."
+          "The write also syncs the report to Test Observability. If that sync fails the created row is deleted again and the call errors — a 5xx here means nothing was kept.",
+          "`report_type: Custom Entity Report` is available only to groups with custom entities enabled (403 `Operation not permitted` otherwise) and is not tied to a project, so its response carries `project: null`. `Review & Approval` needs the Team Pro plan and covers at most 10 projects (400 beyond that)."
         ]
       },
       {
@@ -9539,7 +9573,15 @@
           "success",
           "test_cases",
           "info",
-          "cases_count"
+          "cases_count",
+          "execution_columns_available",
+          "folders",
+          "archived_at",
+          "archived_by",
+          "archiver_details",
+          "last_executed_at",
+          "last_executed_by",
+          "executions_count"
         ],
         "responses": {
           "200": {
@@ -9559,8 +9601,11 @@
           "Plan-gated, and it fails OPEN-LOOKING: on a workspace that is not a paid plan this returns HTTP 200 with `{success:false, error:\"...\"}` and no test cases. Check `success`, not the status code, before concluding the archive is empty.",
           "Project-wide only — there is no folder scoping on this route. Each row carries its original folder path so you can tell where a case will be restored to.",
           "Take the integer `id` of each row. Un-archiving is not available through this surface.",
-          "Paged with `p`; there is no per_page on this route, so walk pages until `info.next` is null.",
-          "`cases_count` in the response is keyed by folder id, and on this route that key is null because no folder was scoped — read `info.count` for the total instead."
+          "Paged with `p`; walk pages until `info.next` is null. `per_page` is honoured only when `q` is also sent; without `q` the page size is the server default.",
+          "`cases_count` in the response is keyed by folder id, and on this route that key is null because no folder was scoped — read `info.count` for the total instead.",
+          "`q` is an optional filter object over the archive. `folder_id`, `folder_ids`, `not_in_any_test_run`, `automation_state` and `automation_state_id` inside it are dropped, `archived_at` takes the same preset/range shape as `created_at`, and a `q` that is not an object is a 400 `Invalid q`.",
+          "Each row carries `archived_at`, `archived_by` and `archiver_details` (null when the archiver cannot be resolved).",
+          "`include_execution_columns: true` adds `last_executed_at`, `last_executed_by` and `executions_count` to each row, but only when the response's `execution_columns_available` is true — that needs the workspace's result-columns feature and the test-run view permission, and it is false when the execution lookup failed. When it is false, those row fields are absent, not zero."
         ],
         "query": [
           {
@@ -9568,12 +9613,28 @@
             "type": "integer",
             "minimum": 1,
             "default": 1,
-            "description": "Page number. There is no per_page here; the page size is the server default."
+            "description": "Page number. The page size is the server default unless `q` is sent together with `per_page`."
           },
           {
             "name": "sort_by",
             "type": "string",
             "description": "Sort token (`<column>-ASC|DESC`). `case_type` is translated to the backend's `category` for you."
+          },
+          {
+            "name": "q",
+            "type": "object",
+            "description": "Optional filter object over archived cases (search text, owner, tags, dates and the like). `folder_id`, `folder_ids`, `not_in_any_test_run`, `automation_state` and `automation_state_id` are dropped. `archived_at` takes the `created_at` preset/range shape. Must be an object, otherwise 400."
+          },
+          {
+            "name": "per_page",
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page size, bounded by a server maximum. Applied only when `q` is also sent; ignored otherwise."
+          },
+          {
+            "name": "include_execution_columns",
+            "type": "boolean",
+            "description": "Send `true` (compared as the string `true`) to add `last_executed_at`, `last_executed_by` and `executions_count` to each row. Only takes effect when the response's `execution_columns_available` is true."
           }
         ],
         "paginated": true
@@ -12517,9 +12578,11 @@
               "test_runs_summary",
               "test_runs_details",
               "test_plan_details",
-              "requirement_traceability_report"
+              "requirement_traceability_report",
+              "review_approval_summary",
+              "review_approval_drilldown"
             ],
-            "description": "Which renderer to run. This is NOT checked against the report's stored report_type — a mismatch still computes and returns 200. Any other value is 400 `Report type not found`."
+            "description": "Which renderer to run. The run, plan and requirement renderers are NOT checked against the report's stored report_type — a mismatch still computes and returns 200. The two `review_approval_*` renderers need a Review & Approval report (else 400 `This report type is not available`) and the Team Pro plan. Any other value is 400 `Report type not found`."
           }
         ],
         "query": [
@@ -12540,7 +12603,7 @@
               "requirements"
             ],
             "example": "last_one_week",
-            "description": "Window to compute over. Required for test_runs_summary / test_runs_details — missing or unrecognised is an unhandled 500, not a 400. `custom` reads dates off the REPORT's stored custom_date_range. Ignored by requirement_traceability_report; optional for test_plan_details."
+            "description": "Window to compute over. Required for test_runs_summary / test_runs_details — missing or unrecognised is an unhandled 500, not a 400. `custom` reads dates off the REPORT's stored custom_date_range. Ignored by requirement_traceability_report; optional for test_plan_details. `review_approval_summary` uses it when sent, else the report's saved timeframe; `review_approval_drilldown` ignores it (still send a value, the tool requires one)."
           },
           {
             "name": "sections",
@@ -12599,9 +12662,85 @@
             "example": "2025-05-13",
             "format": "date",
             "description": "Overrides 'today' for plan overdue/near-completion maths. Unparseable values fall back silently."
+          },
+          {
+            "name": "trend_interval",
+            "type": "string",
+            "values": [
+              "week",
+              "month"
+            ],
+            "default": "week",
+            "description": "review_approval_summary only: bucket size of the `trend` section. Any other value is an error."
+          },
+          {
+            "name": "review_status",
+            "type": "string",
+            "description": "review_approval_drilldown only: list only cases in this review status. It can only narrow any review status filter saved on the report, never widen it."
+          },
+          {
+            "name": "author_id",
+            "type": "integer",
+            "description": "review_approval_drilldown only: list only cases by this author. Takes the author id carried on the `by_author` rows of the summary."
+          },
+          {
+            "name": "reviewer_id",
+            "type": "integer",
+            "description": "review_approval_drilldown only: with `drilldown_type=reviewer`, list that reviewer's cases. Takes the reviewer id carried on the `by_reviewer` rows of the summary."
+          },
+          {
+            "name": "search",
+            "type": "string",
+            "description": "review_approval_drilldown only: free text matched against the test case id or title."
+          },
+          {
+            "name": "drilldown_type",
+            "type": "string",
+            "values": [
+              "pushback",
+              "median",
+              "loops",
+              "waiting",
+              "over_age",
+              "age_bucket",
+              "not_submitted",
+              "reviewer",
+              "author"
+            ],
+            "description": "review_approval_drilldown only: which summary tile, bar or row the list narrows to. An unrecognised value is ignored, not rejected."
+          },
+          {
+            "name": "loops_bucket",
+            "type": "string",
+            "values": [
+              "1",
+              "2",
+              "3+"
+            ],
+            "description": "review_approval_drilldown only: review-loop count bucket for `drilldown_type=loops`. An unrecognised value is ignored."
+          },
+          {
+            "name": "min_age_days",
+            "type": "integer",
+            "description": "review_approval_drilldown only: lower bound, in days, on how long a case has waited. Pairs with `drilldown_type=age_bucket`."
+          },
+          {
+            "name": "max_age_days",
+            "type": "integer",
+            "description": "review_approval_drilldown only: upper bound, in days, on how long a case has waited. Pairs with `drilldown_type=age_bucket`."
+          },
+          {
+            "name": "period_start",
+            "type": "string",
+            "description": "review_approval_drilldown only: start of a trend point, `YYYY-MM-DD HH:MM:SS`, copied from the `trend` section. Any other format is ignored."
+          },
+          {
+            "name": "period_end",
+            "type": "string",
+            "description": "review_approval_drilldown only: end of a trend point, `YYYY-MM-DD HH:MM:SS`, copied from the `trend` section. Any other format is ignored."
           }
         ],
-        "intent": "Render a saved report through one of four fixed renderers — run summary, run detail table, test plan detail table, or requirement traceability",
+        "intent": "Render a saved report through one of six fixed renderers — run summary, run detail table, test plan detail table, requirement traceability, or Review & Approval summary or drilldown",
         "shape": "discovered",
         "paginated": true,
         "responses": {
@@ -12625,15 +12764,16 @@
           }
         },
         "guidance": [
-          "The `report_type` path segment selects a RENDERER, not the report's own type, and the server never checks the two agree. Pointing `test_runs_summary` at a Test Case Activity report computes a run summary from that report's filters and returns 200 — so the figures may not be the report the user asked about. Prefer get_report_detail unless you specifically want one of these four renderings.",
-          "The path segment takes four values, one more than the spec lists: `test_runs_summary`, `test_runs_details`, `test_plan_details` and `requirement_traceability_report`. Anything else is 400 `Report type not found`, as is omitting it.",
+          "The `report_type` path segment selects a RENDERER, not the report's own type, and for the run, plan and requirement renderers the server never checks the two agree. Pointing `test_runs_summary` at a Test Case Activity report computes a run summary from that report's filters and returns 200 — so the figures may not be the report the user asked about. For a test run, test plan or requirement report prefer get_report_detail unless you specifically want one of these renderings.",
+          "The path segment takes six values: `test_runs_summary`, `test_runs_details`, `test_plan_details`, `requirement_traceability_report`, `review_approval_summary` and `review_approval_drilldown`. Anything else is 400 `Report type not found`, as is omitting it.",
           "`reportTimeRange` is genuinely required for `test_runs_summary` and `test_runs_details`: omitting it, or sending a value outside the timeframe enum, is an unhandled 500 rather than a validation error. `test_plan_details` falls back to the report's saved timeframe, and `requirement_traceability_report` ignores it entirely.",
           "`reportTimeRange=custom` reads the dates off the REPORT's stored `custom_date_range`, not from the request — on a report saved without one it is a 500. Use the report's own timeframe value unless you know it has a custom range.",
           "The response is the renderer's payload merged onto `{ success: true }` — the keys differ per renderer, so read what came back rather than assuming a fixed shape.",
           "`test_runs_details` defaults `sections` to `test_run_data,issues_data,trtc_performance`, pages with `p` / `per_page`, and accepts a column selection under `required` which IS validated here (an unknown field name is 400 `Invalid fields: ... for <entity>`).",
           "`test_plan_details` is feature-flagged: a group without the flag gets 403 `Operation not permitted`.",
           "`requirement_traceability_report` accepts `issue_categories` (comma-separated or repeated) to restrict issue types; the catch-all value `other` is stripped before the upstream call.",
-          "`widget_type` here is the tr_drilldown set, and only applies when `sections` includes `tr_drilldown`. 404 `Report Not Found` for an unknown id; requires the report_view permission."
+          "`widget_type` here is the tr_drilldown set, and only applies when `sections` includes `tr_drilldown`. 404 `Report Not Found` for an unknown id; requires the report_view permission.",
+          "`review_approval_summary` and `review_approval_drilldown` read only a Review & Approval report and need the Team Pro plan. The summary takes `sections` from summary, trend, waiting_by_age, by_reviewer and by_author (all five when omitted) and `trend_interval`. The drilldown returns the paginated per-test-case list, paged with `p` / `per_page` and narrowed by `review_status`, `author_id`, `search` and the scope params."
         ],
         "returns": [
           "success"
@@ -14755,7 +14895,8 @@
           "The run's `id` is the TR-NNN STRING; the integer is in `uuid`. Take `uuid` whenever a numeric run id leaves this read.",
           "The run sits under `data.test_run` — with an underscore, inside a `data` envelope. The write endpoints on this entity use `data.testrun` instead, and the v2 run read has no `data` at all.",
           "`trtc_folder_progress_enabled` is a group feature flag, and a lookup failure is reported as false — treat false as 'not available', not as a confirmed setting.",
-          "Needs the test-run view permission, with the automation variant demanded on automation runs."
+          "Needs the test-run view permission, with the automation variant demanded on automation runs.",
+          "`is_archived`, `project_normalised_name` and `build_uuid`, like `build_normalised_name` and `build_serial_id`, appear only when the workspace has build-linked runs enabled and the run is linked to an Observability build that can be found; otherwise they are absent. `build_uuid` is also absent when that build has no uuid. `is_archived` reports the linked build's archived state, and `project_normalised_name` is the URL-encoded project name."
         ],
         "returns": [
           "data",
@@ -14788,7 +14929,10 @@
           "created_at",
           "updated_at",
           "observability_url",
-          "links"
+          "links",
+          "is_archived",
+          "project_normalised_name",
+          "build_uuid"
         ]
       },
       {
@@ -16428,6 +16572,12 @@
             "minimum": 1,
             "default": 1,
             "description": "Page number. This is the only page parameter the handler reads — a `page` query parameter is ignored and you silently get page 1. A non-positive, non-numeric or array-valued `p` is rejected globally with 400 `{success:false, error:\"Invalid Params\"}`."
+          },
+          {
+            "name": "view",
+            "type": "string",
+            "example": "archived",
+            "description": "For entity testcase: `archived` returns the saved views of the archived test-case list; omit it for the main list. The two lists are paged and counted separately. Forwarded as sent and not validated here, and `archived` is the only meaningful value."
           }
         ],
         "intent": "List the saved filter views available in a project — yours and the project-wide ones — to find the filter_id to read, apply, update or delete",
@@ -16465,6 +16615,7 @@
           "Page with `p`. The previously published `page` parameter is never read — sending it returns page 1 and looks like a successful call.",
           "Page size is fixed at 30 and cannot be changed; there is no per_page or limit here. Walk pages until `info.next` is null.",
           "The list mixes your private views with the project-level ones. Each row carries only `id`, `name` and `is_project_level` — no owner, entity_type or conditions — and `is_project_level` is the only thing that tells private views from project-wide ones.",
+          "Test-case views split into a main list and an archived list. Without `view` you get the main one; pass `view: archived` to find views saved for the archived test-case list, and page through each list on its own.",
           "An invalid `entity` returns 422, not the 400 the other filter endpoints use for validation failures.",
           "Unlike reading a single filter, this listing does no custom-field validation and never rewrites anything — but it does not return a view's conditions either, only its id, name and scope.",
           "Not permission-gated — the filter controller has no RBAC entry."
@@ -16718,9 +16869,13 @@
               "name-asc",
               "name-desc",
               "identifier-asc",
-              "identifier-desc"
+              "identifier-desc",
+              "created_at",
+              "updated_at",
+              "name",
+              "id"
             ],
-            "description": "Sort order. Any other value returns 400 echoing the allowed list."
+            "description": "Sort order. Any other value returns 400 echoing the allowed list. The bare columns (created_at, updated_at, name, id) are paired with sort_order for direction."
           },
           {
             "name": "starred",
@@ -16738,6 +16893,118 @@
             "default": false,
             "example": true,
             "description": "Include projects hidden from the dashboard. Only the exact string 'true' turns this on."
+          },
+          {
+            "name": "sort_order",
+            "type": "string",
+            "values": [
+              "asc",
+              "desc"
+            ],
+            "description": "Direction for the bare sort_by columns. Any other value returns 400 echoing the allowed list."
+          },
+          {
+            "name": "tag_ids",
+            "type": "string",
+            "example": "12,34",
+            "description": "Comma-separated integer tag ids to filter projects by. Any non-integer entry, or a trailing comma, returns 400. Combine with tag_match."
+          },
+          {
+            "name": "tag_match",
+            "type": "string",
+            "values": [
+              "any",
+              "all"
+            ],
+            "description": "How the tag_ids combine: any or all. Any other value returns 400 echoing the allowed list."
+          },
+          {
+            "name": "match",
+            "type": "string",
+            "values": [
+              "all",
+              "any"
+            ],
+            "description": "How the per-field conditions (tags, created_by, created_at, updated_at) combine across fields. Any other value returns 400 echoing the allowed list."
+          },
+          {
+            "name": "match_fields",
+            "type": "object",
+            "fields": [
+              {
+                "name": "tags",
+                "type": "string",
+                "values": [
+                  "all",
+                  "any",
+                  "none"
+                ]
+              },
+              {
+                "name": "created_by",
+                "type": "string",
+                "values": [
+                  "all",
+                  "any",
+                  "none"
+                ]
+              },
+              {
+                "name": "created_at",
+                "type": "string",
+                "values": [
+                  "all",
+                  "any",
+                  "none"
+                ]
+              },
+              {
+                "name": "updated_at",
+                "type": "string",
+                "values": [
+                  "all",
+                  "any",
+                  "none"
+                ]
+              }
+            ],
+            "description": "Per-field operator, sent on the wire as match_fields[<field>]=<op>, for example match_fields[tags]=none. Fields: tags, created_by, created_at, updated_at. Operators: all, any, none. Any other field or operator returns 400."
+          },
+          {
+            "name": "columns",
+            "type": "string",
+            "example": "test_cases_count,tags",
+            "description": "Comma-separated extras for each row. test_cases_count, test_runs_count and test_plans_count switch on those per-project counts; `tags` fills each row's tags. Any other token is dropped silently."
+          },
+          {
+            "name": "created_by",
+            "type": "string",
+            "example": "101,102",
+            "description": "Comma-separated internal user ids of the project creators. Any non-integer entry, or a trailing comma, returns 400."
+          },
+          {
+            "name": "created_at_start",
+            "type": "string",
+            "example": "2025-01-01T00:00:00Z",
+            "description": "Only projects created at or after this ISO-8601 datetime. An unparseable value returns 400."
+          },
+          {
+            "name": "created_at_end",
+            "type": "string",
+            "example": "2025-12-31T23:59:59Z",
+            "description": "Only projects created at or before this ISO-8601 datetime. An unparseable value returns 400."
+          },
+          {
+            "name": "updated_at_start",
+            "type": "string",
+            "example": "2025-01-01T00:00:00Z",
+            "description": "Only projects last updated at or after this ISO-8601 datetime. An unparseable value returns 400."
+          },
+          {
+            "name": "updated_at_end",
+            "type": "string",
+            "example": "2025-12-31T23:59:59Z",
+            "description": "Only projects last updated at or before this ISO-8601 datetime. An unparseable value returns 400."
           }
         ],
         "intent": "List the group's projects with their PR-NNN identifiers, case/run counts and duplicate badge — the listing to use when you need each project's identifier; for a plain name lookup or a count, get_projects_basic is leaner",
@@ -16750,6 +17017,10 @@
           "name",
           "description",
           "created_at",
+          "updated_at",
+          "user_id",
+          "tags",
+          "created_by",
           "import_id",
           "links",
           "page",
@@ -16788,7 +17059,10 @@
         "guidance": [
           "Page size is fixed at 30 on this route. There is no size parameter — `count` and `page_size` are ignored here (only the basic and minify project listings honour `count`). Walk pages with `p` and stop when `info.next` is null.",
           "`q` must be a flat string on this route, not a nested object: `q=checkout`. Sending q[query]=... returns 400 'Invalid Params: q should be a String'. The nested q[query]/q[identifier] form belongs to get_projects_basic.",
-          "`sort_by` is validated against a closed set; anything else returns 400 listing the allowed values. Omitting it leaves the backing service's default order.",
+          "`sort_by` is validated against a closed set; anything else returns 400 listing the allowed values. Omitting it leaves the backing service's default order. The bare columns take their direction from `sort_order`.",
+          "To filter by tag, send `tag_ids` (comma-separated integers) with `tag_match`; to filter by creator or date range use `created_by`, `created_at_start`/`created_at_end` and `updated_at_start`/`updated_at_end`. `match` and `match_fields[<field>]` decide how these conditions combine. Malformed ids, operators or dates return 400 rather than being ignored.",
+          "`created_by` takes the product's internal user ids. The `user_id` on each row is a different id (the creator's BrowserStack user id), so it cannot be passed back as a `created_by` value.",
+          "Per-project counts and each row's `tags` are filled in only when named in `columns`; unrecognised tokens there are ignored.",
           "Unlike the other project listings, each row carries `identifier` (PR-NNN) — this is the cheapest way to resolve project names to the v2 id form in bulk.",
           "`duplicates_tc_count` is a decorative badge and is zero whenever the AI duplicate-detection feature is off for the group; a failure computing it is swallowed and also reads as 0, so never treat 0 as 'no duplicates'.",
           "`project_creator` is documented on the shared Project schema but is NOT emitted by this endpoint — it is commented out in the serializer. Do not branch on it.",
@@ -20633,6 +20907,14 @@
             "name": "filters",
             "type": "object",
             "description": "Replacement condition set, in the same UI filter-state shape as create_filter's `filters` (systemFields option objects, extraSystemFields.issue_type, matchAllMatchAny) — send the whole set, not just the change. Omit to leave the stored conditions untouched. `{}` is treated as absent, so conditions cannot be cleared to empty through this call."
+          },
+          {
+            "name": "view",
+            "type": "string",
+            "values": [
+              "archived"
+            ],
+            "description": "Send archived to mark the view as belonging to the archived test-case list. Takes effect only when `filters` is also sent. When `filters` is sent without `view`, the stored view is read first and an archived marker is kept. Any other value is rejected with 400 'Invalid JSON data'."
           }
         ],
         "intent": "Rename a saved filter view, replace its conditions, or switch it between private and project-wide — resending name and entity on every call",
@@ -20676,6 +20958,7 @@
           "This is a POST, not a PATCH or PUT, and it is only half a partial update: `name` and `entity` are required by the request-body schema on every call, while `is_project_level` and `filters` are forwarded only when you send them. Read the filter first and resend name + entity_type unchanged.",
           "The body is flat and closed — an extra key returns 400 'Invalid JSON data' before the handler runs.",
           "`filters: {}` is dropped as blank, so there is no way to empty a view's conditions here; delete and recreate instead.",
+          "A criteria-only update of an archived test-case view keeps it archived: you do not need to resend `view`, and omitting it does not move the view to the main list.",
           "Saved filter views keep no version history, so an overwritten name or condition set cannot be restored. Read the filter before you overwrite it if you may need the old value.",
           "Changing is_project_level to true publishes a previously private view to the whole project immediately.",
           "An unknown filter_id comes back as 400 `{success:false, message:...}`, not 404 — this action only translates the backing service's 400, and every other failure from it becomes a 500.",
@@ -21121,7 +21404,6 @@
           {
             "name": "report_type",
             "type": "string",
-            "required": true,
             "values": [
               "Test Run Summary",
               "Test Run Detailed Report",
@@ -21132,10 +21414,12 @@
               "Exploratory Session Summary",
               "User Workload Report",
               "Defects Summary",
-              "Defects Detailed Report"
+              "Defects Detailed Report",
+              "Custom Entity Report",
+              "Review & Approval"
             ],
             "example": "Test Run Summary",
-            "description": "Report type as its DISPLAY NAME. Required, and it also selects which filter-rewrite branch runs — omit it and the report_type column is nulled AND the filters are silently left untouched. `Defects Summary` / `Defects Detailed Report` have no data branch and no filter branch."
+            "description": "Report type as its DISPLAY NAME. Required unless the body is layout-only, and it also selects which filter-rewrite branch runs — omit it and the report_type column is nulled AND the filters are silently left untouched. `Defects Summary` / `Defects Detailed Report` have no data branch and no filter branch."
           },
           {
             "name": "title",
@@ -21152,7 +21436,6 @@
           {
             "name": "report_timeframe",
             "type": "string",
-            "required": true,
             "values": [
               "last_one_day",
               "last_one_week",
@@ -21171,7 +21454,6 @@
           {
             "name": "report_creation_mode",
             "type": "string",
-            "required": true,
             "values": [
               "custom_report",
               "system_generated"
@@ -21183,6 +21465,17 @@
             "name": "is_dynamic",
             "type": "boolean",
             "description": "Whether the report re-resolves its selection each run. Omit it and the stored value is kept; it is overwritten only when the key is sent. Unlike create, it is never inferred from the filters."
+          },
+          {
+            "name": "layout",
+            "type": "object",
+            "description": "Optional curated layout: `hidden_widgets` lists the widget keys to hide on the report. Hiding every widget of the report type is 400, and so is an unknown widget key. Omit the key to leave the stored layout as it is; null or `{}` stores no layout, so every widget shows.",
+            "fields": [
+              {
+                "name": "hidden_widgets",
+                "type": "array"
+              }
+            ]
           },
           {
             "name": "grain",
@@ -21430,6 +21723,7 @@
         },
         "guidance": [
           "This PATCH is a FULL REPLACE, not a merge. `title`, `description`, `report_type`, `report_timeframe` and `report_creation_mode` are written from the body unconditionally, so any one you omit is set to NULL. `is_dynamic` is the exception: omit it and the stored value is kept. Read the report first and send the complete object back with your change applied.",
+          "A body whose only keys are `layout`, `project_id` and `projectId` is a layout-only update: `report_type`, `report_timeframe` and `report_creation_mode` may then be omitted, and filters, schedule and recipients are left untouched. Any other key makes it a full update, which still needs all three (400 otherwise). A layout-only response has the report-read shape (`data`, `report_filters`, `report_data`, `dynamic_filters`, `project`), not the full-update one.",
           "Omitting `frequency` / `frequency_details` UNSCHEDULES the report: both columns are nulled and it stops emailing. Resend the persisted values to keep the schedule. Likewise `custom_date_range` is nulled whenever `report_timeframe` is not `custom`.",
           "`projectId` is optional: omitted, it defaults to the project id in the path, which is what the rewritten filter rows are filed under. If you do send it, it wins over the path value, so make it the report's own project id.",
           "`report_filters` is authoritative: a key you omit has its stored rows deleted. Send the full filter set, not a delta. Use the report read and get_selected_report_testcases to recover the current values first.",
@@ -21439,7 +21733,8 @@
           "`mail_to` is only applied when the report is already scheduled AND `mail_to` is present in the body; on an unscheduled report recipients are ignored.",
           "The response is NOT the create envelope: there is no `success` key. The report is at `data`, the computed figures at `report_data`, the resolved filters at `report_filters`. `report_data` is computed inline here, so a large report makes this call slow.",
           "The report is resolved by id within your group — the project in the path does not scope the lookup, so a report belonging to a sibling project still resolves (404 `Schedule not found` only when no such report exists in the group). Requires the report_update permission.",
-          "The same cross-project caps as create apply, and they are re-checked against the incoming `report_type`: 60 projects overall, 5 for User Workload Report, and multi-project only for the seven supported types."
+          "The same cross-project caps as create apply, and they are re-checked against the incoming `report_type`: 60 projects overall, 5 for User Workload Report, and multi-project only for the seven supported types.",
+          "On a full update `layout` is written only when the key is sent, so omitting it keeps the stored layout; null or `{}` clears it. `report_type` also accepts `Custom Entity Report` and `Review & Approval`. Changing a report to or from Custom Entity Report is 400, and a Custom Entity Report needs custom entities enabled for the group (403 otherwise); its response carries `success`, `data` and `report_filters` only. Review & Approval needs the Team Pro plan."
         ]
       },
       {
@@ -39013,6 +39308,18 @@
           "updated_at": {
             "type": "string",
             "example": "2026-09-22T09:49:30.804Z"
+          },
+          "layout": {
+            "type": "object",
+            "description": "Curated widget layout. Always present: `{}` when none is stored, meaning every widget shows.",
+            "properties": {
+              "hidden_widgets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -40817,6 +41124,18 @@
                   "build_serial_id": {
                     "type": "integer",
                     "example": 1
+                  },
+                  "is_archived": {
+                    "type": "boolean",
+                    "description": "Archived state of the linked build. Present only when the workspace has build-linked runs enabled and the run is linked to a build that can be found."
+                  },
+                  "project_normalised_name": {
+                    "type": "string",
+                    "description": "URL-encoded project name. Present only under the same condition as `is_archived`."
+                  },
+                  "build_uuid": {
+                    "type": "string",
+                    "description": "Uuid of the linked build. Present only under the same condition as `is_archived`, and only when the build has a uuid."
                   },
                   "custom_fields": {
                     "type": "string",
@@ -43408,6 +43727,41 @@
           "thProjectId": {
             "type": "integer",
             "example": 1234
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the project was last updated."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "The creator's BrowserStack user id. This is not the internal user id the `created_by` filter takes."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Tags on the project; an empty array when it has none or when `tags` was not requested through `columns`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "example": 12
+                },
+                "name": {
+                  "type": "string",
+                  "example": "smoke"
+                },
+                "color_preset": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "created_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the project's creator; null when it cannot be resolved.",
+            "example": "Jane Doe"
           }
         }
       },
@@ -43592,6 +43946,18 @@
           "saved_runs_filter_stale": {
             "type": "boolean",
             "description": "Test Case Activity reports only, and only when report_data_only is not sent: true when the saved run selection no longer matches the report's filters."
+          },
+          "layout": {
+            "type": "object",
+            "description": "Curated widget layout. Always present: `{}` when none is stored, meaning every widget shows.",
+            "properties": {
+              "hidden_widgets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -43721,6 +44087,18 @@
               "name": {
                 "type": "string",
                 "example": "__mcp-capability-fixture__"
+              }
+            }
+          },
+          "layout": {
+            "type": "object",
+            "description": "Curated widget layout. Always present: `{}` when none is stored, meaning every widget shows.",
+            "properties": {
+              "hidden_widgets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -45153,6 +45531,101 @@
                 "example": 138
               }
             }
+          }
+        }
+      },
+      "TestCase__ListArchivedTestCases": {
+        "type": "object",
+        "description": "TestCase as returned by `list_archived_test_cases`. Composes TestCase and adds only the fields archived rows carry, so the shared schema stays correct for its other consumers.\n",
+        "allOf": [
+          {
+            "$schema": "TestCase"
+          }
+        ],
+        "properties": {
+          "archived_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the case was archived."
+          },
+          "archived_by": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Id of the user who archived the case."
+          },
+          "archiver_details": {
+            "type": "object",
+            "nullable": true,
+            "description": "The user who archived the case; null when that user cannot be resolved.",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Unique identifier for the user."
+              },
+              "browserstack_user_id": {
+                "type": "integer",
+                "description": "BrowserStack user ID associated with this user."
+              },
+              "full_name": {
+                "type": "string",
+                "description": "Full name of the user."
+              },
+              "email": {
+                "type": "string",
+                "description": "Email address of the user."
+              },
+              "group_id": {
+                "type": "integer",
+                "description": "Group ID the user belongs to."
+              },
+              "onboarded": {
+                "type": "integer",
+                "description": "Onboarding status of the user."
+              }
+            }
+          },
+          "last_executed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Time of the case's latest result. Present only when `include_execution_columns` was sent and `execution_columns_available` is true."
+          },
+          "last_executed_by": {
+            "type": "object",
+            "nullable": true,
+            "description": "User who recorded the latest result; null when it cannot be resolved. Present only when `include_execution_columns` was sent and `execution_columns_available` is true.",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Unique identifier for the user."
+              },
+              "browserstack_user_id": {
+                "type": "integer",
+                "description": "BrowserStack user ID associated with this user."
+              },
+              "full_name": {
+                "type": "string",
+                "description": "Full name of the user."
+              },
+              "email": {
+                "type": "string",
+                "description": "Email address of the user."
+              },
+              "group_id": {
+                "type": "integer",
+                "description": "Group ID the user belongs to."
+              },
+              "onboarded": {
+                "type": "integer",
+                "description": "Onboarding status of the user."
+              }
+            }
+          },
+          "executions_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of recorded executions; null when the count could not be read. Present only when `include_execution_columns` was sent and `execution_columns_available` is true."
           }
         }
       }
@@ -49603,7 +50076,7 @@
             "test_cases": {
               "type": "array",
               "items": {
-                "$schema": "TestCase"
+                "$schema": "TestCase__ListArchivedTestCases"
               },
               "description": "Archived cases, each with its original folder path."
             },
@@ -49613,6 +50086,14 @@
             "cases_count": {
               "type": "object",
               "description": "Single-entry map keyed by the requested folder id — null on this route, since it takes no folder."
+            },
+            "execution_columns_available": {
+              "type": "boolean",
+              "description": "True when the execution columns (`last_executed_at`, `last_executed_by`, `executions_count`) can be shown: the workspace has the result-columns feature, the caller may view test runs and, if `include_execution_columns` was sent, the lookup succeeded. Rows carry the columns only when it is true and they were requested."
+            },
+            "folders": {
+              "type": "object",
+              "description": "Folder lookup for the rows returned. Present only when the search returns one; absent otherwise."
             },
             "error": {
               "type": "string",
@@ -52218,6 +52699,6 @@
         ]
       }
     },
-    "version": "1.50"
+    "version": "1.51"
   }
 }

@@ -548,6 +548,57 @@ export interface AgentDoc {
   intents: string[];
 }
 
+/**
+ * What ONE consumer product imports from ONE owner product.
+ *
+ * Test Management mounts Test Reporting & Analytics' quality gates, dashboards and builds as
+ * its own screens, so a Test Management user asks for them by Test Management's name. The
+ * import says which of the owner's entities are part of the consumer, and three things
+ * follow from it, with nothing listed twice:
+ *
+ *  - ROUTING. A request that names the consumer and carries an imported entity's word is the
+ *    owner's, with no product question. The words are the owner's own entity names and
+ *    aliases; a word the consumer's vocabulary already claims stays the consumer's.
+ *  - SEARCH. A search of the consumer for such a request answers from the owner's slice,
+ *    each row naming the owner.
+ *  - HANDLES. A capability or entity in the slice resolves when asked for under the consumer.
+ *
+ * An import can only narrow. It grants nothing the owner's index does not already serve on
+ * this surface, and it is not transitive: what the owner imports does not come with it.
+ */
+export interface ProductImport {
+  /** The owner product's key. */
+  from: string;
+  /** The owner's entities this product imports; each brings the capabilities filed under it. */
+  entities: string[];
+  /** Taken out of the slice after the entities are granted. Deny always wins. */
+  deny?: {
+    /** Owner capability names. */
+    capabilities?: string[];
+    /** `read`, `write` or `destructive`: every capability of that mode. */
+    modes?: Mode[];
+    /**
+     * Words of the imported entities that do not route here. The capabilities stay in the
+     * slice; only the word stops moving a request. For an alias that is an everyday word in
+     * the consumer: tra calls a build a `launch`, and Test Management users launch runs.
+     */
+    terms?: string[];
+  };
+  /**
+   * The owner's agents a request served for this product may be handed to, by `name`.
+   *
+   * An import brings no agent unless it is named here. The owner's agents are written for
+   * the owner's own users; handing a Test Management request to one is a decision about
+   * that agent, not something that follows from importing an entity.
+   */
+  agents?: string[];
+  /**
+   * What the slice is, in the consumer's terms. Required: it is the line the product
+   * listing shows for the import, and the owner's own summary describes more than is granted.
+   */
+  summary: string;
+}
+
 export interface ProductIndex {
   /**
    * The product's name as a person would say it — "Mobile Device Control", not the key.
@@ -590,6 +641,12 @@ export interface ProductIndex {
    * the product's index, not listed here.
    */
   serves_for?: { product: string; terms: string[] }[];
+  /**
+   * Slices of OTHER products this product's users reach as part of this one.
+   *
+   * Declared by the consumer, one entry per owner. See `ProductImport` and `imports.ts`.
+   */
+  imports?: ProductImport[];
   /**
    * How to authenticate to this product. Absent means the historical default: the caller's
    * credentials as `Api-Token: {username}:{access_key}`, which is what every shipped index

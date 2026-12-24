@@ -30,6 +30,13 @@ export interface RoutingVerdict {
   verdict: "clash" | "blank" | "settled";
   /** The product it settled on, for `settled`. */
   product?: string;
+  /**
+   * The product the user named, when `product` serves the request on its behalf: a Test
+   * Management request for a dashboard settles on tra, for tm. Both are this request's
+   * products. Answering it takes tra's dashboards and tm's project, so the search of
+   * either is settled; a search of any third product is not.
+   */
+  served_for?: string;
   /** The shared words, for `clash` — what the user has to be asked about. */
   terms?: string[];
   /** The products the clash was between, for `clash` — the choices the user was given. */
@@ -122,6 +129,8 @@ export function readRouting(
     // else is dropped rather than trusted as text.
     if (body.request !== undefined && typeof body.request !== "string")
       delete body.request;
+    if (body.served_for !== undefined && typeof body.served_for !== "string")
+      delete body.served_for;
     return body;
   } catch {
     return undefined;

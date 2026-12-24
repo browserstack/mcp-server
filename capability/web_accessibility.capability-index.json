@@ -13214,14 +13214,15 @@
         ],
         "intent": "List the account's Screen Reader Agent runs (an AI agent that walks a workflow on a site with a real screen reader and reports what blocks a screen reader user), newest first, with status - use this to find a run to open.",
         "guidance": [
-          "Each run has id (pass it to get_screen_reader_agent_run), name, url, status (queued, processing = In Progress, completed, failed), createdAt and triggeredBy.",
+          "Each run has id (pass it to get_screen_reader_agent_run), name, url, status (queued, processing = In Progress, completed, failed), createdAt, triggeredBy and reportUrl (its report on the dashboard: give the user that link).",
           "These are Screen Reader Agent runs, not Screen Reader automation runs from tests (list_screen_reader_automation_reports).",
-          "403 SR_AGENT_ACCESS_DENIED 'Screen reader agent is not enabled for your account': the group lacks the Screen Reader Agent (Experience Agent) beta or its AI-service feature. Say so; there is nothing to retry."
+          "403 SR_AGENT_ACCESS_DENIED: the top-level accessState field (beside errorCode and message) says why. requires_opt_in = BrowserStack AI is not turned on for the account or user; requires_purchase = the account is on a free plan; disabled, or no accessState = the agent is not available to this account right now. Tell the user which; there is nothing to retry."
         ],
         "returns": [
           "data.reports.id",
           "data.reports.name",
           "data.reports.status",
+          "data.reports.reportUrl",
           "data.total"
         ],
         "responses": {
@@ -13274,16 +13275,17 @@
         ],
         "intent": "Read one Screen Reader Agent run: the workflow it followed step by step, its overall result and summary, every violation (what failed for a screen reader user, how severe, on which step), the checks, and a link to the session recording.",
         "guidance": [
-          "ALWAYS pass select {fields: [...]}: the whole run is about 50,000 characters and too large to read. Start with [\"status\", \"overallResult\", \"summary\", \"violations\"]; add steps only when asked about a step.",
-          "data.status is queued, processing, completed or failed (statusReason says why); a queued or processing run has no result yet: say so and offer to check again.",
+          "ALWAYS pass select {fields: [...]}: the whole run is about 50,000 characters and too large to read. Start with [\"status\", \"queuedReason\", \"overallResult\", \"summary\", \"violations\", \"reportUrl\"]; add steps only when asked about a step.",
+          "data.status is queued, processing, completed or failed (statusReason says why); a queued or processing run has no result yet: say so and offer to check again. A queued run waits on queuedReason: group_limit = the account is already running as many as it may at once, global_limit = all test machines are busy; it starts on its own.",
           "data.violations hold the findings, each with id, violationType (e.g. FOCUS_TRAP, SKIP_LINK, MISSING_LABEL, DUPLICATE_LABELS), severity (Critical, Serious, Major - shown as Moderate on the dashboard - or Minor), the step it happened on (stepId), the element (html) and how to fix it; data.steps is the workflow as the agent walked it; data.summary and overallResult give the verdict.",
           "Violation types include page title, initial focus, skip link, missing or duplicate labels, broken focus order, unreachable elements, focus traps, controls that ignore the keyboard, focus after an action, dialog focus and unannounced form errors.",
-          "videoUrl is a recording of the session: a link to give the user, never store or reuse it.",
+          "reportUrl opens the report on the Accessibility dashboard: select it and give the user that link with the results. videoUrl is a recording of the session: a link to give the user, never store or reuse it.",
           "Hidden violations are left out unless show_hidden is true. To hide one use hide_screen_reader_agent_violation.",
-          "404 REPORT_NOT_FOUND when the run is not in the caller's account. 403 SR_AGENT_ACCESS_DENIED 'Screen reader agent is not enabled for your account': the group lacks the Screen Reader Agent (Experience Agent) beta or its AI-service feature. Say so; there is nothing to retry."
+          "404 REPORT_NOT_FOUND when the run is not in the caller's account. 403 SR_AGENT_ACCESS_DENIED: the top-level accessState field (beside errorCode and message) says why. requires_opt_in = BrowserStack AI is not turned on for the account or user; requires_purchase = the account is on a free plan; disabled, or no accessState = the agent is not available to this account right now. Tell the user which; there is nothing to retry."
         ],
         "returns": [
           "data.status",
+          "data.reportUrl",
           "data.summary",
           "data.violations",
           "data.steps"
@@ -13299,6 +13301,7 @@
             "workflowSummary",
             "status",
             "statusReason",
+            "queuedReason",
             "progress",
             "startedAt",
             "endedAt",
@@ -13311,6 +13314,7 @@
             "traversalLog",
             "videoUrl",
             "publicUrl",
+            "reportUrl",
             "platform",
             "triggeredBy",
             "triggeredById"
@@ -13334,7 +13338,7 @@
             "$response": "DashboardUpstreamFailure"
           },
           "200": {
-            "description": "From code (screen_reader_agent#show → SrAgent::ReportFetchService.show): {success, data: {id, name, url, workflowDescription, workflowSummary, status, statusReason, progress, startedAt, endedAt, overallResult, summary, steps, violations, checks, traversalLog, videoUrl, publicUrl, platform, triggeredBy}}."
+            "description": "From code (screen_reader_agent#show → SrAgent::ReportFetchService.show): {success, data: {id, name, url, workflowDescription, workflowSummary, status, statusReason, queuedReason, progress, startedAt, endedAt, overallResult, summary, steps, violations, checks, traversalLog, videoUrl, publicUrl, reportUrl, platform, triggeredBy}}."
           }
         }
       },
@@ -13379,11 +13383,12 @@
           "This starts a paid AI run against a live site. In the preview name the URL, the workflow steps as you will send them, and the report name (or that it will be named from the URL).",
           "Write the workflow as short numbered steps a person could follow, like the dashboard's example: navigate, search, select, add to cart, check out. Ask the user for the steps rather than inventing a journey.",
           "Screen reader: NVDA on Windows is the only one available; VoiceOver macOS, VoiceOver iOS and TalkBack are shown as coming soon, so do not offer them.",
-          "The run comes back queued or processing (the account has a limit on runs at once); results take minutes. Give the user the run id and read it with get_screen_reader_agent_run.",
-          "422 INVALID_URL or BLOCKED_URL for a non-http(s) or private address; 502 SR_AGENT_CREATE_FAILED when it could not start (retrying later is fine). 403 AGENT_REPORT_ACTIONS_DISABLED while the account's agent switch is on: say so and offer the dashboard. 403 SR_AGENT_ACCESS_DENIED 'Screen reader agent is not enabled for your account': the group lacks the Screen Reader Agent (Experience Agent) beta or its AI-service feature. Say so; there is nothing to retry."
+          "The run comes back queued or processing; results take minutes. A queued run starts on its own, and queuedReason says what it waits for: group_limit = the account is already running as many as it may at once, global_limit = all test machines are busy. Give the user the run id and data.reportUrl, the link to its report on the dashboard, and read it with get_screen_reader_agent_run.",
+          "422 INVALID_URL or BLOCKED_URL for a non-http(s) or private address; 502 SR_AGENT_CREATE_FAILED when it could not start (retrying later is fine). 403 AGENT_REPORT_ACTIONS_DISABLED while the account's agent switch is on: say so and offer the dashboard. 403 SR_AGENT_ACCESS_DENIED: the top-level accessState field (beside errorCode and message) says why. requires_opt_in = BrowserStack AI is not turned on for the account or user; requires_purchase = the account is on a free plan; disabled, or no accessState = the agent is not available to this account right now. Tell the user which; there is nothing to retry."
         ],
         "returns": [
           "data.id",
+          "data.reportUrl",
           "data.name",
           "data.status"
         ],
@@ -13404,7 +13409,7 @@
             "$response": "DashboardUpstreamFailure"
           },
           "200": {
-            "description": "From code (screen_reader_agent#create, create_envelope): 201 {success, data: {id, name, url, workflowDescription, status: queued or processing, overallResult: null, ...}}."
+            "description": "From code (screen_reader_agent#create, create_envelope): 201 {success, data: {id, reportUrl, name, url, workflowDescription, status: queued or processing, queuedReason, overallResult: null, ...}}."
           }
         }
       },
@@ -13469,7 +13474,7 @@
           "APPROVAL FIRST: before calling, tell the user exactly what will change (what, where, how many) and wait for an explicit yes in their own words ('yes', 'go ahead', 'approved'). A request to make the change, however specific, is not that yes: ask first, and send user_permission granted only after it.",
           "Read the run first with get_screen_reader_agent_run and select fields [\"violations\"] to find the violation's id, and name the violation, its step and severity, the reason and the scope in the preview; with scope rule or guideline say that more issues will be hidden.",
           "Undo with unhide_screen_reader_agent_violation on the same violation.",
-          "404 SR_ISSUE_NOT_FOUND; 422 SR_INVALID_HIDE_REASON for a reason outside the list; 403 REPORT_FORBIDDEN when the run is not the caller's, or AGENT_REPORT_ACTIONS_DISABLED while the account's agent switch is on. 403 SR_AGENT_ACCESS_DENIED 'Screen reader agent is not enabled for your account': the group lacks the Screen Reader Agent (Experience Agent) beta or its AI-service feature. Say so; there is nothing to retry."
+          "404 SR_ISSUE_NOT_FOUND; 422 SR_INVALID_HIDE_REASON for a reason outside the list; 403 REPORT_FORBIDDEN when the run is not the caller's, or AGENT_REPORT_ACTIONS_DISABLED while the account's agent switch is on. 403 SR_AGENT_ACCESS_DENIED: the top-level accessState field (beside errorCode and message) says why. requires_opt_in = BrowserStack AI is not turned on for the account or user; requires_purchase = the account is on a free plan; disabled, or no accessState = the agent is not available to this account right now. Tell the user which; there is nothing to retry."
         ],
         "returns": [
           "data.hidden"
@@ -13539,7 +13544,7 @@
         "guidance": [
           "APPROVAL FIRST: before calling, tell the user exactly what will change (what, where, how many) and wait for an explicit yes in their own words ('yes', 'go ahead', 'approved'). A request to make the change, however specific, is not that yes: ask first, and send user_permission granted only after it.",
           "Read the run first with get_screen_reader_agent_run, show_hidden true and select fields [\"violations\"] to find the hidden violation's id, and name the violation and scope in the preview.",
-          "404 SR_ISSUE_NOT_FOUND; 403 REPORT_FORBIDDEN or AGENT_REPORT_ACTIONS_DISABLED. 403 SR_AGENT_ACCESS_DENIED 'Screen reader agent is not enabled for your account': the group lacks the Screen Reader Agent (Experience Agent) beta or its AI-service feature. Say so; there is nothing to retry."
+          "404 SR_ISSUE_NOT_FOUND; 403 REPORT_FORBIDDEN or AGENT_REPORT_ACTIONS_DISABLED. 403 SR_AGENT_ACCESS_DENIED: the top-level accessState field (beside errorCode and message) says why. requires_opt_in = BrowserStack AI is not turned on for the account or user; requires_purchase = the account is on a free plan; disabled, or no accessState = the agent is not available to this account right now. Tell the user which; there is nothing to retry."
         ],
         "returns": [
           "data.hidden"

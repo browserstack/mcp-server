@@ -61,6 +61,20 @@ function fixture(imports?: unknown): Record<string, ProductIndex> {
         capability("list_builds", "build"),
         capability("list_webhooks", "webhook"),
       ],
+      agents: [
+        {
+          name: "gate-analyst",
+          description: "Explains quality gate results.",
+          signals: ["quality gate"],
+          intents: ["show the quality gates"],
+        },
+        {
+          name: "gate-fixer",
+          description: "Proposes quality gate rule changes.",
+          signals: ["quality gate"],
+          intents: ["show the quality gates"],
+        },
+      ],
       entities: {
         quality_gate: {
           description: "A pass/fail policy on a build.",
@@ -143,6 +157,16 @@ describe("resolving an import", () => {
         deny: { modes: ["read", "write"] },
       }),
     ).toBeUndefined();
+  });
+
+  it("brings no agent unless the import names it", () => {
+    expect(resolveImport(fixture(), "consumer", GATES)?.agents).toEqual([]);
+    const named = resolveImport(fixture(), "consumer", {
+      ...GATES,
+      agents: ["gate-analyst", "no-such-agent"],
+    });
+    expect(named?.agents).toEqual(["gate-analyst"]);
+    expect(named?.dropped).toEqual(["agent 'no-such-agent'"]);
   });
 
   it("is one hop: what the owner imports does not come with it", () => {
@@ -236,6 +260,10 @@ describe("Test Management imports from tra, on the shipped indexes", () => {
     expect(slices[0].entities).toContain("quality_gate");
   });
 
+  it("names no tra agent: a Test Management request is done with the capabilities", () => {
+    expect(resolveImports(products, "tm")[0].agents).toEqual([]);
+  });
+
   it("the reported prompt settles on tra for tm instead of clashing", () => {
     const got = ambiguousProducts(products, QG_ON_TM);
     expect(got.products).toEqual([]);
@@ -284,7 +312,7 @@ describe("Test Management imports from tra, on the shipped indexes", () => {
 });
 
 describe("the registry tools, with the import", () => {
-  function tools(products = fixture([GATES])) {
+  function tools(products = fixture([GATES]), agentsEnabled = false) {
     const handlers: Record<string, any> = {};
     const registry = new CapabilityRegistry({
       schema_version: 1,
@@ -305,6 +333,7 @@ describe("the registry tools, with the import", () => {
         baseUrlFor: async () => "https://p.example",
         credentialsFor: () => ({ username: "u", accessKey: "k" }) as never,
         transport: async () => ({ status: 200, body: {} }) as never,
+        agentsEnabled: () => agentsEnabled,
       } as never,
     );
     const call = async (tool: string, input: Record<string, unknown>) =>
@@ -439,6 +468,64 @@ describe("the registry tools, with the import", () => {
       expect(out.ok).toBe(false);
       // It carried a token, so it is not told to go and fetch one.
       expect(out.error).not.toContain("No valid `routing_token`");
+    });
+  });
+
+  // The owner has two agents that both match a quality-gate request.
+  describe("the owner's agents, for a request served for the consumer", () => {
+    const REQUEST = "show the quality gates in Consumer Product";
+    const GRANT = { ...GATES, agents: ["gate-analyst"] };
+    const names = (handoff: any) => handoff?.agents.map((a: any) => a.name);
+
+    it("listProducts offers only the agent the import names", async () => {
+      const out = await tools(fixture([GRANT]), true).call("listProducts", {
+        query: REQUEST,
+      });
+      expect(out.agent_match.product).toBe("owner");
+      expect(names(out.agent_match)).toEqual(["gate-analyst"]);
+    });
+
+    it("an import that names no agent offers none", async () => {
+      const out = await tools(fixture([GATES]), true).call("listProducts", {
+        query: REQUEST,
+      });
+      expect(out.routing.product).toBe("owner");
+      expect(out.agent_match).toBeUndefined();
+    });
+
+    it("the owner's own request still reaches all of its agents", async () => {
+      const out = await tools(fixture([GRANT]), true).call("listProducts", {
+        query: "show the quality gates",
+      });
+      expect(out.routing.served_for).toBeUndefined();
+      expect(names(out.agent_match)).toEqual(["gate-analyst", "gate-fixer"]);
+    });
+
+    it("a search of the owner with the request's token offers only the named agent", async () => {
+      const { call } = tools(fixture([GRANT]), true);
+      const listed = await call("listProducts", { query: REQUEST });
+      const out = await call("searchCapability", {
+        product: "owner",
+        query: "show the quality gates",
+        routing_token: listed.routing.routing_token,
+      });
+      expect(names(out.use_agent)).toEqual(["gate-analyst"]);
+    });
+
+    it("a search of the consumer answered from the slice offers the named agent, as the owner's", async () => {
+      const out = await tools(fixture([GRANT]), true).call("searchCapability", {
+        product: "consumer",
+        query: "show the quality gates",
+      });
+      expect(out.imported.from).toBe("owner");
+      expect(out.use_agent.product).toBe("owner");
+      expect(names(out.use_agent)).toEqual(["gate-analyst"]);
+    });
+
+    it("lists the named agents with the import", async () => {
+      const out = await tools(fixture([GRANT]), true).call("listProducts", {});
+      const consumer = out.products.find((p: any) => p.name === "consumer");
+      expect(consumer.imports[0].agents).toEqual(["gate-analyst"]);
     });
   });
 

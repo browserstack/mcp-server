@@ -293,6 +293,27 @@ export function addCapabilityRegistryTools(
       ? registry.index.products[product]
       : undefined;
 
+  /**
+   * The agents of `product` a request may be handed to, when it is served for another.
+   *
+   * A Test Management request that settles on tra is still Test Management's, and tra's
+   * agents were written for tra's users. Which of them such a request may reach is what
+   * the import says (`agents`), so it is a declaration and not a side effect of settling.
+   * With no import between the two (the owner's own `serves_for`), nothing is narrowed.
+   */
+  const agentsFor = (product: string, servedFor?: string) => {
+    const bundle = reachableAgents(product);
+    if (!bundle || !servedFor) return bundle;
+    const slice = importedSlice(registry.index.products, servedFor, product);
+    if (!slice) return bundle;
+    return {
+      ...bundle,
+      agents: agentsOf(bundle).filter((agent) =>
+        slice.agents.includes(agent.name),
+      ),
+    };
+  };
+
   // NO PRODUCT CATALOG IN ANY DESCRIPTION. listProducts used to restate every product's
   // trimmed summary in its own description — duplicating, as static context on every
   // single request, the exact thing the tool returns when called. Authored summaries are
@@ -553,7 +574,7 @@ export function addCapabilityRegistryTools(
       const settledOn =
         routing?.verdict === "no_clash" ? ambiguity.settled : undefined;
       const agentMatches = settledOn
-        ? matchAgents(reachableAgents(settledOn), query)
+        ? matchAgents(agentsFor(settledOn, ambiguity.served_for), query)
         : [];
       track(
         "listProducts",
@@ -609,6 +630,7 @@ export function addCapabilityRegistryTools(
                     from: slice.from,
                     summary: slice.summary,
                     entities: slice.entities,
+                    ...(slice.agents.length ? { agents: slice.agents } : {}),
                     note:
                       `Part of ${label(name)} for its users. Search ${slice.from} for ` +
                       "these without asking the user to switch product.",
@@ -817,6 +839,8 @@ export function addCapabilityRegistryTools(
       let routingUnverified = false;
       /** The other product's slice this search is answered from, when `product` imports it. */
       let imported: ResolvedImport | undefined;
+      /** The product the user named, when this search of `product` serves its request. */
+      let servedFor: string | undefined;
       if (!isBrowseQuery(query)) {
         // JUDGE THE USER'S WORDS, NOT THE AGENT'S REWRITE.
         //
@@ -917,6 +941,12 @@ export function addCapabilityRegistryTools(
           handed && ambiguity.settled === handed.product
             ? importedSlice(registry.index.products, product, handed.product)
             : undefined;
+        // Known from the token when the caller sent it, else from the words judged here.
+        servedFor =
+          (routed?.verdict === "settled" && routed.product === product
+            ? routed.served_for
+            : undefined) ??
+          (ambiguity.settled === product ? ambiguity.served_for : undefined);
         // Still a mismatch by the words; `imported` is what stops it being refused, below.
         const mismatch =
           routable && !!ambiguity.settled && ambiguity.settled !== product;
@@ -1085,9 +1115,15 @@ export function addCapabilityRegistryTools(
         : // `user_words` settles the product, not the task, so it is matched WITH the
           // query: alone it drops the words ("generate", "PRD") that name the agent.
           matchAgents(
-            reachableAgents(product),
+            // A search answered from an imported slice is the owner's work, so the
+            // agents on offer are the owner's, and only the ones the import names.
+            imported
+              ? agentsFor(imported.from, product)
+              : agentsFor(product, servedFor),
             [askedRequest, query, user_words].filter(Boolean).join(" "),
           );
+      /** The product whose agent tool a match is run with. */
+      const agentProduct = imported ? imported.from : product;
       track("searchCapability", {
         product,
         entity,
@@ -1105,7 +1141,7 @@ export function addCapabilityRegistryTools(
         registry.index.products[name]?.title ?? DEFAULT_TITLES[name] ?? name;
       return ok({
         ...(agentMatches.length
-          ? { use_agent: agentHandoff(product, agentMatches) }
+          ? { use_agent: agentHandoff(agentProduct, agentMatches) }
           : {}),
         // SAID FIRST, BECAUSE EVERY ROW BELOW BELONGS TO ANOTHER PRODUCT. The caller asked
         // one product and is reading another's capabilities; without this it either

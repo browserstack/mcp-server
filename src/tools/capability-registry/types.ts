@@ -585,6 +585,14 @@ export interface ProductImport {
     terms?: string[];
   };
   /**
+   * The owner's agents a request served for this product may be handed to, by `name`.
+   *
+   * An import brings no agent unless it is named here. The owner's agents are written for
+   * the owner's own users; handing a Test Management request to one is a decision about
+   * that agent, not something that follows from importing an entity.
+   */
+  agents?: string[];
+  /**
    * What the slice is, in the consumer's terms. Required: it is the line the product
    * listing shows for the import, and the owner's own summary describes more than is granted.
    */

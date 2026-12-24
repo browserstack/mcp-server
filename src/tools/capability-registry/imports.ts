@@ -12,7 +12,8 @@
  *   1. entities  the owner's entities the import names
  *   2. grant     every capability the owner files under one of them
  *   3. subtract  `deny`: by capability name, and by mode
- *   4. STOP      nothing the owner imports comes with it. One import is one hop.
+ *   4. agents    the owner's agents the import names, and no others
+ *   5. STOP      nothing the owner imports comes with it. One import is one hop.
  *
  * It can only narrow. `products` is the index the registry serves, so a capability this
  * surface withholds from the owner is already absent and cannot be granted back.
@@ -35,6 +36,8 @@ export interface ResolvedImport {
   entities: string[];
   /** The owner's capabilities in the slice. The owner's own objects, not copies. */
   capabilities: Capability[];
+  /** The owner's agents the import names, by `name`. Empty unless the import names some. */
+  agents: string[];
   /** Names the import asked for that the owner does not have. */
   dropped: string[];
 }
@@ -74,6 +77,19 @@ export function resolveImport(
   );
   if (capabilities.length === 0) return undefined;
 
+  // Agents are granted by name and only by name: nothing above brings one in.
+  const ownerAgents = new Set(
+    (Array.isArray(owner.agents) ? owner.agents : []).map(
+      (agent) => agent?.name,
+    ),
+  );
+  const agents: string[] = [];
+  for (const name of spec.agents ?? []) {
+    if (agents.includes(name)) continue;
+    if (ownerAgents.has(name)) agents.push(name);
+    else dropped.push(`agent '${name}'`);
+  }
+
   return {
     from: spec.from,
     into: consumer,
@@ -83,6 +99,7 @@ export function resolveImport(
       capabilities.some((capability) => capability.entity === name),
     ),
     capabilities,
+    agents,
     dropped,
   };
 }

@@ -35,14 +35,14 @@ export const MAX_SCREENSHOT_BYTES = globalConfig.REMOTE_MCP
   ? 10 * 1024 * 1024
   : undefined;
 
+/** How many screenshots, counted from the end of the session, are returned. */
+export const MAX_SCREENSHOTS = 5;
+
 /**
  * The most of a session log that is scanned for screenshot URLs. The log is read as a
  * stream and never held whole, so this bounds time rather than memory; a log past it is
  * not one a session that took screenshots produces.
  */
-/** How many screenshots, counted from the end of the session, are returned. */
-export const MAX_SCREENSHOTS = 5;
-
 export const MAX_LOG_SCAN_BYTES = 512 * 1024 * 1024;
 
 /**

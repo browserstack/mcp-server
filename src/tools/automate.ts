@@ -25,6 +25,17 @@ import { BrowserStackConfig } from "../lib/types.js";
 import { markCallerFault } from "../lib/upstream-status.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
 
+/** "Screenshot 10 of 12, taken at …", or nothing when the screenshot has no position. */
+function screenshotLabel(screenshot: {
+  position?: number;
+  total?: number;
+  takenAt?: string;
+}): string | undefined {
+  if (!screenshot.position || !screenshot.total) return undefined;
+  const at = screenshot.takenAt ? `, taken at ${screenshot.takenAt}` : "";
+  return `Screenshot ${screenshot.position} of ${screenshot.total}${at}`;
+}
+
 // Tool function that fetches and processes screenshots from BrowserStack Automate session
 export async function fetchAutomationScreenshotsTool(
   args: {
@@ -57,21 +68,29 @@ export async function fetchAutomationScreenshotsTool(
       };
     }
 
-    const results = screenshots.map((screenshot, index) => ({
-      type: "image" as const,
-      data: screenshot.base64,
-      mimeType: screenshot.mimeType,
-      _meta: { url: screenshot.url, index: index + 1 },
-    }));
+    const results = screenshots.flatMap((screenshot, index) => {
+      const image = {
+        type: "image" as const,
+        data: screenshot.base64,
+        mimeType: screenshot.mimeType,
+        _meta: {
+          url: screenshot.url,
+          index: index + 1,
+          ...(screenshot.takenAt && { takenAt: screenshot.takenAt }),
+        },
+      };
+      const label = screenshotLabel(screenshot);
+      return label ? [{ type: "text" as const, text: label }, image] : [image];
+    });
+
+    const total = screenshots[0].total;
+    const summary =
+      total && total > screenshots.length
+        ? `Retrieved the last ${screenshots.length} of ${total} screenshots in the session, oldest first.`
+        : `Retrieved ${screenshots.length} screenshot(s) from the end of the session.`;
 
     return {
-      content: [
-        {
-          type: "text",
-          text: `Retrieved ${screenshots.length} screenshot(s) from the end of the session.`,
-        },
-        ...results,
-      ],
+      content: [{ type: "text", text: summary }, ...results],
     };
   } catch (error) {
     logger.error("Error during fetching screenshots", error);

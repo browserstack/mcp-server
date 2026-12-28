@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "77a6dde0_2026-12-23T06:47:41Z",
+  "build_id": "7ff7f1f1_2026-12-28T06:42:06Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -724,6 +724,17 @@
             "description": "Target project id. Only needed for a copy into ANOTHER project — it defaults to the source project when omitted, so a same-project copy can leave it out. Integer and string are both accepted. Ignored when `clone_in_place` is true, which always stays in the source project."
           },
           {
+            "name": "dataset_action",
+            "type": "string",
+            "values": [
+              "share",
+              "copy",
+              "remove"
+            ],
+            "description": "Top-level body field beside `test_case`, not inside it. Only acted on for a cross-project copy; ignored when the copy stays in the project. Says what happens to datasets linked to the copied cases: `copy` (the default when omitted) copies them into the destination project. `share` needs dataset sharing enabled for the account, else 403. `move` is not accepted on a copy (400).",
+            "example": "copy"
+          },
+          {
             "name": "clone_in_place",
             "type": "boolean",
             "description": "Duplicate each selected case into its OWN source folder (the product's Clone action) instead of into one shared destination. Never crosses projects. `destination_folder_id` is still pre-validated even though the copies do not land there, so it must still name a real folder."
@@ -783,7 +794,8 @@
           "info",
           "cases_count",
           "destination_path_folders",
-          "source_path_folders"
+          "source_path_folders",
+          "dataset_outcomes"
         ],
         "paginated": true,
         "responses": {
@@ -817,7 +829,9 @@
           "Above 30 selected cases the work is handed to a background job and you get 200 `{success:true, async:true, unique_id:\"<uuid>\"}` with NO `test_cases` — treat that body as an acknowledgement, not a result, and re-read afterwards.",
           "Concurrent bulk ops on the same cases are refused: 400 `{success:false, message:\"TestCases in progress with another operation\"}`. Retry rather than reading it as bad input.",
           "The 200 body is the refreshed SOURCE view (or the search results) plus folder counts — it does NOT contain the new copies or their ids. To get them, list the destination folder afterwards; `cases_count[<destination_folder_id>]` only tells you the new total.",
-          "Copies are new test cases with new integer ids and new TC-NNN identifiers; the originals are untouched. There is no undo — the way back is to delete the copies."
+          "Copies are new test cases with new integer ids and new TC-NNN identifiers; the originals are untouched. There is no undo — the way back is to delete the copies.",
+          "`dataset_action` is a top-level field next to `test_case`, and only takes effect on a cross-project copy. Omitted there, linked datasets are copied into the destination; an unknown value (or `move`) is 400, and `share` is 403 unless the account has dataset sharing enabled.",
+          "A synchronous cross-project copy also returns `dataset_outcomes`, one entry per dataset (empty when no dataset was involved). The background-job acknowledgement does not carry it."
         ],
         "disabled": true
       },
@@ -1735,7 +1749,7 @@
           {
             "name": "reviewers",
             "type": "string",
-            "description": "Reviewer TM user ids. Only honoured on a Team-Pro workspace with review-approve enabled.",
+            "description": "Reviewer TM user ids. Only honoured on a Team-Pro workspace with review-approve enabled. `operation: reassign` swaps the reviewer in `from` (a user id) for the single user in `value`; available only for some accounts, it must be the only non-ignored field in the request (else 422) and needs Review & Approve on the project (else 400).",
             "fields": [
               {
                 "name": "operation",
@@ -1746,12 +1760,18 @@
                   "remove",
                   "replace",
                   "empty",
-                  "ignore"
+                  "ignore",
+                  "reassign"
                 ]
               },
               {
                 "name": "value",
                 "type": "array"
+              },
+              {
+                "name": "from",
+                "type": "integer",
+                "description": "Only with `operation: reassign`: the user id of the reviewer being replaced. Not used by the other operations."
               }
             ],
             "json_path": "/test_case/reviewers"
@@ -1825,11 +1845,15 @@
         ],
         "intent": "Bulk edit test cases with per-field add / remove / replace operations (PREFERRED bulk write).",
         "guidance": [
-          "Applies one change to many cases at once. Confirm the selection resolves to what the user meant before sending — there is no per-case confirmation and no undo."
+          "Applies one change to many cases at once. Confirm the selection resolves to what the user meant before sending — there is no per-case confirmation and no undo.",
+          "Reviewer `reassign` is available only for some accounts; elsewhere it is refused with 422 `feature_disabled`. It needs `from` plus exactly one user id in `value`, and no other field may be set (use `ignore` or leave them out).",
+          "A reviewer `reassign` answers with a `reassign` summary (requested_count, moved_count, skipped_count and skipped reasons); above the sync threshold the acknowledgement also carries `bulk_operation_id`."
         ],
         "returns": [
           "async",
-          "unique_id"
+          "unique_id",
+          "reassign",
+          "bulk_operation_id"
         ],
         "paginated": true,
         "responses": {
@@ -1863,6 +1887,62 @@
                 },
                 "workflow": {
                   "type": "object"
+                },
+                "bulk_operation_id": {
+                  "type": "string",
+                  "description": "Only on an asynchronous reviewer reassign; equals `unique_id`."
+                },
+                "reassign": {
+                  "type": "object",
+                  "description": "Only on a synchronous reviewer reassign. Cases whose reviewer already was the target count as moved.",
+                  "properties": {
+                    "bulk_operation_id": {
+                      "type": "string"
+                    },
+                    "entity_type": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "from_user_id": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "to_user_id": {
+                      "type": "integer"
+                    },
+                    "requested_count": {
+                      "type": "integer"
+                    },
+                    "moved_count": {
+                      "type": "integer"
+                    },
+                    "skipped_count": {
+                      "type": "integer"
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "entity_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Up to 100 ids per reason."
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1954,6 +2034,18 @@
             "json_path": "/test_case/destination_project_id"
           },
           {
+            "name": "dataset_action",
+            "type": "string",
+            "values": [
+              "share",
+              "move",
+              "copy",
+              "remove"
+            ],
+            "description": "Top-level body field beside `test_case`, not inside it. Only acted on for a cross-project move; ignored when the move stays in the project. Says what happens to datasets linked to the moved cases: `copy` is the default when omitted, and `move` is accepted here (unlike bulk-copy). `share` needs dataset sharing enabled for the account, else 403. Any other value is 400.",
+            "example": "copy"
+          },
+          {
             "name": "folders",
             "type": "object",
             "description": "Cross-folder selection: a map keyed by folder id, each value `{select_all, ids, de_selected_ids}`. When present it REPLACES the flat `ids`/`select_all` selection and the union is resolved per folder. Unknown keys inside an entry are dropped.",
@@ -1995,7 +2087,9 @@
           "An empty selection is a bare 400 `{success:false}` with no message — that is what you get when `ids` is empty, or when `select_all` is true but `q` matched nothing.",
           "Above 100 selected cases the work is handed to a background job and you get 200 `{success:true, async:true, unique_id:\"<uuid>\"}` with NO `test_cases` — treat that body as an acknowledgement, not a result, and re-read afterwards.",
           "Concurrent bulk ops on the same cases are refused: 400 `{success:false, message:\"TestCases in progress with another operation\"}`. Retry rather than reading it as bad input.",
-          "The 200 body is the refreshed listing plus `cases_count`, `destination_path_folders` and `source_path_folders`; `moved_cases_count` only appears on a cross-project move. The cases keep their ids and TC-NNN identifiers, so a move can be undone by moving them back."
+          "The 200 body is the refreshed listing plus `cases_count`, `destination_path_folders` and `source_path_folders`; `moved_cases_count` only appears on a cross-project move. The cases keep their ids and TC-NNN identifiers, so a move can be undone by moving them back.",
+          "`dataset_action` is a top-level field next to `test_case`, and only takes effect on a cross-project move. Omitted there, linked datasets are copied into the destination; a value outside share/move/copy/remove is 400, and `share` is 403 unless the account has dataset sharing enabled.",
+          "A synchronous cross-project move also returns `dataset_outcomes`, one entry per dataset. The background-job acknowledgement does not carry it."
         ],
         "returns": [
           "success",
@@ -2004,7 +2098,8 @@
           "cases_count",
           "destination_path_folders",
           "source_path_folders",
-          "moved_cases_count"
+          "moved_cases_count",
+          "dataset_outcomes"
         ],
         "disabled": true
       },
@@ -2997,7 +3092,7 @@
             "$response": "TestRunV2Response"
           },
           "202": {
-            "description": "Run cloned, background bookkeeping still in progress. Body is {success: true, build_pending: true, message, test_run}. Treat as success; retrying would create a duplicate run.",
+            "description": "Run cloned, background bookkeeping still in progress. Body is {success: true, build_pending: true, message, test_run}; test_run has the same narrow v2 shape as in the 200 response. Treat as success; retrying would create a duplicate run.",
             "schema": {
               "type": "object",
               "properties": {
@@ -3011,7 +3106,7 @@
                   "type": "string"
                 },
                 "test_run": {
-                  "$schema": "TestRun"
+                  "$schema": "TestRunV2"
                 }
               }
             }
@@ -3229,6 +3324,16 @@
             "type": "boolean",
             "default": false,
             "description": "Place the copy at the destination project's root instead of under a parent folder. Accepts the boolean true or the literal string \"true\". It is also forced on whenever destination_folder_id is absent."
+          },
+          {
+            "name": "dataset_action",
+            "type": "string",
+            "values": [
+              "share",
+              "copy",
+              "remove"
+            ],
+            "description": "What happens to the datasets the folder's test cases use when destination_project_id is a different project. Only read for a cross-project copy; ignored when the destination is the path project (a non-string value is still a 400). Defaults to `copy` when omitted. Any other string is a 400. `share` is a 403 when dataset sharing is not enabled for the group."
           }
         ],
         "intent": "Duplicate a folder — its whole subtree of subfolders and every test case in them — into another folder, or to the root of any project you can reach; always runs as a background job",
@@ -7475,6 +7580,10 @@
                 "message": {
                   "type": "string",
                   "example": "DatasetV2 deleted successfully"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "Number of datasets moved to the bin. Present only when the bin behaviour is active; absent on a permanent delete."
                 }
               }
             }
@@ -7499,16 +7608,17 @@
           }
         },
         "guidance": [
-          "Irreversible and unguarded: there is no soft delete, no recycle bin and no restore endpoint for datasets, and the handler performs no check for test cases still bound to this dataset — it deletes and reports success either way.",
+          "When the bin behaviour is not active for the caller, this is irreversible and unguarded: there is no soft delete, no recycle bin and no restore for datasets, and the handler performs no check for test cases still bound to this dataset — it deletes and reports success either way.",
           "Check what depends on it first with the dataset's linked-test-cases listing, and read the dataset itself if the contents matter, because neither is recoverable afterwards.",
           "An unknown uuid is 404 {success:false, message:'Dataset <uuid>  not found.'} — the lookup happens before the delete, so a 404 means nothing was removed.",
           "422 {message:'Feature not available'} is the Team Pro entitlement gate, not a bad request.",
-          "The success body is {success:true, message:'DatasetV2 deleted successfully'} — the internal 'DatasetV2' name is not a typo you can rely on staying.",
+          "The success body is {success:true, message:'DatasetV2 deleted successfully'} — the internal 'DatasetV2' name is not a typo you can rely on staying. When the bin behaviour is active the dataset is moved to the bin instead of being removed, and the body is {success:true, message:'Dataset moved to bin', count}; `count` (the number of datasets binned) is present only in that case.",
           "Needs the test-case write permission (tc_write)."
         ],
         "returns": [
           "success",
-          "message"
+          "message",
+          "count"
         ],
         "disabled": true
       },
@@ -8899,6 +9009,11 @@
               {
                 "name": "rows",
                 "type": "array"
+              },
+              {
+                "name": "links",
+                "type": "array",
+                "description": "Links to library datasets: [{dataset_uuid, row_scope, row_uuids}], up to 20. `row_scope` is `all` (follows rows added later; row_uuids not needed) or `selected` (needs a non-empty `row_uuids`, up to 200 row uuids)."
               }
             ],
             "json_path": "/test_case/test_case_dataset"
@@ -10436,7 +10551,9 @@
           "rows",
           "rows_count",
           "created_at",
-          "created_by"
+          "created_by",
+          "home_project",
+          "share"
         ],
         "responses": {
           "200": {
@@ -10511,6 +10628,13 @@
             "minimum": 1,
             "default": 1,
             "description": "Page number, forwarded as-is to the backing store. A non-numeric or non-positive value is rejected globally with 400 {success:false, error:'Invalid Params'}. No page-size parameter is exposed."
+          },
+          {
+            "name": "project_id",
+            "type": "integer",
+            "minimum": 1,
+            "example": 1234,
+            "description": "Only linked test cases that belong to this project id. This is a query-string filter, separate from the project_id in the path. A non-positive or non-integer value is a 400 with 'Invalid project_id'."
           }
         ],
         "intent": "List the test cases bound to a dataset — check what a dataset drives before you edit or delete it",
@@ -10540,7 +10664,7 @@
             }
           },
           "400": {
-            "description": "{success:false, error:'Invalid Params'} — a non-positive or non-numeric page value."
+            "description": "{success:false, error:'Invalid Params'} — a non-positive or non-numeric page value. An invalid project_id is also a 400."
           },
           "401": {
             "$response": "Unauthorized"
@@ -16011,6 +16135,33 @@
             "description": "Sort order, forwarded unchanged to the backing store; the accepted values are not validated or enumerated here, and an unrecognised one is not rejected by this service. Omit it unless you know the store's vocabulary."
           },
           {
+            "name": "scope",
+            "type": "string",
+            "values": [
+              "own",
+              "shared_in",
+              "all"
+            ],
+            "description": "Which datasets to list: those owned by this project, those shared into it from other projects, or both. Any other value is a 400."
+          },
+          {
+            "name": "sharing",
+            "type": "string",
+            "values": [
+              "shared_by_me",
+              "shared_with_me",
+              "not_shared"
+            ],
+            "description": "Narrow by sharing state. Any other value is a 400."
+          },
+          {
+            "name": "project_id",
+            "type": "integer",
+            "minimum": 1,
+            "example": 1234,
+            "description": "Only datasets whose home project is this project id; use it with scope to see where shared-in datasets come from. This is a query-string filter, separate from the project_id in the path. A non-positive or non-integer value is a 400."
+          },
+          {
             "name": "p",
             "type": "integer",
             "minimum": 1,
@@ -16029,7 +16180,13 @@
           "test_cases_count",
           "created_by",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "home_projects",
+          "home_project",
+          "share",
+          "linked_test_cases_count",
+          "linked_projects_count",
+          "variables_count"
         ],
         "paginated": true,
         "responses": {
@@ -16040,7 +16197,7 @@
             }
           },
           "400": {
-            "description": "{success:false, error:'Invalid Params'} — a non-positive or non-numeric page value."
+            "description": "{success:false, error:'Invalid Params'} — a non-positive or non-numeric page value. Also a 400 for an unrecognised scope or sharing value, or an invalid project_id."
           },
           "401": {
             "$response": "Unauthorized"
@@ -17899,6 +18056,17 @@
             "name": "next",
             "type": "integer",
             "description": "Optional: after the move, place the folder immediately before this sibling id. Must be an integer."
+          },
+          {
+            "name": "dataset_action",
+            "type": "string",
+            "values": [
+              "share",
+              "move",
+              "copy",
+              "remove"
+            ],
+            "description": "What happens to the datasets the folder's test cases use when new_base_project_id is a different project. Only read for a cross-project move; ignored for a same-project move (a non-string value is still a 400). Defaults to `copy` when omitted. Any other string is a 400. `share` is a 403 when dataset sharing is not enabled for the group."
           }
         ],
         "intent": "Move a folder — with everything under it — to a different parent, to the project root, or into another project; same-project moves complete immediately, cross-project ones run in the background",
@@ -20445,7 +20613,10 @@
           "rows",
           "rows_count",
           "created_at",
-          "created_by"
+          "created_by",
+          "home_project",
+          "share",
+          "refresh"
         ],
         "responses": {
           "200": {
@@ -20459,6 +20630,11 @@
                 },
                 "dataset": {
                   "$schema": "Dataset__UpdateDataset"
+                },
+                "refresh": {
+                  "type": "object",
+                  "nullable": true,
+                  "description": "Outcome of refreshing test cases linked to the dataset, including those skipped because they would exceed the row or column limits. Open object supplied by the datasets service; null when it sends none."
                 }
               }
             }
@@ -21214,7 +21390,7 @@
           "There is no undo and no history — the previous value is gone the moment the write lands. Re-read get_project_settings first if you need to be able to restore it.",
           "Feature-gated for the whole endpoint: without the new-project-settings flag for the group or user the call fails 422 'Feature not available' before any key is examined.",
           "Per-setting gates, all raised before the write: review_approve and the two eligible-review-status settings need a Team Pro plan (422); part_11_reauth and part_11_reauth_send_for_review need an Enterprise plan (422); the four timer settings need the project-settings write permission (403 'Only admins can update Time Tracking settings').",
-          "Gates on the later settings, also raised before the write: state_automation_send_for_review (enabling only) needs an Enterprise plan, Review & Approve on and the general project-settings permission; multi_tcid_tagging needs the general project-settings permission (403); multi_level_approval_enabled=false is 422 while cases await L2 review; jira_mapping_mode outside standard/advanced is 400.",
+          "Gates on the later settings, also raised before the write: state_automation_send_for_review (enabling only) needs an Enterprise plan, Review & Approve on and the general project-settings permission; multi_tcid_tagging and dataset_sharing need the general project-settings permission (403); multi_level_approval_enabled=false is 422 while cases await L2 review; jira_mapping_mode outside standard/advanced is 400.",
           "test_case_id_prefix is validated twice — locally against 2-10 uppercase alphanumerics starting with a letter and not equal to 'TC', then against the backing service for reserved prefixes and cross-project collisions. Either failure returns 400 with the reason, and it is checked before anything else in the body is written.",
           "The two eligible-review-status settings take a comma-separated list drawn from approved / rejected / in_review / pending / changes_requested. An unknown token fails the whole request with 400; an empty string is valid and means gating is OFF.",
           "Values are stored as strings in an EAV table, so send booleans as the strings \"true\"/\"false\" and numbers as numeric strings; that is also how they read back.",
@@ -21360,6 +21536,15 @@
               "false"
             ],
             "description": "Allow tagging a test case with several external test-case ids. On by default: an unset project has it enabled, and only an explicit \"false\" turns it off. Anything other than true/false is 400. Needs the general project-settings permission - 403 otherwise."
+          },
+          {
+            "name": "dataset_sharing",
+            "type": "string",
+            "values": [
+              "true",
+              "false"
+            ],
+            "description": "Allow this project's datasets to be shared with other projects; sharing also depends on an account-level sharing feature. Off unless explicitly \"true\": an unset project has it off. Anything other than true/false is 400. Needs the general project-settings permission - 403 otherwise."
           }
         ],
         "returns": [
@@ -23897,13 +24082,25 @@
               }
             ],
             "description": "Nested filter object, not a string. Only tp_custom_fields is applied: an object keyed by the plan custom-field id, narrowing the list to plans with those values; a malformed value is refused with 400. `match` sets per-field match modes and only has effect alongside tp_custom_fields. Any other key is ignored silently."
+          },
+          {
+            "name": "updated_after",
+            "type": "string",
+            "example": "2026-01-15",
+            "description": "Only plans last updated at or after this moment. YYYY-MM-DD or a full ISO-8601 timestamp (e.g. 2026-01-15T09:00:00Z); a malformed value is refused with an error naming the accepted formats."
+          },
+          {
+            "name": "updated_before",
+            "type": "string",
+            "example": "2026-02-01T00:00:00Z",
+            "description": "Only plans last updated at or before this moment. Same formats as updated_after; either bound can be sent alone."
           }
         ],
         "intent": "List the test plans in a project — the read that turns a plan name the user said into the TP-NNN id every other plan call needs, and answers 'what plans do we have?'",
         "guidance": [
           "Page with `p` (NOT `page`) and size with `count` (or `page_size`). Default 30, hard ceiling 300 — asking for more errors instead of clamping, so ask for 300 in one go rather than walking 30 at a time.",
           "Deep paging is capped on rows, not pages: once p x page_size passes the account's limit (30,000 by default) the call returns 429 'request_limit_exceeded'.",
-          "The only filter on this route is by plan custom-field values, through `q`. There is no name search, status, owner, tag or sort parameter, so for anything else page through and match client-side, or use the v1 plan listing, which does take status/sort/include_sub_plans.",
+          "Filters on this route are plan custom-field values, through `q`, and a last-updated window, through `updated_after` / `updated_before` (use the window to pick up only plans changed since a previous read). There is no name search, status, owner, tag or sort parameter, so for anything else page through and match client-side, or use the v1 plan listing, which does take status/sort/include_sub_plans.",
           "Whether sub-plans (STP-NNN) appear among these rows is decided by the backing service and is not steerable from here. Read each row's parent_plan_id rather than assuming, and list a parent's children through the sub-plans listing.",
           "Rows are the same plan shape the single-plan read returns, minus the embedded runs. Carry `identifier` (TP-NNN / STP-NNN) forward — it is what the v2 plan paths take, not the numeric id the v1 plan capabilities use.",
           "Page against the `info` envelope (page, page_size, count, next, prev) instead of probing for an empty page."
@@ -23919,9 +24116,13 @@
           "issues",
           "test_runs_count",
           "sub_plans_count",
+          "parent_plan_id",
           "start_date",
           "end_date",
           "created_at",
+          "updated_at",
+          "owner",
+          "custom_fields",
           "project_id",
           "urls",
           "info"
@@ -24178,6 +24379,9 @@
           "start_date",
           "end_date",
           "created_at",
+          "updated_at",
+          "owner",
+          "custom_fields",
           "project_id",
           "links",
           "urls"
@@ -25086,8 +25290,8 @@
         ],
         "intent": "Read one custom field by its numeric id — confirm its name, type, placeholder, default and whether it is mandatory, and pick up the ids of the datasets that hold its option values",
         "guidance": [
-          "applies_to_all_projects and link_to_future_projects come back hardcoded false on this read. They are shape fillers, not the field's real project configuration — never report project scope from this response; read the field's datasets for that.",
-          "No option values are included. What you get is dataset_ids plus ready-made dataset_urls and datasets_url; follow one of those to see the choices a dropdown offers and which projects it is linked to.",
+          "applies_to_all_projects and link_to_future_projects are real values only when the account has the extended external-API fields enabled: applies_to_all_projects is then true when some dataset is linked to every current project, and link_to_future_projects is true when any dataset links future projects. Without that, both are fixed false placeholders, so a false does not prove narrow scope — read the field's datasets for the authoritative project configuration.",
+          "Option values are not included by default: you get dataset_ids plus ready-made dataset_urls and datasets_url; follow one to see the choices a dropdown offers and which projects it is linked to. When the account has the extended external-API fields enabled, the response also carries `options` (each option tagged with its dataset_id) and `is_system`. `options` is left out when the dataset lookup behind it could not be completed, so a missing `options` there means 'not read', not 'no options'.",
           "An id that exists nowhere is 404 'Custom field not found', while an id that is not a positive integer is 400 — the two are distinguishable, so do not treat a 400 as 'no such field'.",
           "The `project` query parameter documented in the spec is not read by this route. Filtering a field's option values by project is done on the dataset listing, not here.",
           "Needs the field-view permission when role-based access is on; 403 otherwise.",
@@ -25115,7 +25319,9 @@
           "datasets_url",
           "dataset_urls",
           "linked_projects_count",
-          "jira_binding"
+          "jira_binding",
+          "options",
+          "is_system"
         ],
         "responses": {
           "200": {
@@ -28476,7 +28682,8 @@
         ],
         "intent": "Get one test case in full by its TC-NNN identifier.",
         "guidance": [
-          "Returns `title` rather than name, `steps` as [{step, result}], custom_fields as [{name, value|values}] and owner as an email; there is no integer id in the body.",
+          "Returns `title` rather than name, `steps` as [{step, result}], custom_fields as [{name, value|values}] and owner as an email; for most accounts there is no integer id in the body.",
+          "Only for some accounts the body also carries `id`, `project_id`, `expected_result`, `estimated_duration_seconds`, `template_id`, `template_name`, `automation_id`, `metadata`, `test_case_dataset` and `folder_path`, and `steps`, `attachments` and `custom_fields` entries gain extra keys (`test_data`/`shared_step_id`, `id`, `field_type`). Do not depend on those keys being present.",
           "feature/background/scenario are present only for a Gherkin (test_case_bdd) case and `steps` is then empty; reviewers/review_status appear only when the project has Review & Approve enabled.",
           "A 404 means the identifier does not resolve in THIS project; a case moved to another project keeps its identifier but must be read there."
         ],
@@ -28507,11 +28714,21 @@
           "created_by",
           "last_updated_at",
           "updated_by",
-          "urls"
+          "urls",
+          "id",
+          "project_id",
+          "expected_result",
+          "estimated_duration_seconds",
+          "template_id",
+          "template_name",
+          "automation_id",
+          "metadata",
+          "test_case_dataset",
+          "folder_path"
         ],
         "responses": {
           "200": {
-            "$response": "V2TestCaseResponse"
+            "$response": "V2TestCaseResponse__GetTestCase"
           },
           "401": {
             "$response": "Unauthorized"
@@ -31075,6 +31292,16 @@
           },
           "created_by": {
             "$schema": "DatasetUserRef"
+          },
+          "home_project": {
+            "type": "object",
+            "nullable": true,
+            "description": "The project the dataset belongs to. Open object supplied by the datasets service; null when it sends none."
+          },
+          "share": {
+            "type": "object",
+            "nullable": true,
+            "description": "Sharing state of the dataset. Open object supplied by the datasets service; null when it sends none."
           }
         }
       },
@@ -33496,6 +33723,31 @@
           "tags": {
             "type": "string",
             "nullable": true
+          },
+          "home_project": {
+            "type": "object",
+            "nullable": true,
+            "description": "The project the dataset belongs to. Open object supplied by the datasets service; null when it sends none."
+          },
+          "share": {
+            "type": "object",
+            "nullable": true,
+            "description": "Sharing state of the dataset. Open object supplied by the datasets service; null when it sends none."
+          },
+          "linked_test_cases_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of test cases linked to the dataset; null when the datasets service sends none."
+          },
+          "linked_projects_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of projects with test cases linked to the dataset; null when the datasets service sends none."
+          },
+          "variables_count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of columns in the dataset; null when the datasets service sends neither a count nor the columns."
           }
         }
       },
@@ -33515,6 +33767,13 @@
           },
           "info": {
             "$schema": "PageInfo"
+          },
+          "home_projects": {
+            "type": "array",
+            "description": "Home projects of the datasets in the list. Items are open objects supplied by the datasets service; an empty array when it sends none.",
+            "items": {
+              "type": "object"
+            }
           }
         }
       },
@@ -34969,7 +35228,20 @@
           "owner": {
             "type": "object",
             "nullable": true,
-            "description": "Creator, as email and full_name. No user id is exposed."
+            "description": "The report's owner. Normally {email, full_name}. When the owner has since left the account and the account has deactivated-user handling on, it is {full_name, deactivated: true} with no email key. No user id is exposed.",
+            "properties": {
+              "email": {
+                "type": "string",
+                "description": "Absent for an owner who has left the account."
+              },
+              "full_name": {
+                "type": "string"
+              },
+              "deactivated": {
+                "type": "boolean",
+                "description": "Present, and true, only for an owner who has left the account."
+              }
+            }
           },
           "mail_to": {
             "type": "object",
@@ -36884,6 +37156,55 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the plan was last changed. Omitted when the upstream plan carries no timestamp."
+          },
+          "owner": {
+            "type": "string",
+            "nullable": true,
+            "example": "user@example.com",
+            "description": "The plan owner's email address as a plain string, or null when the owner cannot be resolved."
+          },
+          "custom_fields": {
+            "type": "array",
+            "description": "Custom-field values set on the plan; an empty array when none are set. Each entry carries the field's id, field_type, field_name, field_user_name, optional, value, option and options.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "field_type": {
+                  "type": "string"
+                },
+                "field_name": {
+                  "type": "string"
+                },
+                "field_user_name": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "description": "Shape depends on field_type."
+                },
+                "option": {
+                  "type": "object",
+                  "nullable": true
+                },
+                "options": {
+                  "type": "array",
+                  "nullable": true,
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
           },
           "project_id": {
             "type": "string",
@@ -41658,6 +41979,60 @@
                 "type": "string"
               }
             }
+          },
+          "owner": {
+            "type": "string",
+            "nullable": true,
+            "example": "user@example.com",
+            "description": "The plan owner's email address as a plain string, or null when the owner cannot be resolved."
+          },
+          "custom_fields": {
+            "type": "array",
+            "description": "Custom-field values set on the plan; an empty array when none are set. Each entry carries the field's id, field_type, field_name, field_user_name, optional, value, option and options.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "field_type": {
+                  "type": "string"
+                },
+                "field_name": {
+                  "type": "string"
+                },
+                "field_user_name": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "description": "Shape depends on field_type."
+                },
+                "option": {
+                  "type": "object",
+                  "nullable": true
+                },
+                "options": {
+                  "type": "array",
+                  "nullable": true,
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the plan was last changed. Omitted when the upstream plan carries no timestamp."
+          },
+          "parent_plan_id": {
+            "type": "string",
+            "example": "TP-10000",
+            "description": "The parent's TP-NNN identifier. Present only on sub-plans; on a top-level plan the key is absent."
           }
         }
       },
@@ -45628,6 +46003,323 @@
             "description": "Number of recorded executions; null when the count could not be read. Present only when `include_execution_columns` was sent and `execution_columns_available` is true."
           }
         }
+      },
+      "TestRunV2": {
+        "type": "object",
+        "description": "The narrow v2 run projection. It is NOT the v1 run shape: there is no integer id, no uuid, no type, no owner, no environment, no test_cases_count, no is_automation, no observability_url, no metadata, no assignee_imported, no self_ui_link, no top-level is_dynamic, no test_plans array and no overall_progress_by_status_id. The run's identity here is the TR-NNN string in identifier.",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "example": "TR-9062",
+            "description": "The run's identity on v2. Unconditional."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Stored HTML, unescaped and with rich-text links re-inserted before it is returned, so the echo can differ from what was sent."
+          },
+          "assignee": {
+            "type": "string",
+            "nullable": true,
+            "example": "qa@acme.com",
+            "description": "The run owner's email address as a plain string, or null when the owner cannot be resolved. Not a user object."
+          },
+          "run_state": {
+            "type": "string",
+            "enum": [
+              "new_run",
+              "in_progress",
+              "under_review",
+              "rejected",
+              "done",
+              "closed"
+            ],
+            "description": "The stored value 'new' is rewritten to 'new_run' on the way out."
+          },
+          "active_state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "closed"
+            ],
+            "description": "Derived: 'closed' when run_state is closed, otherwise 'active'."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "configurations": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Configuration ids only — an array of integers, not of objects. Comes back empty on the older run backend regardless of what the run actually has — the read there fails silently and falls back to an empty list. A non-empty value is reliable; an empty one is not evidence the run has no configurations. Read the run's cases if you need to know for certain."
+          },
+          "filter_test_cases": {
+            "type": "object",
+            "description": "Unconditional. The only place is_dynamic is exposed on v2.",
+            "properties": {
+              "is_dynamic": {
+                "type": "boolean"
+              }
+            }
+          },
+          "overall_progress": {
+            "type": "object",
+            "description": "KEYED BY STATUS — a count per status. The v1 LIST rows use display names (`Passed`, `Untested`); the v1 DETAIL row uses lowercase internal names (`passed`, `untested`, `in_progress`, `retest`, `blocked`, `skipped`, `failed`). The product owns these keys, so neither set is enumerated."
+          },
+          "test_plan": {
+            "type": "object",
+            "description": "CONDITIONAL — present only when the run is linked to a plan. Singular; there is no test_plans array on v2.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "example": "TP-1616",
+                "description": "The linked plan's TP-NNN identifier, NOT a numeric id — the serializer overwrites this key with the identifier string. Carry it as-is; converting it to a number will not resolve."
+              },
+              "identifier": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "description": "CONDITIONAL — the key is absent, not empty, when the run payload carries no issues association.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "The link record's own id, not the ticket's. To address the ticket use `issue_id`."
+                },
+                "issue_id": {
+                  "type": "string"
+                },
+                "jira_id": {
+                  "type": "string",
+                  "description": "Duplicate of `issue_id` — the same value under a tracker-specific name. Prefer `issue_id`."
+                },
+                "issue_type": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "description": "Each entry is built by dropping any key whose value is nil, so a field is ABSENT rather than null. `issue_type` is the one that commonly goes: a link created by sending a bare ticket id rather than an object never stores a tracker type, and that same nil is what removes the run's `issue_tracker` object. `id` is the LINK RECORD's own id, not the ticket's — use `issue_id` to address the ticket. `jira_id` duplicates `issue_id` under a tracker-specific name kept for history; it holds the id in whatever tracker the link uses, not only Jira."
+            }
+          },
+          "issue_tracker": {
+            "type": "object",
+            "description": "CONDITIONAL — derived from the first linked issue that names a tracker; absent when none does.",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "project_id": {
+            "type": "string",
+            "example": "PR-2005",
+            "description": "The project's PR-NNN identifier, not an integer id."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "CONDITIONAL — omitted when the upstream reply carries no timestamp. On a write reply this value is echoed rather than re-read and has been observed not matching the stored run."
+          },
+          "links": {
+            "type": "object",
+            "description": "Relative API paths. There is no detail link on v2.",
+            "properties": {
+              "self": {
+                "type": "string"
+              },
+              "test_cases": {
+                "type": "string"
+              }
+            }
+          },
+          "urls": {
+            "type": "object",
+            "description": "Merged in by a shared helper. self is an absolute web-UI link built from the frontend base address, not an API path.",
+            "properties": {
+              "self": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "V2TestCaseDetail__GetTestCase": {
+        "type": "object",
+        "description": "A test case as get_test_case returns it: the shared v2 shape plus keys that only some accounts receive.",
+        "allOf": [
+          {
+            "$schema": "V2TestCaseDetail"
+          }
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Only for some accounts; absent otherwise. Integer test case id."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Only for some accounts; absent otherwise. Integer project id."
+          },
+          "expected_result": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise."
+          },
+          "estimated_duration_seconds": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise."
+          },
+          "template_id": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise."
+          },
+          "template_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise."
+          },
+          "automation_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise."
+          },
+          "metadata": {
+            "type": "object",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise. Free-form."
+          },
+          "test_case_dataset": {
+            "type": "object",
+            "nullable": true,
+            "description": "Only for some accounts; absent otherwise. Linked dataset as {variables: [{dataset_uuid, name}], rows: [{row_number, row_data}]}; null when none is linked.",
+            "properties": {
+              "variables": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "folder_path": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only for some accounts; absent otherwise. Folder ids from the root down to the case's folder. Omitted when the path cannot be read."
+          },
+          "steps": {
+            "type": "array",
+            "description": "Ordered steps for a classic case; always [] for a Gherkin case.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string"
+                },
+                "test_data": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "Only for some accounts; absent otherwise. Test data of the step."
+                },
+                "shared_step_id": {
+                  "type": "integer",
+                  "nullable": true,
+                  "description": "Only for some accounts; absent otherwise. Id of the shared step this step comes from, when it is one."
+                }
+              }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "File name as uploaded."
+                },
+                "size": {
+                  "type": "string",
+                  "description": "Human-readable size, e.g. '1.2 MB' — not a byte count."
+                },
+                "content_type": {
+                  "type": "string",
+                  "description": "MIME type recorded when the file was uploaded, e.g. image/png."
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Link to the stored file."
+                },
+                "id": {
+                  "type": "integer",
+                  "description": "Only for some accounts; absent otherwise. Attachment id."
+                }
+              }
+            },
+            "description": "Files attached to the case. On a create the key is omitted ENTIRELY rather than returned as an empty array — a case created a moment ago has nothing attached — while a read of a case with no files returns []. Test for the key before iterating. Every entry carries name, size, content_type and url together — these four never appear separately, so an entry either has all of them or there is no entry. Nothing is ever attached BY these calls: files reach a case through the attachment upload capability, and this array only echoes what is already attached."
+          },
+          "custom_fields": {
+            "type": "array",
+            "description": "One entry per set custom field, keyed by display name. Multi-dropdowns carry `values` (array) instead of `value`. Always present, as [] when the case has none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Scalar value; dropdown option label, user email, boolean, etc."
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "field_type": {
+                  "type": "string",
+                  "description": "Only for some accounts; absent otherwise. The custom field's type."
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -45761,6 +46453,19 @@
             },
             "folders": {
               "type": "object"
+            },
+            "dataset_outcomes": {
+              "type": "array",
+              "description": "Only on a synchronous cross-project copy: what happened to each linked dataset, one entry per dataset (deduplicated by uuid). An empty array when no dataset was involved. Absent for same-project copies and from the background-job acknowledgement.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "uuid": {
+                    "type": "string",
+                    "description": "The dataset this entry reports on."
+                  }
+                }
+              }
             }
           }
         }
@@ -45834,6 +46539,19 @@
             },
             "folders": {
               "type": "object"
+            },
+            "dataset_outcomes": {
+              "type": "array",
+              "description": "Only on a synchronous cross-project move: what happened to each linked dataset, one entry per dataset (deduplicated by uuid). Absent for same-project moves and from the background-job acknowledgement.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "uuid": {
+                    "type": "string",
+                    "description": "The dataset this entry reports on."
+                  }
+                }
+              }
             }
           }
         }
@@ -47969,7 +48687,7 @@
         }
       },
       "CustomFieldV2WithDatasetsResponse": {
-        "description": "A single custom field read by id: stored metadata plus references to the datasets that hold its option values. Carries no option values and no real project configuration.",
+        "description": "A single custom field read by id: stored metadata plus references to the datasets that hold its option values. Real project scope, inline options and is_system are present only when the account has the extended external-API fields enabled.",
         "schema": {
           "type": "object",
           "properties": {
@@ -48021,11 +48739,11 @@
                 },
                 "applies_to_all_projects": {
                   "type": "boolean",
-                  "description": "Always false on this read — a placeholder, not the field's real project scope."
+                  "description": "True when some dataset is linked to every current project, when the account has the extended external-API fields enabled; otherwise always false (a placeholder, not the field's real project scope)."
                 },
                 "link_to_future_projects": {
                   "type": "boolean",
-                  "description": "Always false on this read — a placeholder, not the field's real future-project setting."
+                  "description": "True when any dataset links future projects, when the account has the extended external-API fields enabled; otherwise always false (a placeholder, not the field's real future-project setting)."
                 },
                 "dataset_ids": {
                   "type": "array",
@@ -48072,6 +48790,53 @@
                 "jira_binding": {
                   "$schema": "JiraLookupBinding",
                   "description": "Present only on a jira_lookup field; omitted for every other type."
+                },
+                "options": {
+                  "type": "array",
+                  "description": "Option values across all of the field's datasets. Present only when the account has the extended external-API fields enabled, and omitted when the dataset lookup behind it could not be completed.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "option_value": {
+                        "type": "string"
+                      },
+                      "is_default": {
+                        "type": "boolean"
+                      },
+                      "parent_option_id": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Set on a child option of a nested dropdown."
+                      },
+                      "colour": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "icon": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "jira_id": {
+                        "type": "string",
+                        "description": "Present only for an option sourced from Jira."
+                      },
+                      "legacy": {
+                        "type": "boolean",
+                        "description": "Present only when set."
+                      },
+                      "dataset_id": {
+                        "type": "integer",
+                        "description": "The dataset this option belongs to; matches an entry in dataset_ids."
+                      }
+                    }
+                  }
+                },
+                "is_system": {
+                  "type": "boolean",
+                  "description": "Whether this is a system-provided field. Present only when the account has the extended external-API fields enabled."
                 }
               }
             }
@@ -48446,167 +49211,7 @@
               "example": true
             },
             "test_run": {
-              "type": "object",
-              "description": "The narrow v2 run projection. It is NOT the v1 run shape: there is no integer id, no uuid, no type, no owner, no environment, no test_cases_count, no is_automation, no observability_url, no metadata, no assignee_imported, no self_ui_link, no top-level is_dynamic, no test_plans array and no overall_progress_by_status_id. The run's identity here is the TR-NNN string in identifier.",
-              "properties": {
-                "identifier": {
-                  "type": "string",
-                  "example": "TR-9062",
-                  "description": "The run's identity on v2. Unconditional."
-                },
-                "name": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string",
-                  "description": "Stored HTML, unescaped and with rich-text links re-inserted before it is returned, so the echo can differ from what was sent."
-                },
-                "assignee": {
-                  "type": "string",
-                  "nullable": true,
-                  "example": "qa@acme.com",
-                  "description": "The run owner's email address as a plain string, or null when the owner cannot be resolved. Not a user object."
-                },
-                "run_state": {
-                  "type": "string",
-                  "enum": [
-                    "new_run",
-                    "in_progress",
-                    "under_review",
-                    "rejected",
-                    "done",
-                    "closed"
-                  ],
-                  "description": "The stored value 'new' is rewritten to 'new_run' on the way out."
-                },
-                "active_state": {
-                  "type": "string",
-                  "enum": [
-                    "active",
-                    "closed"
-                  ],
-                  "description": "Derived: 'closed' when run_state is closed, otherwise 'active'."
-                },
-                "tags": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "configurations": {
-                  "type": "array",
-                  "items": {
-                    "type": "integer"
-                  },
-                  "description": "Configuration ids only — an array of integers, not of objects. Comes back empty on the older run backend regardless of what the run actually has — the read there fails silently and falls back to an empty list. A non-empty value is reliable; an empty one is not evidence the run has no configurations. Read the run's cases if you need to know for certain."
-                },
-                "filter_test_cases": {
-                  "type": "object",
-                  "description": "Unconditional. The only place is_dynamic is exposed on v2.",
-                  "properties": {
-                    "is_dynamic": {
-                      "type": "boolean"
-                    }
-                  }
-                },
-                "overall_progress": {
-                  "type": "object",
-                  "description": "KEYED BY STATUS — a count per status. The v1 LIST rows use display names (`Passed`, `Untested`); the v1 DETAIL row uses lowercase internal names (`passed`, `untested`, `in_progress`, `retest`, `blocked`, `skipped`, `failed`). The product owns these keys, so neither set is enumerated."
-                },
-                "test_plan": {
-                  "type": "object",
-                  "description": "CONDITIONAL — present only when the run is linked to a plan. Singular; there is no test_plans array on v2.",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "example": "TP-1616",
-                      "description": "The linked plan's TP-NNN identifier, NOT a numeric id — the serializer overwrites this key with the identifier string. Carry it as-is; converting it to a number will not resolve."
-                    },
-                    "identifier": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "issues": {
-                  "type": "array",
-                  "description": "CONDITIONAL — the key is absent, not empty, when the run payload carries no issues association.",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "integer",
-                        "description": "The link record's own id, not the ticket's. To address the ticket use `issue_id`."
-                      },
-                      "issue_id": {
-                        "type": "string"
-                      },
-                      "jira_id": {
-                        "type": "string",
-                        "description": "Duplicate of `issue_id` — the same value under a tracker-specific name. Prefer `issue_id`."
-                      },
-                      "issue_type": {
-                        "type": "string"
-                      },
-                      "created_at": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "updated_at": {
-                        "type": "string",
-                        "format": "date-time"
-                      }
-                    },
-                    "description": "Each entry is built by dropping any key whose value is nil, so a field is ABSENT rather than null. `issue_type` is the one that commonly goes: a link created by sending a bare ticket id rather than an object never stores a tracker type, and that same nil is what removes the run's `issue_tracker` object. `id` is the LINK RECORD's own id, not the ticket's — use `issue_id` to address the ticket. `jira_id` duplicates `issue_id` under a tracker-specific name kept for history; it holds the id in whatever tracker the link uses, not only Jira."
-                  }
-                },
-                "issue_tracker": {
-                  "type": "object",
-                  "description": "CONDITIONAL — derived from the first linked issue that names a tracker; absent when none does.",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "project_id": {
-                  "type": "string",
-                  "example": "PR-2005",
-                  "description": "The project's PR-NNN identifier, not an integer id."
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "CONDITIONAL — omitted when the upstream reply carries no timestamp. On a write reply this value is echoed rather than re-read and has been observed not matching the stored run."
-                },
-                "links": {
-                  "type": "object",
-                  "description": "Relative API paths. There is no detail link on v2.",
-                  "properties": {
-                    "self": {
-                      "type": "string"
-                    },
-                    "test_cases": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "urls": {
-                  "type": "object",
-                  "description": "Merged in by a shared helper. self is an absolute web-UI link built from the frontend base address, not an API path.",
-                  "properties": {
-                    "self": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
+              "$schema": "TestRunV2"
             }
           }
         }
@@ -51214,6 +51819,26 @@
             }
           }
         }
+      },
+      "V2TestCaseResponse__GetTestCase": {
+        "description": "v2 public-API single-case envelope: {data: {success, test_case}}. The case uses `title` (not name); the integer `id` and related keys appear only for some accounts.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "type": "boolean",
+                  "example": true
+                },
+                "test_case": {
+                  "$schema": "V2TestCaseDetail__GetTestCase"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "paging": {
@@ -52699,6 +53324,6 @@
         ]
       }
     },
-    "version": "1.51"
+    "version": "1.52"
   }
 }

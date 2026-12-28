@@ -48,6 +48,8 @@ Click on the buttons below to install MCP in your respective IDE or assistant:
 
 > **Kiro:** a Kiro power for this server lives in [`integrations/kiro-power`](integrations/kiro-power). In the Kiro IDE, open the Powers panel → Add Custom Power → Import power from GitHub and enter `https://github.com/browserstack/mcp-server/tree/main/integrations/kiro-power`, or clone this repository and use Import power from a folder with that directory.
 
+> **Plugins:** the [BrowserStack plugin](https://github.com/browserstack/browserstack-plugins) adds workflow skills on top of this server for Claude Code, Cursor, Codex and Kiro, such as checking release readiness and logging test results in Test Management.
+
 #### Prerequisites
 - A BrowserStack account. [Sign up](https://www.browserstack.com/users/sign_up) if you don't have one; open-source projects can get a [free plan](https://www.browserstack.com/open-source).
 - Your `username` and `access_key` from [Account Settings](https://www.browserstack.com/accounts/profile/details).

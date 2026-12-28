@@ -101,6 +101,14 @@ describe("retrieveAppNetworkLogs", () => {
     );
   });
 
+  it("treats an empty HAR as no network logs recorded", async () => {
+    serve(200, JSON.stringify({ log: { entries: [] } }));
+
+    expect(await retrieveAppNetworkLogs("sid", "bid", config)).toContain(
+      "networkLogs capability",
+    );
+  });
+
   it("does not throw on a body that is not a HAR", async () => {
     serve(200, "<html>not json</html>");
 

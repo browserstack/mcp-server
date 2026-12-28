@@ -102,7 +102,8 @@ export async function retrieveAppNetworkLogs(
   }
 
   const har = parseHar(response.data);
-  if (!har) {
+  // An empty HAR is what a session run without the networkLogs capability returns.
+  if (!har || har.log.entries.length === 0) {
     return "No network logs found for this session. Run it with the networkLogs capability to record them.";
   }
   const failures = summarizeNetworkFailures(har);

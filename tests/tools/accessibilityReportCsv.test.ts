@@ -29,8 +29,10 @@ import {
   notReadResponse,
   ReportsBusyError,
   ReportTooLargeError,
+  reportLimits,
   reportNotReadNote,
 } from "../../src/tools/accessiblity-utils/report-csv.js";
+import { diffExports } from "../../src/tools/accessiblity-utils/compare-lists.js";
 
 const get = apiClient.get as Mock;
 const LINK = "https://csv.example/report.csv?signature=secret";
@@ -97,6 +99,34 @@ describe("loadReport", () => {
     expect(line).not.toContain("secret");
   });
 
+  it("reads rows that stop short, and skips empty lines", async () => {
+    serve([`${HEADER}label\n\nregion,<b>,2\n`]);
+    const { parsed } = await loadReport(LINK);
+    expect(parsed.map((r) => ({ ...r }))).toEqual([
+      { "Issue type": "label" },
+      { "Issue type": "region", "HTML snippet": "<b>" },
+    ]);
+  });
+
+  it("fails, and stops the download, when the CSV's address refuses it", async () => {
+    const body = new Readable({ read() {} });
+    get.mockResolvedValueOnce({ ok: false, statusText: "Forbidden", data: body });
+    await expect(loadReport(LINK)).rejects.toThrow(
+      "Failed to download report: Forbidden",
+    );
+    expect(body.destroyed).toBe(true);
+  });
+
+  it("leaves no timer behind, whether the read works or fails", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    serve([`${HEADER}label,<b>,1\n`]);
+    await loadReport(LINK);
+    expect(vi.getTimerCount()).toBe(0);
+    serve([`${HEADER}label,<b>,1,extra,cells\n`]);
+    await expect(loadReport(LINK)).rejects.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("fails when the download breaks off", async () => {
     serve(
       (function* () {
@@ -157,52 +187,112 @@ describe("a download that trickles in", () => {
 });
 
 describe("loadReport's limits", () => {
-  const MB = Buffer.alloc(1024 * 1024, "x");
-  function* oversized(sent: { chunks: number }) {
-    yield Buffer.from(HEADER);
-    for (;;) {
-      sent.chunks++;
-      yield Buffer.concat([Buffer.from("label,"), MB, Buffer.from(",1\n")]);
-    }
-  }
-  function* rows(count: number) {
-    yield HEADER;
-    for (let i = 0; i < count; i += 1000)
-      yield "label,<b>,1\n".repeat(Math.min(1000, count - i));
-  }
+  // Small ones, so the tests do not parse 100 MB; that these are the ones used is tested apart.
+  const KB = 1024;
+  const LIMITS = { bytes: 256 * KB, rows: 50 };
+  const rows = (count: number) => [HEADER, "label,<b>,1\n".repeat(count)];
+
+  it("has limits on the hosted server only", () => {
+    expect(reportLimits()).toEqual({
+      bytes: HOSTED_MAX_REPORT_BYTES,
+      rows: HOSTED_MAX_REPORT_ROWS,
+    });
+    config.REMOTE_MCP = false;
+    expect(reportLimits()).toEqual({ bytes: Infinity, rows: Infinity });
+  });
 
   it("stops the download once it is over the size limit", async () => {
-    const sent = { chunks: 0 };
-    const body = serve(oversized(sent));
+    let sent = 0;
+    const body = serve(
+      (function* () {
+        yield HEADER;
+        for (;;) {
+          sent += KB;
+          // One cell that never ends, so the row limit is not what stops it.
+          yield "x".repeat(KB);
+        }
+      })(),
+    );
 
-    await expect(loadReport(LINK)).rejects.toThrow(ReportTooLargeError);
+    await expect(loadReport(LINK, LIMITS)).rejects.toThrow(/over 0\.25 MB/);
 
     expect(body.destroyed).toBe(true);
-    expect(sent.chunks).toBeLessThan(HOSTED_MAX_REPORT_BYTES / MB.length + 50);
+    expect(sent).toBeLessThan(LIMITS.bytes * 2);
   });
 
   it("reads a report at the row limit, and refuses one past it", async () => {
-    serve(rows(HOSTED_MAX_REPORT_ROWS));
-    expect((await loadReport(LINK)).parsed).toHaveLength(HOSTED_MAX_REPORT_ROWS);
+    serve(rows(LIMITS.rows));
+    expect((await loadReport(LINK, LIMITS)).parsed).toHaveLength(LIMITS.rows);
 
-    serve(rows(HOSTED_MAX_REPORT_ROWS + 1));
-    await expect(loadReport(LINK)).rejects.toThrow(ReportTooLargeError);
+    serve(rows(LIMITS.rows + 1));
+    await expect(loadReport(LINK, LIMITS)).rejects.toThrow(ReportTooLargeError);
   });
 
-  it("does not limit a local install", async () => {
+  it("reads a report of exactly the size limit", async () => {
+    const csv = `${HEADER}label,<b>,1\n`;
+    serve([csv]);
+    const limits = { bytes: csv.length, rows: 50 };
+    expect((await loadReport(LINK, limits)).parsed).toHaveLength(1);
+  });
+
+  it("does not file a report over a limit as the product's failure", async () => {
+    serve(rows(LIMITS.rows + 1));
+    const scope: UpstreamScope = {};
+    await withUpstreamScope(scope, () => loadReport(LINK, LIMITS)).catch(() => {});
+    expect(scope).toEqual({});
+  });
+
+  it("applies the hosted limits when given none", async () => {
+    const many = () => [HEADER, "label,,\n".repeat(HOSTED_MAX_REPORT_ROWS + 1)];
+    serve(many());
+    await expect(loadReport(LINK)).rejects.toThrow(ReportTooLargeError);
+
     config.REMOTE_MCP = false;
-    serve(rows(HOSTED_MAX_REPORT_ROWS + 1));
+    serve(many());
     expect((await loadReport(LINK)).parsed).toHaveLength(
       HOSTED_MAX_REPORT_ROWS + 1,
     );
   });
 
   it("keeps the CSV link out of the error, which telemetry gets, and in the answer", async () => {
-    serve(rows(HOSTED_MAX_REPORT_ROWS + 1));
-    const error = await loadReport(LINK).catch((e) => e);
+    serve(rows(LIMITS.rows + 1));
+    const error = await loadReport(LINK, LIMITS).catch((e) => e);
 
     expect(error.message).not.toContain("secret");
     expect(reportNotReadNote(error, [LINK])).toContain(LINK);
+  });
+});
+
+describe("comparing two reports", () => {
+  it("reads both in one turn, however long the first takes and whoever is waiting", async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    const answers: ((value: unknown) => void)[] = [];
+    get.mockImplementation(({ url }: { url: string }) => {
+      asked.push(url);
+      return new Promise((resolve) => answers.push(resolve));
+    });
+    const fetcher = {
+      getReportLink: async (source: { scanRunId: string }) => source.scanRunId,
+    };
+    const run = (scanRunId: string) =>
+      ({ kind: "scan", scanId: "1", scanRunId }) as const;
+
+    const compared = diffExports(fetcher as never, run("later"), run("earlier"), "runs");
+    await vi.advanceTimersByTimeAsync(0);
+    const other = loadReport("other");
+    await vi.advanceTimersByTimeAsync(HOSTED_MAX_WAIT_MS - 1000);
+    answers[0](answer("Issue type,Issue status\nlabel,visible\n"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toEqual(["later", "earlier"]);
+    answers[1](answer("Issue type,Issue status\n"));
+
+    const result = await compared;
+    expect("diff" in result && result.diff.added).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toEqual(["later", "earlier", "other"]);
+    answers[2](answer(HEADER));
+    await other;
   });
 });
 

@@ -12,6 +12,7 @@ import {
   ISSUE_LINK_COLUMN,
   loadReport,
   NEEDS_REVIEW_COLUMN,
+  type ReadReport,
   REVIEW_STATUS_COLUMN,
   SOURCE_TEST_COLUMN,
   STATUS_COLUMN,
@@ -472,8 +473,11 @@ const CHANGED_PAGE_MIN_ISSUES = 2;
  * first, so those duplicates are kept too, marked: they show that page did not load either,
  * and as their page is set apart they are never counted.
  */
-export async function loadMainIssues(reportLink: string): Promise<RunIssue[]> {
-  const { parsed, columns, errorPageRows } = await loadReport(reportLink);
+export async function loadMainIssues(
+  reportLink: string,
+  read: ReadReport = loadReport,
+): Promise<RunIssue[]> {
+  const { parsed, columns, errorPageRows } = await read(reportLink);
   const grouped = columns.includes(DUPLICATE_COLUMN);
   return parsed
     .filter(

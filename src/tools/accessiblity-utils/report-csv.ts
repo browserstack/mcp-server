@@ -72,9 +72,19 @@ export const DOWNLOAD_IDLE_MS = 30_000;
 /**
  * On the hosted server, how long one read may take in all, and how long a caller waits for a
  * turn. A download that trickles in never goes quiet, and would keep every other caller waiting.
+ * The wait is no shorter than a read, so one slow report alone does not turn the next away.
  */
 export const HOSTED_MAX_READ_MS = 120_000;
-export const HOSTED_MAX_WAIT_MS = 60_000;
+export const HOSTED_MAX_WAIT_MS = HOSTED_MAX_READ_MS;
+
+/** The largest report read: its bytes and rows. */
+export type ReportLimits = { bytes: number; rows: number };
+
+export function reportLimits(): ReportLimits {
+  return appConfig.REMOTE_MCP
+    ? { bytes: HOSTED_MAX_REPORT_BYTES, rows: HOSTED_MAX_REPORT_ROWS }
+    : { bytes: Infinity, rows: Infinity };
+}
 
 /**
  * A report too large for the hosted server to read. Its message goes to telemetry, so it does
@@ -190,19 +200,36 @@ function endTurn(): void {
   else reading--;
 }
 
-/** Downloads and parses a report's CSV. */
-export async function loadReport(reportLink: string): Promise<LoadedReport> {
+/** Reads one report; what `inOneTurn` hands over, to read several without waiting again. */
+export type ReadReport = (reportLink: string) => Promise<LoadedReport>;
+
+/**
+ * Runs `work` in one turn. Work that needs two reports reads them one after the other here:
+ * a turn for each would have the second wait behind the first, and other callers' too.
+ */
+export async function inOneTurn<T>(
+  work: (read: ReadReport) => Promise<T>,
+): Promise<T> {
   await takeTurn();
   try {
-    return await readReport(reportLink);
+    return await work((reportLink) => readReport(reportLink, reportLimits()));
   } finally {
     endTurn();
   }
 }
 
-async function readReport(reportLink: string): Promise<LoadedReport> {
-  const maxBytes = appConfig.REMOTE_MCP ? HOSTED_MAX_REPORT_BYTES : Infinity;
-  const maxRows = appConfig.REMOTE_MCP ? HOSTED_MAX_REPORT_ROWS : Infinity;
+/** Downloads and parses a report's CSV. */
+export function loadReport(
+  reportLink: string,
+  limits = reportLimits(),
+): Promise<LoadedReport> {
+  return inOneTurn(() => readReport(reportLink, limits));
+}
+
+async function readReport(
+  reportLink: string,
+  { bytes: maxBytes, rows: maxRows }: ReportLimits,
+): Promise<LoadedReport> {
   const started = Date.now();
 
   const res = await apiClient.get({

@@ -10,6 +10,7 @@ import {
   type RunIssue,
 } from "./report-parser.js";
 import {
+  inOneTurn,
   ReportsBusyError,
   ReportTooLargeError,
   notReadResponse,
@@ -132,8 +133,12 @@ export async function diffExports(
     throw error;
   }
   try {
-    const [after, before] = await Promise.all(links.map(loadMainIssues));
-    return { links, diff: compareIssues(before, after) };
+    const diff = await inOneTurn(async (read) => {
+      const after = await loadMainIssues(links[0], read);
+      const before = await loadMainIssues(links[1], read);
+      return compareIssues(before, after);
+    });
+    return { links, diff };
   } catch (error) {
     if (
       error instanceof ReportTooLargeError ||

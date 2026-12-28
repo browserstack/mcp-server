@@ -3,6 +3,7 @@ import {
   filterLinesByKeywords,
   HarEntry,
   HarFile,
+  LogsNotFoundError,
   MAX_LOG_BYTES,
   validateLogResponse,
 } from "./utils.js";
@@ -12,14 +13,13 @@ import { apiClient } from "../../lib/apiClient.js";
 import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import { getRegionalHost } from "../../lib/regional-host.js";
 import { encodePathSegment } from "../../lib/path-segment.js";
+import {
+  discardStream,
+  isReadable,
+  scanLines,
+} from "../automate-utils/fetch-screenshots.js";
 
-/** The session has no such log here (404). Opt-in, so the caller can try elsewhere. */
-export class LogsNotFoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LogsNotFoundError";
-  }
-}
+export { LogsNotFoundError } from "./utils.js";
 
 export interface AppLogOptions {
   /** Throw LogsNotFoundError on 404 instead of returning the "not available" text. */
@@ -68,6 +68,8 @@ export async function retrieveDeviceLogs(
 // NETWORK LOGS
 const SLOW_REQUEST_MS = 5_000;
 const MAX_SLOW_REQUESTS = 10;
+const NO_APP_HAR =
+  "No network logs found for this session. Run it with the networkLogs capability to record them.";
 
 /**
  * The session's network log (a HAR, served as text): its failed requests, as for Automate,
@@ -95,17 +97,16 @@ export async function retrieveAppNetworkLogs(
 
   const validationError = validateLogResponse(response, "network logs");
   if (validationError) {
-    if (response.status === 404 && options.throwOnNotFound) {
-      throw new LogsNotFoundError(validationError.message!);
+    if (response.status === 404) {
+      if (options.throwOnNotFound) throw new LogsNotFoundError(NO_APP_HAR);
+      return NO_APP_HAR;
     }
     return validationError.message!;
   }
 
   const har = parseHar(response.data);
-  // An empty HAR is what a session run without the networkLogs capability returns.
-  if (!har || har.log.entries.length === 0) {
-    return "No network logs found for this session. Run it with the networkLogs capability to record them.";
-  }
+  // A session run without the networkLogs capability returns a 404 or an empty HAR.
+  if (!har || har.log.entries.length === 0) return NO_APP_HAR;
   const failures = summarizeNetworkFailures(har);
   const slow = slowRequests(har.log.entries);
   return slow ? `${failures}\n\n${slow}` : failures;
@@ -235,11 +236,14 @@ export async function retrieveCrashLogs(
 
 // PAGE SOURCE
 // The session's text logs keep each command and its full response. Appium logs cut every
-// response at about 1,000 characters, so a page source is only readable from here.
+// response at about 1,000 characters, so a page source is only readable from here. The log
+// is read line by line, keeping only the last capture: each capture holds a whole XML
+// tree, so the sessions that capture often are the ones whose log runs to many megabytes.
 export async function retrievePageSource(
   sessionId: string,
   buildId: string,
   config: BrowserStackConfig,
+  options: AppLogOptions = {},
 ): Promise<string> {
   const url = `${getRegionalHost("appAutomateApi")}/app-automate/builds/${encodePathSegment(buildId, "buildId")}/sessions/${encodePathSegment(sessionId, "sessionId")}/logs`;
   const authString = getBrowserStackAuth(config);
@@ -251,35 +255,59 @@ export async function retrievePageSource(
       "Content-Type": "application/json",
       Authorization: `Basic ${auth}`,
     },
-    maxContentLength: MAX_LOG_BYTES,
+    responseType: "stream",
     raise_error: false,
   });
 
   const validationError = validateLogResponse(response, "text logs");
-  if (validationError) return validationError.message!;
+  if (validationError) {
+    discardStream(response.data);
+    if (response.status === 404 && options.throwOnNotFound) {
+      throw new LogsNotFoundError(validationError.message!);
+    }
+    return validationError.message!;
+  }
 
-  const logText =
-    typeof response.data === "string"
-      ? response.data
-      : JSON.stringify(response.data);
-  const { captures, failure } = findPageSources(logText);
-  if (captures.length === 0) return NO_PAGE_SOURCE;
+  const scanner = new PageSourceScanner();
+  const body: unknown = response.data;
+  if (isReadable(body)) {
+    await scanLines(body, scanner, {
+      maxLineChars: MAX_PAGE_SOURCE_LINE_CHARS,
+      purpose: "find a page source",
+    });
+  } else {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    for (const line of text.split("\n")) scanner.push(line);
+  }
+  return describePageSource(scanner.result());
+}
 
-  const last = captures[captures.length - 1];
+function describePageSource({
+  last,
+  count,
+  failure,
+  failedRequest,
+}: PageSourceResult): string {
+  const failedNote = failedRequest
+    ? `The test requested the page source at ${failedRequest.at}, but the request failed:\n${wrapUntrusted("session log", failedRequest.error)}`
+    : undefined;
+  if (!last) return failedNote ?? NO_PAGE_SOURCE;
+
   const xml =
     last.xml.length > MAX_PAGE_SOURCE_CHARS
       ? `${last.xml.slice(0, MAX_PAGE_SOURCE_CHARS)}\n… (cut at ${MAX_PAGE_SOURCE_CHARS} of ${last.xml.length} characters)`
       : last.xml;
-  const header = [
+  return [
     `Page source captured at ${last.at}` +
-      (captures.length > 1
-        ? ` (the last of ${captures.length} in this session).`
-        : "."),
+      (count > 1 ? ` (the last of ${count} in this session).` : "."),
     ...(failure
-      ? [`Last failed command before it: ${failure.command} → ${failure.error}`]
+      ? [
+          `Last failed command before it:\n${wrapUntrusted("session log", `${failure.command} → ${failure.error}`)}`,
+        ]
       : []),
+    ...(failedNote ? [`A later request failed. ${failedNote}`] : []),
+    wrapUntrusted("page source", xml),
   ].join("\n");
-  return `${header}\n${wrapUntrusted("page source", xml)}`;
 }
 
 const NO_PAGE_SOURCE =
@@ -288,7 +316,10 @@ const NO_PAGE_SOURCE =
   "example in an after-test hook, and it appears here for that session.";
 
 const MAX_PAGE_SOURCE_CHARS = 60_000;
+/** The longest log line read whole; a capture on a longer line is reported as unreadable. */
+const MAX_PAGE_SOURCE_LINE_CHARS = 2 * 1024 * 1024;
 const MAX_COMMAND_TEXT = 300;
+const MAX_ERROR_TEXT = 300;
 const TEXT_LOG_LINE = /^(\S+ \S+) (REQUEST|RESPONSE) (.*)$/;
 const TEXT_LOG_REQUEST = /^\[[^\]]*\] (GET|POST|DELETE) (\S+)\s*(.*)$/;
 const SOURCE_PATH = /^\/session\/[^/]+\/source$/;
@@ -300,74 +331,117 @@ export interface PageSourceCapture {
   xml: string;
 }
 
-/**
- * Every page source the test requested (`getPageSource()`, or `mobile: source`), in log
- * order, and the last command that failed before the final one. Only element lookups show
- * their arguments: another command's body can hold text typed into the app.
- */
-export function findPageSources(logText: string): {
-  captures: PageSourceCapture[];
+export interface PageSourceResult {
+  /** The last page source the test requested. */
+  last?: PageSourceCapture;
+  /** How many the session captured. */
+  count: number;
+  /** The last command that failed before the last capture. */
   failure?: { command: string; error: string };
-} {
-  const captures: PageSourceCapture[] = [];
-  let failure: { command: string; error: string } | undefined;
-  let failureBeforeLast: typeof failure;
-  let pendingSource: string | undefined;
-  let lastCommand: string | undefined;
+  /** A page source request after the last capture (or with none) that got no page source. */
+  failedRequest?: { at: string; error: string };
+}
 
-  for (const rawLine of logText.split(/\r?\n/)) {
+/**
+ * Reads a text log one line at a time for the page sources the test requested
+ * (`getPageSource()`, or `mobile: source`). Only element lookups show their arguments:
+ * another command's body can hold text typed into the app.
+ */
+export class PageSourceScanner {
+  private last?: PageSourceCapture;
+  private count = 0;
+  private failure?: { command: string; error: string };
+  private failureBeforeLast?: { command: string; error: string };
+  private failedRequest?: { at: string; error: string };
+  private pendingSource?: string;
+  private lastCommand?: string;
+
+  push(rawLine: string): void {
     const line = TEXT_LOG_LINE.exec(rawLine.trim());
-    if (!line) continue;
+    if (!line) return;
     const [, at, kind, rest] = line;
 
     if (kind === "REQUEST") {
       const request = TEXT_LOG_REQUEST.exec(rest);
-      if (!request) continue;
+      if (!request) return;
       const [, method, path, body] = request;
       const isSource =
         (method === "GET" && SOURCE_PATH.test(path)) ||
         (method === "POST" &&
           EXECUTE_PATH.test(path) &&
           body.includes("mobile: source"));
-      pendingSource = isSource ? at : undefined;
+      this.pendingSource = isSource ? at : undefined;
       const command = FIND_PATH.test(path)
         ? `${method} ${path} ${body}`
         : `${method} ${path}`;
-      lastCommand =
-        command.length > MAX_COMMAND_TEXT
-          ? `${command.slice(0, MAX_COMMAND_TEXT)}…`
-          : command;
-      continue;
+      this.lastCommand = clip(command, MAX_COMMAND_TEXT);
+      return;
     }
 
+    const pendingSource = this.pendingSource;
+    this.pendingSource = undefined;
     let value: unknown;
     try {
       value = (JSON.parse(rest) as { value?: unknown }).value;
     } catch {
-      pendingSource = undefined;
-      continue;
+      if (pendingSource) {
+        this.failedRequest = {
+          at: pendingSource,
+          error: `its response could not be read (not JSON, or longer than ${MAX_PAGE_SOURCE_LINE_CHARS / 1024 / 1024} MB)`,
+        };
+      }
+      return;
     }
     if (pendingSource && typeof value === "string" && value.startsWith("<")) {
-      captures.push({ at: pendingSource, xml: value });
-      failureBeforeLast = failure;
-    } else if (
-      value &&
-      typeof value === "object" &&
-      typeof (value as { error?: unknown }).error === "string" &&
-      lastCommand
-    ) {
-      failure = {
-        command: lastCommand,
-        error: (value as { error: string }).error,
-      };
+      this.last = { at: pendingSource, xml: value };
+      this.count++;
+      this.failureBeforeLast = this.failure;
+      this.failedRequest = undefined;
+      return;
     }
-    pendingSource = undefined;
+    const error =
+      value && typeof value === "object"
+        ? (value as { error?: unknown; message?: unknown }).error
+        : undefined;
+    if (pendingSource) {
+      const message = (value as { message?: unknown } | null)?.message;
+      this.failedRequest = {
+        at: pendingSource,
+        error: clip(
+          typeof error === "string"
+            ? typeof message === "string"
+              ? `${error}: ${message}`
+              : error
+            : "its response held no page source",
+          MAX_ERROR_TEXT,
+        ),
+      };
+      return;
+    }
+    if (typeof error === "string" && this.lastCommand) {
+      this.failure = { command: this.lastCommand, error };
+    }
   }
 
-  return {
-    captures,
-    ...(failureBeforeLast && { failure: failureBeforeLast }),
-  };
+  result(): PageSourceResult {
+    return {
+      count: this.count,
+      ...(this.last && { last: this.last }),
+      ...(this.failureBeforeLast && { failure: this.failureBeforeLast }),
+      ...(this.failedRequest && { failedRequest: this.failedRequest }),
+    };
+  }
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** The page sources in a whole text log; see PageSourceScanner. */
+export function findPageSources(logText: string): PageSourceResult {
+  const scanner = new PageSourceScanner();
+  for (const line of logText.split(/\r?\n/)) scanner.push(line);
+  return scanner.result();
 }
 
 // FILTER HELPERS
@@ -586,6 +660,8 @@ export function summarizeRepeatedCommands(logText: string): {
   type Run = RepeatedCommand & {
     firstMs?: number;
     lastMs?: number;
+    /** When the last attempt's response came back; a slow find ends long after it starts. */
+    endMs?: number;
     lastIndex: number;
   };
   const open = new Map<string, Run>();
@@ -603,15 +679,15 @@ export function summarizeRepeatedCommands(logText: string): {
     const { label, timestamp } = current;
     const ms = timestamp ? appiumTimeMs(timestamp) : undefined;
     const run = open.get(label);
+    const since = run?.endMs ?? run?.lastMs;
     const continues =
       run &&
       requestIndex - run.lastIndex <= POLL_MAX_INTERLEAVED + 1 &&
-      (ms === undefined ||
-        run.lastMs === undefined ||
-        ms - run.lastMs <= POLL_GAP_MS);
+      (ms === undefined || since === undefined || ms - since <= POLL_GAP_MS);
     if (run && continues) {
       run.attempts++;
       run.lastIndex = requestIndex;
+      run.endMs = undefined;
       if (timestamp) run.last_seen = timestamp;
       if (ms !== undefined) run.lastMs = ms;
       currentRun = run;
@@ -641,6 +717,14 @@ export function summarizeRepeatedCommands(logText: string): {
     if (request) {
       record();
       requestIndex++;
+      // Typing different text is not a retry, and its text is redacted, so two different
+      // entries would read as one command sent twice.
+      if (TYPING_PATH.test(request[2])) {
+        current = undefined;
+        currentRun = undefined;
+        fromRequest = false;
+        continue;
+      }
       current = { label: `${request[1]} ${request[2]}`, timestamp };
       fromRequest = true;
       continue;
@@ -663,7 +747,11 @@ export function summarizeRepeatedCommands(logText: string): {
     const response = body.match(APPIUM_HTTP_RESPONSE);
     if (response) {
       record();
-      if (currentRun) currentRun.last_status = Number(response[1]);
+      if (currentRun) {
+        currentRun.last_status = Number(response[1]);
+        const endMs = timestamp ? appiumTimeMs(timestamp) : undefined;
+        if (endMs !== undefined) currentRun.endMs = endMs;
+      }
     }
   }
   record();

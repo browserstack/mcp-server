@@ -117,11 +117,11 @@ describe("retrieveAppNetworkLogs", () => {
     );
   });
 
-  it("returns the not-available text on 404, or throws when asked to", async () => {
+  it("says how to record network logs on 404, or throws when asked to", async () => {
     serve(404, "");
 
-    expect(await retrieveAppNetworkLogs("sid", "bid", config)).toBe(
-      "No network logs available for this session",
+    expect(await retrieveAppNetworkLogs("sid", "bid", config)).toContain(
+      "networkLogs capability",
     );
     await expect(
       retrieveAppNetworkLogs("sid", "bid", config, { throwOnNotFound: true }),

@@ -40,6 +40,9 @@ export const MAX_SCREENSHOT_BYTES = globalConfig.REMOTE_MCP
  * stream and never held whole, so this bounds time rather than memory; a log past it is
  * not one a session that took screenshots produces.
  */
+/** How many screenshots, counted from the end of the session, are returned. */
+export const MAX_SCREENSHOTS = 5;
+
 export const MAX_LOG_SCAN_BYTES = 512 * 1024 * 1024;
 
 /**
@@ -108,7 +111,9 @@ function trustedEntries(scanner: ScreenshotUrlScanner): ScreenshotEntry[] {
   return entries;
 }
 
-function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
+export function isReadable(
+  body: unknown,
+): body is AsyncIterable<Buffer | string> {
   return (
     typeof body === "object" &&
     body !== null &&
@@ -116,19 +121,35 @@ function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
   );
 }
 
-function discardStream(body: unknown): void {
+export function discardStream(body: unknown): void {
   const stream = body as { destroy?: () => void } | undefined;
   if (typeof stream?.destroy === "function") stream.destroy();
 }
 
+export interface LineSink {
+  push(line: string): void;
+}
+
+export interface ScanOptions {
+  maxBytes?: number;
+  /** The most of one line kept; the rest of a longer line is dropped. */
+  maxLineChars?: number;
+  /** What the scan is for, as in "too large … to <purpose> here". */
+  purpose?: string;
+}
+
 /**
- * Feed a log to the scanner one line at a time, holding at most one partial line. Stops,
+ * Feed a log to the sink one line at a time, holding at most one partial line. Stops,
  * and says so, past `maxBytes`.
  */
 export async function scanLines(
   body: AsyncIterable<Buffer | string>,
-  scanner: ScreenshotUrlScanner,
-  maxBytes = MAX_LOG_SCAN_BYTES,
+  sink: LineSink,
+  {
+    maxBytes = MAX_LOG_SCAN_BYTES,
+    maxLineChars = MAX_LINE_SCAN_CHARS,
+    purpose = "find screenshots",
+  }: ScanOptions = {},
 ): Promise<void> {
   const decoder = new StringDecoder("utf8");
   let pending = "";
@@ -139,7 +160,7 @@ export async function scanLines(
     if (total > maxBytes) {
       discardStream(body);
       throw new CallerError(
-        `The logs for this session are too large (over ${Math.round(maxBytes / 1024 / 1024)} MB) to find screenshots here. Open the session in the BrowserStack dashboard to view them.`,
+        `The logs for this session are too large (over ${Math.round(maxBytes / 1024 / 1024)} MB) to ${purpose} here. Open the session in the BrowserStack dashboard to view them.`,
       );
     }
     const text =
@@ -148,21 +169,25 @@ export async function scanLines(
     for (;;) {
       const nl = text.indexOf("\n", from);
       if (nl === -1) break;
-      scanner.push(overflowing ? pending : pending + text.slice(from, nl));
+      sink.push(
+        overflowing
+          ? pending
+          : (pending + text.slice(from, nl)).slice(0, maxLineChars),
+      );
       pending = "";
       overflowing = false;
       from = nl + 1;
     }
     if (!overflowing && from < text.length) {
       pending += text.slice(from);
-      if (pending.length > MAX_LINE_SCAN_CHARS) {
-        pending = pending.slice(0, MAX_LINE_SCAN_CHARS);
+      if (pending.length > maxLineChars) {
+        pending = pending.slice(0, maxLineChars);
         overflowing = true;
       }
     }
   }
   pending += decoder.end();
-  if (pending) scanner.push(pending);
+  if (pending) sink.push(pending.slice(0, maxLineChars));
 }
 
 const LOG_PREFIX = String.raw`^\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{1,2}:\d{1,2}:\d{1,3} `;
@@ -376,12 +401,12 @@ export async function fetchAutomationScreenshots(
     return [];
   }
 
-  // Take only the last 5, oldest first, each with its place in the session.
+  // Take only the last few, oldest first, each with its place in the session.
   const total = entries.length;
-  const lastFive = entries
+  const last = entries
     .map((entry, index) => ({ ...entry, position: index + 1, total }))
-    .slice(-5);
-  return await convertUrlsToBase64(lastFive);
+    .slice(-MAX_SCREENSHOTS);
+  return await convertUrlsToBase64(last);
 }
 
 // Limits for Maestro screenshot archives, so one call cannot exhaust a pod's memory.

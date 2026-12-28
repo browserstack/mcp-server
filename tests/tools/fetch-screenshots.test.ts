@@ -202,7 +202,9 @@ describe("scanLines", () => {
     const scanner = new ScreenshotUrlScanner();
     const line = Buffer.from(`2026-10-13 9:00:00:000 DEBUG ${S3}/a.jpeg\n`);
     await expect(
-      scanLines(Readable.from([line, line, line]), scanner, line.length * 2),
+      scanLines(Readable.from([line, line, line]), scanner, {
+        maxBytes: line.length * 2,
+      }),
     ).rejects.toThrow(/logs for this session are too large/);
   });
 });

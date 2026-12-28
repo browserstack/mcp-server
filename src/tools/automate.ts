@@ -2,7 +2,10 @@ import { HttpError, isNotFoundError } from "../lib/error.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { fetchAutomationScreenshots } from "./automate-utils/fetch-screenshots.js";
+import {
+  fetchAutomationScreenshots,
+  MAX_SCREENSHOTS,
+} from "./automate-utils/fetch-screenshots.js";
 import {
   DEFAULT_SESSION_LIST_LIMIT,
   listSessionIds,
@@ -34,6 +37,31 @@ function screenshotLabel(screenshot: {
   if (!screenshot.position || !screenshot.total) return undefined;
   const at = screenshot.takenAt ? `, taken at ${screenshot.takenAt}` : "";
   return `Screenshot ${screenshot.position} of ${screenshot.total}${at}`;
+}
+
+/**
+ * What was returned out of the session's screenshots. Those left out are either older than
+ * the last few or ones among the last few that could not be fetched, which says so.
+ */
+export function screenshotSummary(
+  screenshots: { position?: number; total?: number }[],
+): string {
+  const total = screenshots[0]?.total;
+  if (!total) {
+    return `Retrieved ${screenshots.length} screenshot(s) from the end of the session.`;
+  }
+  const wanted = Math.min(MAX_SCREENSHOTS, total);
+  const unfetched = wanted - screenshots.length;
+  if (unfetched > 0) {
+    return (
+      `Retrieved ${screenshots.length} of the last ${wanted} screenshots in the session ` +
+      `(${total} in all), oldest first. ${unfetched} could not be fetched: too large, or ` +
+      `stored somewhere this server does not download from.`
+    );
+  }
+  return total > screenshots.length
+    ? `Retrieved the last ${screenshots.length} of ${total} screenshots in the session, oldest first.`
+    : `Retrieved ${screenshots.length} screenshot(s) from the end of the session.`;
 }
 
 // Tool function that fetches and processes screenshots from BrowserStack Automate session
@@ -83,11 +111,7 @@ export async function fetchAutomationScreenshotsTool(
       return label ? [{ type: "text" as const, text: label }, image] : [image];
     });
 
-    const total = screenshots[0].total;
-    const summary =
-      total && total > screenshots.length
-        ? `Retrieved the last ${screenshots.length} of ${total} screenshots in the session, oldest first.`
-        : `Retrieved ${screenshots.length} screenshot(s) from the end of the session.`;
+    const summary = screenshotSummary(screenshots);
 
     return {
       content: [{ type: "text", text: summary }, ...results],

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Readable } from "node:stream";
 import { apiClient } from "../../src/lib/apiClient";
 import {
   findPageSources,
+  LogsNotFoundError,
   retrievePageSource,
 } from "../../src/tools/failurelogs-utils/app-automate";
 
@@ -32,14 +34,15 @@ const failedFind = [
 
 describe("findPageSources", () => {
   it("returns the full page source the test requested", () => {
-    const { captures, failure } = findPageSources(
+    const { last, count, failure } = findPageSources(
       textLog([
         ...failedFind,
         `2026-12-1 7:0:42:339 REQUEST [2026-12-1 7:0:42:339] GET /session/${sid}/source {}`,
         `2026-12-1 7:0:42:555 RESPONSE ${JSON.stringify({ value: xmlIos })}`,
       ]),
     );
-    expect(captures).toEqual([{ at: "2026-12-1 7:0:42:339", xml: xmlIos }]);
+    expect(last).toEqual({ at: "2026-12-1 7:0:42:339", xml: xmlIos });
+    expect(count).toBe(1);
     expect(failure).toEqual({
       command: `POST /session/${sid}/element {"using":"accessibility id","value":"account-row"}`,
       error: "no such element",
@@ -47,17 +50,17 @@ describe("findPageSources", () => {
   });
 
   it("reads `mobile: source` and keeps Android line breaks", () => {
-    const { captures } = findPageSources(
+    const { last } = findPageSources(
       textLog([
         `2026-12-1 7:0:38:177 REQUEST [2026-12-1 7:0:38:177] POST /session/${sid}/execute/sync {"script":"mobile: source","args":[]}`,
         `2026-12-1 7:0:38:271 RESPONSE ${JSON.stringify({ value: xmlAndroid })}`,
       ]),
     );
-    expect(captures).toEqual([{ at: "2026-12-1 7:0:38:177", xml: xmlAndroid }]);
+    expect(last).toEqual({ at: "2026-12-1 7:0:38:177", xml: xmlAndroid });
   });
 
   it("ignores responses to other commands", () => {
-    const { captures } = findPageSources(
+    const { last, count } = findPageSources(
       textLog([
         `2026-12-1 7:0:36:199 REQUEST [2026-12-1 7:0:36:199] GET /session/${sid}/title`,
         '2026-12-1 7:0:36:199 RESPONSE {"value":"<b>not a page source</b>"}',
@@ -65,7 +68,8 @@ describe("findPageSources", () => {
         '2026-12-1 7:0:36:400 RESPONSE {"value":"<x/>"}',
       ]),
     );
-    expect(captures).toEqual([]);
+    expect(last).toBeUndefined();
+    expect(count).toBe(0);
   });
 
   it("does not show the body of a command that types text", () => {
@@ -109,6 +113,9 @@ describe("retrievePageSource", () => {
     );
     expect(text).toContain("captured at 2026-12-1 7:0:42:339 (the last of 2");
     expect(text).toContain("no such element");
+    expect(text).toMatch(
+      /UNTRUSTED session log[^]*no such element[^]*END UNTRUSTED/,
+    );
     expect(text).toContain(xmlIos);
     expect(text).not.toContain("<first/>");
     expect(text).toContain("UNTRUSTED page source");
@@ -137,5 +144,67 @@ describe("retrievePageSource", () => {
     expect(await retrievePageSource(sid, "build123", config)).toBe(
       "No text logs available for this session",
     );
+  });
+  it("reads a text log over 5 MB as a stream and keeps the last capture", async () => {
+    const filler = `2026-12-1 7:0:31:000 RESPONSE ${JSON.stringify({ value: "<old/>".padEnd(200_000, " ") })}`;
+    const lines = [
+      ...Array.from({ length: 40 }, (_, i) => [
+        `2026-12-1 7:0:31:000 REQUEST [2026-12-1 7:0:31:000] GET /session/${sid}/source {}`,
+        filler.replace("<old/>", `<old-${i}/>`),
+      ]).flat(),
+      ...failedFind,
+      `2026-12-1 7:0:42:339 REQUEST [2026-12-1 7:0:42:339] GET /session/${sid}/source {}`,
+      `2026-12-1 7:0:42:555 RESPONSE ${JSON.stringify({ value: xmlIos })}`,
+    ];
+    const log = Buffer.from(lines.join("\n"));
+    expect(log.length).toBeGreaterThan(5 * 1024 * 1024);
+    const chunks = Array.from(
+      { length: Math.ceil(log.length / 65536) },
+      (_, i) => log.subarray(i * 65536, (i + 1) * 65536),
+    );
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: Readable.from(chunks),
+    } as any);
+
+    const text = await retrievePageSource(sid, "build123", config);
+
+    expect(get).toHaveBeenCalledWith(
+      expect.objectContaining({ responseType: "stream" }),
+    );
+    expect(get.mock.calls[0][0]).not.toHaveProperty("maxContentLength");
+    expect(text).toContain("(the last of 41");
+    expect(text).toContain(xmlIos);
+    expect(text).not.toContain("<old");
+  });
+
+  it("says the request failed when the test asked for the page source", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: textLog([
+        `2026-12-1 7:0:42:339 REQUEST [2026-12-1 7:0:42:339] GET /session/${sid}/source {}`,
+        '2026-12-1 7:0:42:555 RESPONSE {"value":{"error":"unknown error","message":"source timed out"}}',
+      ]),
+    } as any);
+
+    const text = await retrievePageSource(sid, "build123", config);
+
+    expect(text).toContain("requested the page source at 2026-12-1 7:0:42:339");
+    expect(text).toContain("unknown error: source timed out");
+    expect(text).not.toContain("driver.getPageSource()");
+  });
+
+  it("throws on 404 when asked, so framework sessions can fall back", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      ok: false,
+      status: 404,
+      data: "",
+    } as any);
+
+    await expect(
+      retrievePageSource(sid, "build123", config, { throwOnNotFound: true }),
+    ).rejects.toBeInstanceOf(LogsNotFoundError);
   });
 });

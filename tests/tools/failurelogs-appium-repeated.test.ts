@@ -85,19 +85,40 @@ describe("summarizeRepeatedCommands", () => {
     expect(summarizeRepeatedCommands(log).repeated).toEqual([]);
   });
 
-  it("hides typed text in the command it reports", () => {
-    const typing = (second: number) => [
+  it("does not count typing different text as a repeated command", () => {
+    const typing = (second: number, text: string) => [
       `${at(second, 0)} - [HTTP] --> POST /wd/hub/session/f30db832/element/abc/value`,
-      `${at(second, 1)} - [HTTP] {"text":"hunter2","value":["h","u"]}`,
-      `${at(second, 2)} - [HTTP] <-- POST /wd/hub/session/f30db832/element/abc/value 500 10 ms - 20`,
+      `${at(second, 1)} - [HTTP] {"text":"${text}","value":["x"]}`,
+      `${at(second, 2)} - [HTTP] <-- POST /wd/hub/session/f30db832/element/abc/value 200 10 ms - 20`,
     ];
-    const log = [0, 1, 2].flatMap(typing).join("\n");
+    const log = [
+      ...typing(0, "alice"),
+      ...typing(1, "bob"),
+      ...typing(2, "carol"),
+    ].join("\n");
+
+    expect(summarizeRepeatedCommands(log).repeated).toEqual([]);
+  });
+
+  it("keeps a wait together when each find is slow", () => {
+    // A 10 s implicit wait: each find answers about 10 s after it is sent.
+    const slowFind = (start: number) => [
+      `${at(start, 0)} - [HTTP] --> POST /wd/hub/session/f30db832/element`,
+      `${at(start, 1)} - [debug] [W3C (f30db832)] Calling AppiumDriver.findElement() with args: ["xpath","${SELECTOR}","f30db832"]`,
+      `${at(start + 10, 0)} - [HTTP] <-- POST /wd/hub/session/f30db832/element 404 10000 ms - 574`,
+    ];
+    const log = [0, 10.5, 21, 31.5]
+      .flatMap((s) => slowFind(Math.floor(s)))
+      .join("\n");
 
     const { repeated } = summarizeRepeatedCommands(log);
 
     expect(repeated).toHaveLength(1);
-    expect(repeated[0].command).not.toContain("hunter2");
-    expect(repeated[0].last_status).toBe(500);
+    expect(repeated[0]).toMatchObject({
+      command: FIND,
+      attempts: 4,
+      last_status: 404,
+    });
   });
 });
 

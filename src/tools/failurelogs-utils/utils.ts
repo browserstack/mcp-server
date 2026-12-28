@@ -30,6 +30,14 @@ export interface HarEntry {
   time?: number;
 }
 
+/** The session has no such log here (404). Opt-in, so the caller can try elsewhere. */
+export class LogsNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LogsNotFoundError";
+  }
+}
+
 export function validateLogResponse(
   response: Response | ApiResponse,
   logType: string,

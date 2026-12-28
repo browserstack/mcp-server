@@ -45,6 +45,10 @@ import {
   type IssueSummary as WebIssueSummary,
   type RunIssue,
 } from "./accessiblity-utils/report-parser.js";
+import {
+  ReportTooLargeError,
+  reportTooLargeNote,
+} from "./accessiblity-utils/report-csv.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
 import { isLocalURL } from "../lib/local.js";
 import { BrowserStackConfig } from "../lib/types.js";
@@ -572,6 +576,14 @@ const WEB_ISSUES_NOTE =
 // reports) and once told the user test cases "aren't available". Point at the dashboard views.
 const WEB_MORE_VIEWS_NOTE =
   "This answer is the issue list only. For a build's or scan run's test cases, its issues grouped by rule or by WCAG guideline, the elements behind a rule or guideline, one issue's full detail, or several Workflow Analyzer reports merged into one, call searchCapability with product web_accessibility: those are separate dashboard views. Check searchCapability before telling the user one is unavailable, and if a view then refuses (for example a 403 for the token's permissions, plan or access), relay that refusal as it came.";
+
+/** What was read, or the error when the report is too large to: that has its own answer. */
+function orTooLarge<T>(read: Promise<T>): Promise<T | ReportTooLargeError> {
+  return read.catch((error) => {
+    if (error instanceof ReportTooLargeError) return error;
+    throw error;
+  });
+}
 
 /** The CSV link, with what it is for: an answer gives a page of issues at a time. */
 function fullReportLine(
@@ -1147,7 +1159,27 @@ async function fetchAccessibilityIssues(
     throw error;
   }
 
+  // Logged before the read, so a read that never finishes can be traced to its report.
+  logger.info(
+    `[AccessibilityReport] reading the CSV of ${JSON.stringify(source)}`,
+  );
   // The score, like the summary, belongs to the whole report: read on its first page only.
+  const read = await orTooLarge(
+    Promise.all([
+      parseAccessibilityReportFromCSV(reportLink, {
+        nextPage: cursor,
+        pageUrl,
+      }),
+      cursor ? undefined : reportFetcher.score(source),
+    ]),
+  );
+  if (read instanceof ReportTooLargeError) {
+    return createSuccessResponse([
+      ...preface,
+      ...processingNote(processing),
+      reportTooLargeNote(read, [reportLink]),
+    ]);
+  }
   const [
     {
       records,
@@ -1165,13 +1197,7 @@ async function fetchAccessibilityIssues(
       later_pages,
     },
     score,
-  ] = await Promise.all([
-    parseAccessibilityReportFromCSV(reportLink, {
-      nextPage: cursor,
-      pageUrl,
-    }),
-    cursor ? undefined : reportFetcher.score(source),
-  ]);
+  ] = read;
   // A redirected page was scanned, where it redirected to; a page that showed an error page
   // is said once, with the error page's issues.
   const errorPageUrls = new Set(error_pages.map((p) => samePage(p.url)));
@@ -2110,10 +2136,24 @@ async function scanOutcome(
     throw error;
   }
 
-  const [report, score] = await Promise.all([
-    parseAccessibilityReportFromCSV(reportLink),
-    reportFetcher.score({ kind: "scan", scanId, scanRunId }),
-  ]);
+  const read = await orTooLarge(
+    Promise.all([
+      parseAccessibilityReportFromCSV(reportLink),
+      reportFetcher.score({ kind: "scan", scanId, scanRunId }),
+    ]),
+  );
+  if (read instanceof ReportTooLargeError) {
+    return [
+      createSuccessResponse([
+        `Accessibility scan "${scanName}" completed. ${scanDashboardNote(dashboardLink, scanId)}`,
+        `Scan ID: ${scanId} and Scan Run ID: ${scanRunId}`,
+        settingsNote,
+        reportTooLargeNote(read, [reportLink]),
+      ]),
+      "completed",
+    ];
+  }
+  const [report, score] = read;
   // Saved false positives are removed before the issues are shown, for a new scan and a
   // re-run alike: read for every rule in the report, as this is its first page.
   const memory = await memoryForReport(

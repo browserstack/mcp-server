@@ -1,6 +1,3 @@
-import { apiClient } from "../../lib/apiClient.js";
-import { parse } from "csv-parse/sync";
-import logger from "../../logger.js";
 import {
   laterPagesOf,
   mostCommon,
@@ -9,6 +6,18 @@ import {
   severityRank,
   sortBySeverity,
 } from "./paginate.js";
+import {
+  BEST_PRACTICE_COLUMN,
+  DUPLICATE_COLUMN,
+  ISSUE_LINK_COLUMN,
+  loadReport,
+  NEEDS_REVIEW_COLUMN,
+  REVIEW_STATUS_COLUMN,
+  SOURCE_TEST_COLUMN,
+  STATUS_COLUMN,
+} from "./report-csv.js";
+
+export { onErrorPage } from "./report-csv.js";
 
 type SimplifiedAccessibilityIssue = {
   issue_type: string;
@@ -82,8 +91,6 @@ type PageSummary = {
   similar_pages?: string[];
 };
 
-const SOURCE_TEST_COLUMN = "Source test";
-
 type PaginationOptions = {
   /** How many JSON-chars max per “page” (default 10000) */
   maxCharacterLength?: number;
@@ -129,13 +136,6 @@ type PaginatedResult = {
 /** A page that did not load, and how many issues the error page in its place would have added. */
 export type ErrorPage = { url: string; issues: number };
 
-const DUPLICATE_COLUMN = "Duplicate Issue of";
-const NEEDS_REVIEW_COLUMN = "Needs review";
-const REVIEW_STATUS_COLUMN = "Needs Review Status";
-const BEST_PRACTICE_COLUMN = "Best practice";
-const ISSUE_LINK_COLUMN = "Issue link";
-const STATUS_COLUMN = "Issue status";
-
 /**
  * An issue the dashboard leaves out of its count: hidden, or reviewed as "Not an issue"
  * (Issue status `non-issue`). Counting the second kind made a Workflow Analyzer report read
@@ -163,21 +163,6 @@ export function samePage(url: string): string {
   }
 }
 
-/**
- * How much of an issue's HTML snippet a page hands out. A snippet can be an element's whole
- * markup (thousands of characters for a container), which took most of a page by itself;
- * its opening tag, which says which element it is, comes first. FP memory's exact match hashes
- * this same part (fp-memory.ts SNIPPET_HASHED): change both together.
- */
-const SNIPPET_CHARACTERS = 400;
-
-function shortSnippet(snippet: string | undefined): string {
-  const text = snippet ?? "";
-  return text.length > SNIPPET_CHARACTERS
-    ? `${text.slice(0, SNIPPET_CHARACTERS)}… (${text.length - SNIPPET_CHARACTERS} more characters in the CSV)`
-    : text;
-}
-
 // Exports write these flags as "Yes"/"No" or as "True"/"False" (Workflow Analyzer). Reading
 // only "Yes" dropped every needs-review flag from a Workflow Analyzer report, so an agent
 // answered "nothing needs review" for a report with 21 issues pending review.
@@ -201,7 +186,7 @@ function recordOfRow(
     issue_type: row["Issue type"],
     component: row["Component"],
     issue_description: row["Issue description"],
-    HTML_snippet: shortSnippet(row["HTML snippet"]),
+    HTML_snippet: row["HTML snippet"] ?? "",
     how_to_fix: row["How to fix this issue"],
     severity: (row["Severity"] || "unknown").trim(),
     affected_page: row["Affected page"],
@@ -362,36 +347,6 @@ function pageWithRules(
   };
 }
 
-async function loadReport(
-  reportLink: string,
-): Promise<{ parsed: any[]; columns: string[] }> {
-  const res = await apiClient.get({ url: reportLink });
-  if (!res.ok) throw new Error(`Failed to download report: ${res.statusText}`);
-  const text =
-    typeof res.data === "string" ? res.data : JSON.stringify(res.data);
-
-  let parsed: any[];
-  let columns: string[] = [];
-  try {
-    parsed = parse(text, {
-      columns: (header: string[]) => {
-        columns = header;
-        return header;
-      },
-      skip_empty_lines: true,
-      relax_column_count_less: true,
-    });
-  } catch (err) {
-    logger.error(
-      `[AccessibilityReport] CSV parse failed (${text.length} chars): ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
-    throw err;
-  }
-  return { parsed, columns };
-}
-
 /**
  * One page of a report: every occurrence on it, as the dashboard's page view counts, with
  * each issue listed once. A grouped report records a repeat under the page it occurs on but
@@ -482,20 +437,6 @@ export type RunIssue = {
 };
 
 /**
- * Snippets only an error page shows: BrowserStack's Local connection page (its links carry
- * ref=dashboard-privoxy-page), and Chrome's network error page. A page that fails to load
- * is still "scanned", as one of these. A link to the Local docs, or a class merely starting
- * with neterror, is not enough: a real page can have either.
- */
-const ERROR_PAGE_SNIPPET =
-  /dashboard-privoxy-page|id="main-frame-error"|chrome-error:\/\/|class="neterror[" ]/i;
-
-/** Whether an issue's HTML snippet is from an error page scanned in place of a page that did not load. */
-export function onErrorPage(snippet: string | undefined): boolean {
-  return ERROR_PAGE_SNIPPET.test(snippet ?? "");
-}
-
-/**
  * The report's rows without those of pages that did not load, and those pages. A page is one
  * when any row under its address shows an error page (as compareIssues decides it), and all
  * its rows are then the error page's: counted as the page's issues, they would say the page
@@ -503,11 +444,11 @@ export function onErrorPage(snippet: string | undefined): boolean {
  */
 function setApartErrorPages(
   rows: Record<string, string>[],
+  errorPageRows: ReadonlySet<Record<string, string>>,
   grouped: boolean,
 ): { rows: Record<string, string>[]; error_pages: ErrorPage[] } {
   const failed = new Map<string, ErrorPage>();
-  for (const row of rows) {
-    if (!onErrorPage(row["HTML snippet"])) continue;
+  for (const row of errorPageRows) {
     const url = row["Affected page"] ?? "";
     const key = samePage(url);
     if (!failed.has(key)) failed.set(key, { url, issues: 0 });
@@ -532,12 +473,12 @@ const CHANGED_PAGE_MIN_ISSUES = 2;
  * and as their page is set apart they are never counted.
  */
 export async function loadMainIssues(reportLink: string): Promise<RunIssue[]> {
-  const { parsed, columns } = await loadReport(reportLink);
+  const { parsed, columns, errorPageRows } = await loadReport(reportLink);
   const grouped = columns.includes(DUPLICATE_COLUMN);
   return parsed
     .filter(
       (row) =>
-        (!grouped || isMainIssue(row) || onErrorPage(row["HTML snippet"])) &&
+        (!grouped || isMainIssue(row) || errorPageRows.has(row)) &&
         !isHidden(row),
     )
     .map((row) => {
@@ -552,9 +493,7 @@ export async function loadMainIssues(reportLink: string): Promise<RunIssue[]> {
         severity: (row["Severity"] || "unknown").trim(),
         component: row["Component"],
         affected_page: row["Affected page"],
-        ...(onErrorPage(row["HTML snippet"])
-          ? { on_error_page: true as const }
-          : {}),
+        ...(errorPageRows.has(row) ? { on_error_page: true as const } : {}),
       };
     });
 }
@@ -673,6 +612,7 @@ export async function parseAccessibilityReportFromCSV(
   const { columns } = loaded;
   const { rows: parsed, error_pages } = setApartErrorPages(
     loaded.parsed,
+    loaded.errorPageRows,
     columns.includes(DUPLICATE_COLUMN),
   );
 

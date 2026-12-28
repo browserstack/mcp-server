@@ -180,12 +180,17 @@ export async function retrieveAppiumLogs(
       ? response.data
       : JSON.stringify(response.data);
   const { failures, totalLines, omitted } = summarizeAppiumFailures(logText);
-  if (failures.length === 0) return "No Appium failures found";
+  const repeated = describeRepeatedCommands(logText);
+  const withRepeated = (text: string) =>
+    repeated ? `${text}\n\n${repeated}` : text;
+  if (failures.length === 0) return withRepeated("No Appium failures found");
   const omittedNote =
     omitted > 0
       ? `\n${omitted} more distinct failures omitted; open the session in the BrowserStack dashboard for the full log.`
       : "";
-  return `Appium Failures (${failures.length} distinct, ${totalLines} lines; each with the command that was running):\n${wrapUntrusted("Appium logs", JSON.stringify(failures, null, 2))}${omittedNote}`;
+  return withRepeated(
+    `Appium Failures (${failures.length} distinct, ${totalLines} lines; each with the command that was running):\n${wrapUntrusted("Appium logs", JSON.stringify(failures, null, 2))}${omittedNote}`,
+  );
 }
 
 // CRASH LOGS
@@ -539,6 +544,157 @@ export function summarizeAppiumFailures(logText: string): {
     failures.push(failure);
   }
   return { failures, totalLines, omitted: all.length - failures.length };
+}
+
+export interface RepeatedCommand {
+  command: string;
+  attempts: number;
+  seconds: number;
+  first_seen?: string;
+  last_seen?: string;
+  last_status?: number;
+}
+
+const APPIUM_HTTP_RESPONSE = /\[HTTP\] <-- \S+ \S+ (\d{3})\b/;
+// A repeat of the same command continues one wait when it follows within this time and
+// with at most this many other commands in between (a wait that re-checks visibility).
+const POLL_GAP_MS = 5_000;
+const POLL_MAX_INTERLEAVED = 2;
+const MIN_POLL_ATTEMPTS = 3;
+const MAX_REPEATED_COMMANDS = 10;
+
+function appiumTimeMs(timestamp: string): number | undefined {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})[:.](\d{3})$/.exec(
+      timestamp,
+    );
+  if (!match) return undefined;
+  const [, y, mo, d, h, mi, s, ms] = match.map(Number);
+  return Date.UTC(y, mo - 1, d, h, mi, s, ms);
+}
+
+/**
+ * Commands the client sent again and again, such as the finds behind a wait that polls:
+ * each with how many times it was sent, over how long, and the last status it got. The
+ * failure summary shows only the error, so a 35-second wait otherwise reads as a hang.
+ */
+export function summarizeRepeatedCommands(logText: string): {
+  repeated: RepeatedCommand[];
+  omitted: number;
+} {
+  type Run = RepeatedCommand & {
+    firstMs?: number;
+    lastMs?: number;
+    lastIndex: number;
+  };
+  const open = new Map<string, Run>();
+  const done: Run[] = [];
+  let requestIndex = 0;
+  let current: { label: string; timestamp?: string } | undefined;
+  let currentRun: Run | undefined;
+  let fromRequest = false;
+
+  const close = (run: Run) => {
+    if (run.attempts >= MIN_POLL_ATTEMPTS) done.push(run);
+  };
+  const record = () => {
+    if (!current) return;
+    const { label, timestamp } = current;
+    const ms = timestamp ? appiumTimeMs(timestamp) : undefined;
+    const run = open.get(label);
+    const continues =
+      run &&
+      requestIndex - run.lastIndex <= POLL_MAX_INTERLEAVED + 1 &&
+      (ms === undefined ||
+        run.lastMs === undefined ||
+        ms - run.lastMs <= POLL_GAP_MS);
+    if (run && continues) {
+      run.attempts++;
+      run.lastIndex = requestIndex;
+      if (timestamp) run.last_seen = timestamp;
+      if (ms !== undefined) run.lastMs = ms;
+      currentRun = run;
+    } else {
+      if (run) close(run);
+      const fresh: Run = {
+        command: label,
+        attempts: 1,
+        seconds: 0,
+        lastIndex: requestIndex,
+        ...(timestamp && { first_seen: timestamp, last_seen: timestamp }),
+        ...(ms !== undefined && { firstMs: ms, lastMs: ms }),
+      };
+      open.set(label, fresh);
+      currentRun = fresh;
+    }
+    current = undefined;
+  };
+
+  for (const rawLine of logText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const timestamp = line.match(APPIUM_TIMESTAMP)?.[1];
+    const body = line.replace(APPIUM_TIMESTAMP, "");
+
+    const request = body.match(APPIUM_HTTP_REQUEST);
+    if (request) {
+      record();
+      requestIndex++;
+      current = { label: `${request[1]} ${request[2]}`, timestamp };
+      fromRequest = true;
+      continue;
+    }
+    const requestBody = body.match(APPIUM_HTTP_BODY);
+    if (requestBody && fromRequest && current) {
+      const json = redactTypedFields(
+        requestBody[1],
+        TYPING_PATH.test(current.label),
+      );
+      current.label = cap(`${current.label} ${json}`);
+      continue;
+    }
+    const call = body.match(APPIUM_CALL);
+    if (call && fromRequest && current) {
+      current.label = cap(`${call[1]}(${redactCallArgs(call[1], call[2])})`);
+      fromRequest = false;
+      continue;
+    }
+    const response = body.match(APPIUM_HTTP_RESPONSE);
+    if (response) {
+      record();
+      if (currentRun) currentRun.last_status = Number(response[1]);
+    }
+  }
+  record();
+  for (const run of open.values()) close(run);
+
+  const repeated = done
+    .map(
+      (run): RepeatedCommand => ({
+        command: run.command,
+        attempts: run.attempts,
+        seconds:
+          run.firstMs !== undefined && run.lastMs !== undefined
+            ? Math.round((run.lastMs - run.firstMs) / 100) / 10
+            : 0,
+        ...(run.first_seen && { first_seen: run.first_seen }),
+        ...(run.last_seen && { last_seen: run.last_seen }),
+        ...(run.last_status !== undefined && { last_status: run.last_status }),
+      }),
+    )
+    .sort((a, b) => b.seconds - a.seconds || b.attempts - a.attempts);
+  return {
+    repeated: repeated.slice(0, MAX_REPEATED_COMMANDS),
+    omitted: Math.max(0, repeated.length - MAX_REPEATED_COMMANDS),
+  };
+}
+
+function describeRepeatedCommands(logText: string): string | undefined {
+  const { repeated, omitted } = summarizeRepeatedCommands(logText);
+  if (repeated.length === 0) return undefined;
+  const more =
+    omitted > 0 ? `\n${omitted} more repeated commands omitted.` : "";
+  return `Repeated Commands (${repeated.length}; a command sent again and again, as a wait does while it polls, longest first):\n${wrapUntrusted("Appium logs", JSON.stringify(repeated, null, 2))}${more}`;
 }
 
 export function filterCrashFailures(logText: string): string[] {

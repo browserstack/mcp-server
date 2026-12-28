@@ -22,6 +22,7 @@ import {
   retrieveAppiumLogs,
   retrieveCrashLogs,
   retrievePageSource,
+  retrieveAppNetworkLogs,
 } from "./failurelogs-utils/app-automate.js";
 
 import { readAppAutomateSession } from "./failurelogs-utils/resolve-app-build-id.js";
@@ -234,8 +235,16 @@ export async function getFailureLogs(
           break;
         }
 
+        // The same log type on both products, read from each product's own endpoint.
         case AutomateLogType.NetworkLogs: {
-          response = await retrieveNetworkFailures(args.sessionId, config);
+          response =
+            sessionType === SessionType.AppAutomate
+              ? await appLogs(AppAutomateLogType.NetworkLogs, () =>
+                  retrieveAppNetworkLogs(args.sessionId, buildId!, config, {
+                    throwOnNotFound: true,
+                  }),
+                )
+              : await retrieveNetworkFailures(args.sessionId, config);
           results.push({ type: "text", text: response });
           break;
         }

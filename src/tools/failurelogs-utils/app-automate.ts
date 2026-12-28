@@ -1,9 +1,12 @@
 import { getBrowserStackAuth } from "../../lib/get-auth.js";
 import {
   filterLinesByKeywords,
+  HarEntry,
+  HarFile,
   MAX_LOG_BYTES,
   validateLogResponse,
 } from "./utils.js";
+import { summarizeNetworkFailures } from "./automate.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { apiClient } from "../../lib/apiClient.js";
 import { wrapUntrusted } from "../../lib/untrusted-content.js";
@@ -60,6 +63,87 @@ export async function retrieveDeviceLogs(
   return logs.length > 0
     ? `Device Failures (${logs.length} found):\n${wrapUntrusted("device logs", JSON.stringify(logs, null, 2))}`
     : "No device failures found";
+}
+
+// NETWORK LOGS
+const SLOW_REQUEST_MS = 5_000;
+const MAX_SLOW_REQUESTS = 10;
+
+/**
+ * The session's network log (a HAR, served as text): its failed requests, as for Automate,
+ * then its slowest requests over SLOW_REQUEST_MS, which a failed wait often waited on.
+ */
+export async function retrieveAppNetworkLogs(
+  sessionId: string,
+  buildId: string,
+  config: BrowserStackConfig,
+  options: AppLogOptions = {},
+): Promise<string> {
+  const url = `${getRegionalHost("appAutomateApi")}/app-automate/builds/${encodePathSegment(buildId, "buildId")}/sessions/${encodePathSegment(sessionId, "sessionId")}/networklogs`;
+  const authString = getBrowserStackAuth(config);
+  const auth = Buffer.from(authString).toString("base64");
+
+  const response = await apiClient.get({
+    url,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Basic ${auth}`,
+    },
+    maxContentLength: MAX_LOG_BYTES,
+    raise_error: false,
+  });
+
+  const validationError = validateLogResponse(response, "network logs");
+  if (validationError) {
+    if (response.status === 404 && options.throwOnNotFound) {
+      throw new LogsNotFoundError(validationError.message!);
+    }
+    return validationError.message!;
+  }
+
+  const har = parseHar(response.data);
+  if (!har) {
+    return "No network logs found for this session. Run it with the networkLogs capability to record them.";
+  }
+  const failures = summarizeNetworkFailures(har);
+  const slow = slowRequests(har.log.entries);
+  return slow ? `${failures}\n\n${slow}` : failures;
+}
+
+function parseHar(data: unknown): HarFile | undefined {
+  let parsed = data;
+  if (typeof data === "string") {
+    if (!data.trim()) return undefined;
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      return undefined;
+    }
+  }
+  const entries = (parsed as HarFile | undefined)?.log?.entries;
+  return Array.isArray(entries) ? (parsed as HarFile) : undefined;
+}
+
+function slowRequests(entries: HarEntry[]): string | undefined {
+  const slow = entries
+    .filter(
+      (entry) =>
+        typeof entry?.time === "number" && entry.time >= SLOW_REQUEST_MS,
+    )
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+  if (slow.length === 0) return undefined;
+  const shown = slow.slice(0, MAX_SLOW_REQUESTS).map((entry) => ({
+    startedDateTime: entry.startedDateTime,
+    method: entry.request?.method,
+    url: entry.request?.url,
+    status: entry.response?.status,
+    time: entry.time,
+  }));
+  const more =
+    slow.length > shown.length
+      ? `\n${slow.length - shown.length} more slow requests not shown.`
+      : "";
+  return `Slow Requests (${slow.length} took ${SLOW_REQUEST_MS / 1000} s or more, slowest first):\n${wrapUntrusted("network logs", JSON.stringify(shown, null, 2))}${more}`;
 }
 
 // APPIUM LOGS

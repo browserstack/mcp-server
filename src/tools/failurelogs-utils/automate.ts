@@ -34,7 +34,13 @@ export async function retrieveNetworkFailures(
   const validationError = validateLogResponse(response, "network logs");
   if (validationError) return validationError.message!;
 
-  const networklogs: HarFile | undefined = response.data;
+  return summarizeNetworkFailures(response.data);
+}
+
+/** The failed requests in a session's HAR: no response, status 0 or ≥ 400, or an error. */
+export function summarizeNetworkFailures(
+  networklogs: HarFile | undefined,
+): string {
   const entries = networklogs?.log?.entries;
   if (!Array.isArray(entries)) {
     return "No network logs found for this session";

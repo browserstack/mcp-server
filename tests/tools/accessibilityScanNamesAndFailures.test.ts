@@ -159,4 +159,69 @@ describe("AccessibilityScanner.failureDetails", () => {
     route({ ok: false, data: {} }, { ok: false, data: {} });
     await expect((await scanner()).failureDetails("7", "2")).resolves.toEqual({ pages: [] });
   });
+
+  // A failed run first carries the scanner's general message; the real reason replaces it
+  // a few seconds later, once the run's session log has been read.
+  describe("for a run that has just failed", () => {
+    const GENERAL = "Something went wrong. Please contact support if the issue persists";
+    const REAL = "The requested page is not reachable. Please ensure the domain is accessible";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      return () => vi.useRealTimers();
+    });
+
+    function reasons(...errors: string[]) {
+      let read = 0;
+      m.get.mockImplementation(async ({ url }: { url: string }) =>
+        url.endsWith("/scan_logs")
+          ? logs
+          : list({ scanRunId: 2, error: errors[Math.min(read++, errors.length - 1)] }),
+      );
+    }
+    const listReads = () =>
+      m.get.mock.calls.filter(([o]) => !o.url.endsWith("/scan_logs")).length;
+
+    async function details(justFailed?: boolean) {
+      const read = (await scanner()).failureDetails("7", "2", justFailed);
+      await vi.runAllTimersAsync();
+      return read;
+    }
+
+    it("reads the reason again until the real one is there", async () => {
+      reasons(GENERAL, GENERAL, REAL);
+      const found = await details(true);
+      expect(found.reason).toBe(REAL);
+      expect(found.pages).toHaveLength(2);
+      expect(listReads()).toBe(3);
+    });
+
+    it("keeps the general reason when no other one comes", async () => {
+      reasons(GENERAL);
+      expect((await details(true)).reason).toBe(GENERAL);
+      expect(listReads()).toBe(5);
+    });
+
+    it("keeps the general reason when a later read fails", async () => {
+      let read = 0;
+      m.get.mockImplementation(async ({ url }: { url: string }) => {
+        if (url.endsWith("/scan_logs")) return logs;
+        if (read++) throw new Error("network down");
+        return list({ scanRunId: 2, error: GENERAL });
+      });
+      expect((await details(true)).reason).toBe(GENERAL);
+    });
+
+    it("does not wait when the first reason names a code", async () => {
+      reasons(`${GENERAL}, script_timeout_error`, REAL);
+      expect((await details(true)).reason).toBe(`${GENERAL}, script_timeout_error`);
+      expect(listReads()).toBe(1);
+    });
+
+    it("does not wait for a run that failed earlier", async () => {
+      reasons(GENERAL, REAL);
+      expect((await details()).reason).toBe(GENERAL);
+      expect(listReads()).toBe(1);
+    });
+  });
 });

@@ -33,6 +33,16 @@ const scansApi = () =>
 /** How long startAccessibilityScan waits for a scan to finish before handing back its ids. */
 export const SCAN_WAIT_MS = 5 * 60 * 1000;
 
+/**
+ * The scanner's general failure message, alone. A run that has just failed carries it until
+ * the scanner has read the run's session log, a few seconds later, and stored the real one.
+ */
+const GENERAL_REASON =
+  /^something went wrong\. please contact support if the issue persists\.?$/i;
+/** How often, and how many times, the reason is read again while it is only that message. */
+const REASON_REREAD_MS = 2000;
+const REASON_REREADS = 4;
+
 /** Run statuses after which a scan does no more work. */
 const FINAL_SCAN_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
@@ -549,16 +559,39 @@ export class AccessibilityScanner {
    * such as "The requested page is not reachable"), so it is taken only when the list's last
    * run is this one; each page's reason is in the run's scan logs ("[HTTP 403] Forbidden",
    * "Failed to start the test"). Either can be missing, and a read that fails gives nothing
-   * rather than an error on top of the failed scan.
+   * rather than an error on top of the failed scan. With `justFailed`, a reason that is
+   * still the scanner's general message is read again for a few seconds.
    */
   async failureDetails(
     scanId: string,
     scanRunId: string,
+    justFailed = false,
   ): Promise<ScanFailureDetails> {
-    const [list, pages] = await Promise.all([
-      this.readQuietly(scansApi()),
+    const [first, pages] = await Promise.all([
+      this.runReason(scanId, scanRunId),
       this.unscannedPages(scanId, scanRunId),
     ]);
+    let reason = first;
+    for (
+      let reread = 0;
+      justFailed &&
+      reason &&
+      GENERAL_REASON.test(reason) &&
+      reread < REASON_REREADS;
+      reread++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, REASON_REREAD_MS));
+      reason = (await this.runReason(scanId, scanRunId)) ?? reason;
+    }
+    return { ...(reason ? { reason } : {}), pages };
+  }
+
+  /** The run's own reason on the scans list, when the list's last run is this one. */
+  private async runReason(
+    scanId: string,
+    scanRunId: string,
+  ): Promise<string | undefined> {
+    const list = await this.readQuietly(scansApi());
     const last = (
       list?.ok
         ? ((list.data?.data?.scans ?? []) as any[]).find(
@@ -566,14 +599,12 @@ export class AccessibilityScanner {
           )
         : undefined
     )?.lastScanDetails;
-    const reason =
-      last &&
+    return last &&
       String(last.scanRunId) === String(scanRunId) &&
       typeof last.error === "string" &&
       last.error.trim()
-        ? last.error.trim()
-        : undefined;
-    return { ...(reason ? { reason } : {}), pages };
+      ? last.error.trim()
+      : undefined;
   }
 
   /**

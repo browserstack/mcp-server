@@ -327,6 +327,16 @@ describe("startAccessibilityScan with scanScope", () => {
     );
   });
 
+  it("asks for the reason of a run that has just failed", async () => {
+    m.waitUntilComplete.mockResolvedValue("failed");
+    m.failureDetails.mockResolvedValue({ pages: [] });
+    const { run } = await tool();
+
+    await run({ name: "home", pageURL: "https://example.com/" });
+
+    expect(m.failureDetails).toHaveBeenCalledWith(expect.anything(), expect.anything(), true);
+  });
+
   it("gives no scope hint for a page that failed for another reason", async () => {
     m.waitUntilComplete.mockResolvedValue("failed");
     m.failureDetails.mockResolvedValue({

@@ -2059,7 +2059,7 @@ async function scanOutcome(
   if (status !== "completed") {
     const [dashboardLink, details] = await Promise.all([
       scanner.dashboardLink(scanId),
-      scanner.failureDetails(scanId, scanRunId),
+      scanner.failureDetails(scanId, scanRunId, true),
     ]);
     attributeScanFailure(details);
     return [

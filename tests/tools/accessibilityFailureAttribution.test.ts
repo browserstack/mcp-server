@@ -45,6 +45,34 @@ describe("attributeScanFailure", () => {
     });
   });
 
+  // The scanner joins one message per error code, and gives a code it has no message for
+  // the general "Something went wrong" one, so the real cause can stand beside it.
+  it.each([
+    [
+      "an unreachable page",
+      "The requested page is not reachable. Please ensure the domain is accessible, Something went wrong. Please contact support if the issue persists, accessibility_test_case_save_failure",
+    ],
+    [
+      "a refused login",
+      "Something went wrong. Please contact support if the issue persists, accessibility_test_case_save_failure, Login failed due to incorrect username or password. Please enter the correct details and try again",
+    ],
+  ])(
+    "files %s as the caller's when a general message stands beside it",
+    (_, reason) => {
+      expect(attributed({ reason, pages: [] })).toEqual({ callerFault: true });
+    },
+  );
+
+  it("keeps a scan script timeout upstream", () => {
+    expect(
+      attributed({
+        reason:
+          "Something went wrong. Please contact support if the issue persists, script_timeout_error",
+        pages: [page("Page loaded successfully; Failed to process issues")],
+      }),
+    ).toEqual({ upstreamFault: true });
+  });
+
   it("files a site's own limit or refusal as the caller's site, not the plan", () => {
     // "Method Not Allowed" and "Time limit exceeded" are the site's words, not a plan
     // limit, and a page's line never speaks for the plan whatever it says.

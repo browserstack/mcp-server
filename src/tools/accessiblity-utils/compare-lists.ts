@@ -9,7 +9,11 @@ import {
   loadMainIssues,
   type RunIssue,
 } from "./report-parser.js";
-import { ReportTooLargeError, reportTooLargeNote } from "./report-csv.js";
+import {
+  ReportsBusyError,
+  ReportTooLargeError,
+  notReadResponse,
+} from "./report-csv.js";
 import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   createSuccessResponse,
@@ -131,10 +135,12 @@ export async function diffExports(
     const [after, before] = await Promise.all(links.map(loadMainIssues));
     return { links, diff: compareIssues(before, after) };
   } catch (error) {
-    if (error instanceof ReportTooLargeError) {
-      return createSuccessResponse([
+    if (
+      error instanceof ReportTooLargeError ||
+      error instanceof ReportsBusyError
+    ) {
+      return notReadResponse(error, links, [
         `These ${what} could not be compared.`,
-        reportTooLargeNote(error, links),
       ]);
     }
     throw error;

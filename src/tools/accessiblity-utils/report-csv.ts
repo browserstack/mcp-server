@@ -1,9 +1,13 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parse } from "csv-parse";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { apiClient } from "../../lib/apiClient.js";
 import appConfig from "../../config.js";
 import logger from "../../logger.js";
+import { createErrorResponse, createSuccessResponse } from "./shared.js";
+import { recordOnCall } from "../../lib/call-context.js";
+import { markUpstreamFault } from "../../lib/upstream-status.js";
 
 /**
  * Reading a report's CSV export. It is parsed as it downloads and each row is cut down to what
@@ -66,6 +70,13 @@ export const MAX_CONCURRENT_REPORTS = 1;
 export const DOWNLOAD_IDLE_MS = 30_000;
 
 /**
+ * On the hosted server, how long one read may take in all, and how long a caller waits for a
+ * turn. A download that trickles in never goes quiet, and would keep every other caller waiting.
+ */
+export const HOSTED_MAX_READ_MS = 120_000;
+export const HOSTED_MAX_WAIT_MS = 60_000;
+
+/**
  * A report too large for the hosted server to read. Its message goes to telemetry, so it does
  * not carry the CSV link, which opens the report for anyone who has it.
  */
@@ -75,14 +86,35 @@ export class ReportTooLargeError extends Error {
   }
 }
 
-/** What to answer in place of the issues of a report too large to read: where its CSV is. */
-export function reportTooLargeNote(
-  error: ReportTooLargeError,
+/** Other callers' reports kept this one waiting for too long: worth trying again. */
+export class ReportsBusyError extends Error {
+  constructor() {
+    super("Other reports are being read, and this one was not reached in time");
+  }
+}
+
+/** What to answer in place of the issues of a report that was not read: where its CSV is. */
+export function reportNotReadNote(
+  error: ReportTooLargeError | ReportsBusyError,
   links: string[],
 ): string {
   const [csv, them] =
     links.length > 1 ? ["CSVs are", "them"] : ["CSV is", "it"];
-  return `⚠️ ${error.message}, so this answer has no issues or counts from it: do not report it as having none. The full ${csv} valid for about 12 hours. Download ${them} and filter by severity, rule or page, or give the user the link: ${links.join(" and ")}`;
+  return `⚠️ ${error.message}, so this answer has no issues or counts from it: do not report it as having none. The full ${csv} valid for about 12 hours. Download ${them} and filter by severity, rule or page, or give the user the link: ${links.join(" and ")}${error instanceof ReportsBusyError ? "\nOr try again in a minute." : ""}`;
+}
+
+/** The answer for a report that was not read. Too large is a limit; busy is this server's failure. */
+export function notReadResponse(
+  error: ReportTooLargeError | ReportsBusyError,
+  links: string[],
+  before: string[],
+): CallToolResult {
+  const messages = [...before, reportNotReadNote(error, links)];
+  if (error instanceof ReportTooLargeError)
+    return createSuccessResponse(messages);
+  // Telemetry copies an error answer's text unless given its own, and this one has the link.
+  recordOnCall({ failure_class: "mcp", error_message: error.message });
+  return createErrorResponse(messages.join("\n"));
 }
 
 export type LoadedReport = {
@@ -125,12 +157,31 @@ let reading = 0;
 const waiting: (() => void)[] = [];
 
 async function takeTurn(): Promise<void> {
+  const asked = Date.now();
   if (reading < MAX_CONCURRENT_REPORTS) {
     reading++;
     return;
   }
   // The turn is handed over by endTurn, so `reading` already counts it.
-  await new Promise<void>((resolve) => waiting.push(resolve));
+  await new Promise<void>((resolve, reject) => {
+    const turn = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = appConfig.REMOTE_MCP
+      ? setTimeout(() => {
+          waiting.splice(waiting.indexOf(turn), 1);
+          logger.warn(
+            `[AccessibilityReport] gave up waiting for a turn after ${HOSTED_MAX_WAIT_MS} ms, ${waiting.length} still waiting`,
+          );
+          reject(new ReportsBusyError());
+        }, HOSTED_MAX_WAIT_MS)
+      : undefined;
+    waiting.push(turn);
+  });
+  logger.info(
+    `[AccessibilityReport] waited ${Date.now() - asked} ms for a turn`,
+  );
 }
 
 function endTurn(): void {
@@ -154,7 +205,12 @@ async function readReport(reportLink: string): Promise<LoadedReport> {
   const maxRows = appConfig.REMOTE_MCP ? HOSTED_MAX_REPORT_ROWS : Infinity;
   const started = Date.now();
 
-  const res = await apiClient.get({ url: reportLink, responseType: "stream" });
+  const res = await apiClient.get({
+    url: reportLink,
+    responseType: "stream",
+    // Until the response starts; the timers below take over from there.
+    timeout: HOSTED_MAX_READ_MS,
+  });
   // A mocked client gives a string. A stream is used as it is: destroying one wrapped by
   // Readable.from waits for its next chunk, which a stalled download never sends.
   const body: Readable =
@@ -176,15 +232,21 @@ async function readReport(reportLink: string): Promise<LoadedReport> {
     return value;
   };
 
+  let stopped = false;
+  const stop = (why: string) => {
+    stopped = true;
+    body.destroy(new Error(`The report's CSV download ${why}`));
+  };
   const idle = setTimeout(
-    () =>
-      body.destroy(
-        new Error(
-          `The report's CSV download stalled for ${DOWNLOAD_IDLE_MS / 1000}s`,
-        ),
-      ),
+    () => stop(`stalled for ${DOWNLOAD_IDLE_MS / 1000}s`),
     DOWNLOAD_IDLE_MS,
   );
+  const deadline = appConfig.REMOTE_MCP
+    ? setTimeout(
+        () => stop(`took over ${HOSTED_MAX_READ_MS / 1000}s`),
+        Math.max(0, started + HOSTED_MAX_READ_MS - Date.now()),
+      )
+    : undefined;
   try {
     await pipeline(
       body,
@@ -222,6 +284,7 @@ async function readReport(reportLink: string): Promise<LoadedReport> {
       },
     );
   } catch (err) {
+    if (stopped) markUpstreamFault();
     logger.error(
       `[AccessibilityReport] CSV read failed after ${bytes} bytes, ${parsed.length} rows: ${
         err instanceof Error ? err.message : String(err)
@@ -230,6 +293,7 @@ async function readReport(reportLink: string): Promise<LoadedReport> {
     throw err;
   } finally {
     clearTimeout(idle);
+    clearTimeout(deadline);
   }
   logger.info(
     `[AccessibilityReport] CSV read: ${bytes} bytes, ${parsed.length} rows in ${Date.now() - started} ms`,

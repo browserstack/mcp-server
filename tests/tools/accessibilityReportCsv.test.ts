@@ -11,16 +11,25 @@ vi.mock("../../src/logger.js", () => ({
   default: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
 }));
 
+import {
+  withUpstreamScope,
+  type UpstreamScope,
+} from "../../src/lib/upstream-status.js";
+import { callScope } from "../../src/lib/call-context.js";
 import { apiClient } from "../../src/lib/apiClient.js";
 import logger from "../../src/logger.js";
 import {
   DOWNLOAD_IDLE_MS,
+  HOSTED_MAX_READ_MS,
   HOSTED_MAX_REPORT_BYTES,
   HOSTED_MAX_REPORT_ROWS,
+  HOSTED_MAX_WAIT_MS,
   loadReport,
   MAX_CONCURRENT_REPORTS,
+  notReadResponse,
+  ReportsBusyError,
   ReportTooLargeError,
-  reportTooLargeNote,
+  reportNotReadNote,
 } from "../../src/tools/accessiblity-utils/report-csv.js";
 
 const get = apiClient.get as Mock;
@@ -47,7 +56,11 @@ describe("loadReport", () => {
 
     const { parsed } = await loadReport(LINK);
 
-    expect(get).toHaveBeenCalledWith({ url: LINK, responseType: "stream" });
+    expect(get).toHaveBeenCalledWith({
+      url: LINK,
+      responseType: "stream",
+      timeout: HOSTED_MAX_READ_MS,
+    });
     expect(parsed.map((r) => ({ ...r }))).toEqual([
       { "Issue type": "label", "HTML snippet": "<p>é😀</p>" },
       { "Issue type": "region", "HTML snippet": "<b>" },
@@ -108,6 +121,41 @@ describe("loadReport", () => {
   });
 });
 
+describe("a download that trickles in", () => {
+  /** Sends a row every 10 seconds, so it never goes quiet. */
+  async function trickle() {
+    vi.useFakeTimers();
+    const body = new Readable({ read() {} });
+    body.push(HEADER);
+    get.mockResolvedValueOnce(answer(body));
+    const scope: UpstreamScope = {};
+    const read = withUpstreamScope(scope, () => loadReport(LINK)).then(
+      (report) => report.parsed.length,
+      (error: Error) => error.message,
+    );
+    for (let ms = 0; ms <= HOSTED_MAX_READ_MS; ms += 10_000) {
+      if (!body.destroyed) body.push("label,<b>,1\n");
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    return { body, read, scope };
+  }
+
+  it("is stopped on the hosted server, as the download's failure", async () => {
+    const { body, read, scope } = await trickle();
+    expect(await read).toMatch(/took over 120s/);
+    expect(body.destroyed).toBe(true);
+    expect(scope.upstreamFault).toBe(true);
+  });
+
+  it("is read to its end by a local install", async () => {
+    config.REMOTE_MCP = false;
+    const { body, read } = await trickle();
+    body.push(null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await read).toBe(13);
+  });
+});
+
 describe("loadReport's limits", () => {
   const MB = Buffer.alloc(1024 * 1024, "x");
   function* oversized(sent: { chunks: number }) {
@@ -154,7 +202,7 @@ describe("loadReport's limits", () => {
     const error = await loadReport(LINK).catch((e) => e);
 
     expect(error.message).not.toContain("secret");
-    expect(reportTooLargeNote(error, [LINK])).toContain(LINK);
+    expect(reportNotReadNote(error, [LINK])).toContain(LINK);
   });
 });
 
@@ -185,5 +233,56 @@ describe("reports read at once", () => {
     await settle();
     answers[MAX_CONCURRENT_REPORTS + 1](answer(HEADER));
     expect(await third).toBe("read");
+  });
+
+  it("gives up its place after the longest wait, and the next in line still gets its turn", async () => {
+    vi.useFakeTimers();
+    const answers: ((value: unknown) => void)[] = [];
+    get.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+
+    const first = Array.from({ length: MAX_CONCURRENT_REPORTS }, () => loadReport(LINK));
+    const gaveUp = loadReport(LINK).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(HOSTED_MAX_WAIT_MS - 1000);
+    const next = loadReport(LINK);
+    await vi.advanceTimersByTimeAsync(1000);
+    const error = await gaveUp;
+    expect(error).toBeInstanceOf(ReportsBusyError);
+
+    answers.forEach((give) => give(answer(HEADER)));
+    await Promise.all(first);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answers).toHaveLength(MAX_CONCURRENT_REPORTS + 1);
+    answers[MAX_CONCURRENT_REPORTS](answer(HEADER));
+    expect((await next).parsed).toEqual([]);
+
+    const call: { extras?: Record<string, unknown> } = {};
+    const result = callScope.run(call as never, () =>
+      notReadResponse(error, [LINK], ["Scan done."]),
+    );
+    // The link must not reach telemetry, which otherwise copies the answer's text.
+    expect(call.extras).toEqual({
+      failure_class: "mcp",
+      error_message: error.message,
+    });
+    expect(error.message).not.toContain("secret");
+    expect(result.isError).toBe(true);
+    expect((result.content[0] as { text: string }).text).toMatch(
+      /Scan done\.[^]*report\.csv[^]*try again in a minute/,
+    );
+  });
+
+  it("waits as long as it takes in a local install", async () => {
+    vi.useFakeTimers();
+    config.REMOTE_MCP = false;
+    const answers: ((value: unknown) => void)[] = [];
+    get.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const first = loadReport(LINK);
+    const second = loadReport(LINK);
+    await vi.advanceTimersByTimeAsync(HOSTED_MAX_WAIT_MS * 2);
+    answers[0](answer(HEADER));
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    answers[1](answer(HEADER));
+    expect((await second).parsed).toEqual([]);
   });
 });

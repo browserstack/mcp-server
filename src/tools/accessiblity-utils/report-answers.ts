@@ -219,6 +219,11 @@ const BLOCKED_REASON = /fair usage|usage limit|quota|upgrade your plan/i;
  * read first: the general message beside it is not a second cause.
  */
 const CALLER_REASON = /not reachable|login failed/i;
+/**
+ * The scanner stopping its own scan, or failing its own crawl. Read before the site's cause:
+ * the time limit is the scanner's, whatever else the run names.
+ */
+const SCANNER_REASON = /script_timeout_error|crawl failed on our side/i;
 /** The scanner failing on its own side, inside a run the API reports as a 200. */
 const UPSTREAM_REASON =
   /something went wrong|internal (server )?error|unexpected error/i;
@@ -226,9 +231,10 @@ const UPSTREAM_REASON =
 /**
  * Whose failure a failed run is, from the reasons the API gives, recorded for telemetry
  * before the failure is returned. A run refused for the plan's limit is the account's
- * (blocked); a page it could not reach or log in to is the caller's site, even with a
- * general message beside it; the scanner reporting its own fault is upstream; any other
- * reason (the site answering 403, a redirect off the page) is the caller's site.
+ * (blocked); the scanner's own time limit or crawl is upstream; a page it could not reach
+ * or log in to is the caller's site, even with a general message beside it; the scanner
+ * reporting any other fault of its own is upstream; any other reason (the site answering
+ * 403, a redirect off the page) is the caller's site.
  * The run's own reason decides when there is one: a page's line ("Failed to start the
  * test") is the consequence of it, not a second cause. Only the run's reason can mean
  * the plan: a page's line is about that page, whatever its words. With no reason at all
@@ -244,6 +250,7 @@ export function attributeScanFailure(details: ScanFailureDetails): void {
       .join("\n");
   if (!said) return;
   if (run && BLOCKED_REASON.test(run)) return markCallerFault("blocked");
+  if (run && SCANNER_REASON.test(run)) return markUpstreamFault();
   if (run && CALLER_REASON.test(run)) return markCallerFault();
   if (UPSTREAM_REASON.test(said)) return markUpstreamFault();
   markCallerFault();

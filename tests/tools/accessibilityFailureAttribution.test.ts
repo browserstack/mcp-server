@@ -73,6 +73,26 @@ describe("attributeScanFailure", () => {
     ).toEqual({ upstreamFault: true });
   });
 
+  it("keeps a scan script timeout upstream beside a site's cause", () => {
+    expect(
+      attributed({
+        reason:
+          "The requested page is not reachable. Please ensure the domain is accessible, Something went wrong. Please contact support if the issue persists, script_timeout_error",
+        pages: [],
+      }),
+    ).toEqual({ upstreamFault: true });
+  });
+
+  it("files a crawl that failed on the scanner's side as upstream", () => {
+    expect(
+      attributed({
+        reason:
+          "The crawl failed on our side. Run the scan again, and contact support if it fails again.",
+        pages: [],
+      }),
+    ).toEqual({ upstreamFault: true });
+  });
+
   it("files a site's own limit or refusal as the caller's site, not the plan", () => {
     // "Method Not Allowed" and "Time limit exceeded" are the site's words, not a plan
     // limit, and a page's line never speaks for the plan whatever it says.

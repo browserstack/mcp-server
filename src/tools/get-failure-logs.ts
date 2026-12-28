@@ -235,11 +235,12 @@ export async function getFailureLogs(
       });
     } catch (error) {
       if (!(error instanceof LogsNotFoundError)) throw error;
+      // A failed lookup reads as "not found": the logs already fetched must not be lost.
       const detected = await detectSession(
         args.sessionId,
         SessionType.Automate,
         config,
-      );
+      ).catch(() => undefined);
       if (detected?.sessionType !== SessionType.AppAutomate) {
         return error.message;
       }

@@ -100,6 +100,21 @@ describe("summarizeRepeatedCommands", () => {
     expect(summarizeRepeatedCommands(log).repeated).toEqual([]);
   });
 
+  it("does not count typing through mobile: type as a repeated command", () => {
+    const typing = (second: number, text: string) => [
+      `${at(second, 0)} - [HTTP] --> POST /wd/hub/session/f30db832/execute/sync`,
+      `${at(second, 1)} - [HTTP] {"script":"mobile: type","args":[{"text":"${text}"}]}`,
+      `${at(second, 2)} - [HTTP] <-- POST /wd/hub/session/f30db832/execute/sync 200 10 ms - 20`,
+    ];
+    const log = [
+      ...typing(0, "alice"),
+      ...typing(1, "bob"),
+      ...typing(2, "carol"),
+    ].join("\n");
+
+    expect(summarizeRepeatedCommands(log).repeated).toEqual([]);
+  });
+
   it("keeps a wait together when each find is slow", () => {
     // A 10 s implicit wait: each find answers about 10 s after it is sent.
     const slowFind = (start: number) => [

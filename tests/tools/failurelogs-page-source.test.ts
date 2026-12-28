@@ -196,6 +196,23 @@ describe("retrievePageSource", () => {
     expect(text).not.toContain("driver.getPageSource()");
   });
 
+  it("says the request got no response when the log ends after it", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: textLog([
+        ...failedFind,
+        `2026-12-1 7:0:42:339 REQUEST [2026-12-1 7:0:42:339] GET /session/${sid}/source {}`,
+      ]),
+    } as any);
+
+    const text = await retrievePageSource(sid, "build123", config);
+
+    expect(text).toContain("requested the page source at 2026-12-1 7:0:42:339");
+    expect(text).toContain("no response recorded");
+    expect(text).not.toContain("driver.getPageSource()");
+  });
+
   it("throws on 404 when asked, so framework sessions can fall back", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue({
       ok: false,

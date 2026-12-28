@@ -421,6 +421,25 @@ describe('BrowserStack Failure Logs', () => {
       expect(result.content.map((c: any) => c.text)).toContain('No network logs available for this session');
     });
 
+    it('keeps the logs already fetched when the session lookup fails', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(automate.retrieveSessionFailures).mockResolvedValue('session failures');
+      vi.mocked(automate.retrieveNetworkFailures).mockRejectedValue(
+        new LogsNotFoundError('No network logs available for this session'),
+      );
+      (detectSession as any).mockRejectedValue(new Error('Failed to read automate session'));
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        logTypes: ['sessionLogs', 'networkLogs'],
+        sessionType: 'automate'
+      }, mockServer);
+
+      const texts = result.content.map((c: any) => c.text);
+      expect(texts).toContain('session failures');
+      expect(texts).toContain('No network logs available for this session');
+    });
+
     it('throws when mismatched log types name a session neither product knows', async () => {
       const mockServer = { server: { getClientVersion: () => "test-version" } };
       (detectSession as any).mockResolvedValue(undefined);

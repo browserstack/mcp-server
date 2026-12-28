@@ -364,6 +364,7 @@ export class PageSourceScanner {
     if (kind === "REQUEST") {
       const request = TEXT_LOG_REQUEST.exec(rest);
       if (!request) return;
+      this.noteUnanswered();
       const [, method, path, body] = request;
       const isSource =
         (method === "GET" && SOURCE_PATH.test(path)) ||
@@ -423,7 +424,18 @@ export class PageSourceScanner {
     }
   }
 
+  /** A source request the log never answered (the session ended or timed out). */
+  private noteUnanswered(): void {
+    if (!this.pendingSource) return;
+    this.failedRequest = {
+      at: this.pendingSource,
+      error: "no response recorded",
+    };
+    this.pendingSource = undefined;
+  }
+
   result(): PageSourceResult {
+    this.noteUnanswered();
     return {
       count: this.count,
       ...(this.last && { last: this.last }),
@@ -631,6 +643,8 @@ export interface RepeatedCommand {
 }
 
 const APPIUM_HTTP_RESPONSE = /\[HTTP\] <-- \S+ \S+ (\d{3})\b/;
+// A body that carries typed text, such as `mobile: type` through execute.
+const TYPES_TEXT = /"(text|keys)"\s*:|mobile: type/;
 // A repeat of the same command continues one wait when it follows within this time and
 // with at most this many other commands in between (a wait that re-checks visibility).
 const POLL_GAP_MS = 5_000;
@@ -730,6 +744,17 @@ export function summarizeRepeatedCommands(logText: string): {
       continue;
     }
     const requestBody = body.match(APPIUM_HTTP_BODY);
+    if (
+      requestBody &&
+      fromRequest &&
+      current &&
+      TYPES_TEXT.test(requestBody[1])
+    ) {
+      current = undefined;
+      currentRun = undefined;
+      fromRequest = false;
+      continue;
+    }
     if (requestBody && fromRequest && current) {
       const json = redactTypedFields(
         requestBody[1],
@@ -739,6 +764,12 @@ export function summarizeRepeatedCommands(logText: string): {
       continue;
     }
     const call = body.match(APPIUM_CALL);
+    if (call && fromRequest && current && TYPING_COMMANDS.has(call[1])) {
+      current = undefined;
+      currentRun = undefined;
+      fromRequest = false;
+      continue;
+    }
     if (call && fromRequest && current) {
       current.label = cap(`${call[1]}(${redactCallArgs(call[1], call[2])})`);
       fromRequest = false;

@@ -31,6 +31,8 @@ export interface TestFailureSignature {
   is_new_failure?: boolean;
 }
 
+export type SmartTag = "flaky" | "always_failing" | "new_failure";
+
 export interface FailedTestInfo {
   test_id: number;
   test_name: string;
@@ -40,6 +42,9 @@ export interface FailedTestInfo {
   // Present only when listTestIds is called with includeFailureDetail=true
   // (only failed tests carry a signature).
   failure?: TestFailureSignature;
+  // Smart tags that are set on this test, for ANY status: a flaky test that passed
+  // or was skipped this run still carries "flaky". Absent when none is set.
+  tags?: SmartTag[];
   // BrowserStack session id, when the test listing reports one. Feed straight
   // to getFailureLogs — no build-id lookup needed for Automate.
   session_id?: string;

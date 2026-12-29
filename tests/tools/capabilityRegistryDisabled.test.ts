@@ -351,6 +351,16 @@ describe("bulk operations in every shipped index", () => {
     return out;
   }
 
+  /**
+   * Bulk writes kept on a short leash: each item is named by an explicit id, a call carries at
+   * most 50 of them, and nothing is deleted. A move goes back with another move; a copy sits
+   * beside its original. Requestly serves both under `/bulk/`.
+   */
+  const EXPLICIT_ID_BULK = new Set([
+    "requestly.move_items",
+    "requestly.duplicate_items",
+  ]);
+
   it("flags every capability whose name, route or intent says bulk as disabled", () => {
     const all = shipped();
     expect(all.length).toBeGreaterThan(0);
@@ -359,8 +369,48 @@ describe("bulk operations in every shipped index", () => {
         /bulk/i.test(`${c.name} ${c.path ?? ""} ${c.intent ?? ""}`),
       )
       .filter(({ c }) => !c.disabled)
-      .map(({ product, c }) => `${product}.${c.name}`);
+      .map(({ product, c }) => `${product}.${c.name}`)
+      .filter((name) => !EXPLICIT_ID_BULK.has(name));
     expect(live).toEqual([]);
+  });
+
+  it("lets a bulk route through only when every item is an explicit id", () => {
+    const byName = new Map(
+      shipped().map(({ product, c }) => [`${product}.${c.name}`, c]),
+    );
+    for (const name of EXPLICIT_ID_BULK) {
+      const c = byName.get(name);
+      expect(c, name).toBeDefined();
+      expect(c.mode, name).toBe("write");
+      const body = (c.body ?? []) as any[];
+      const items = body.find((p) => p.name === "items");
+      expect(items?.type, name).toBe("array");
+      // Explicit ids still add up to a bulk write: the exception holds only with a cap.
+      expect(items.maxItems, name).toBeGreaterThan(0);
+      expect(items.maxItems, name).toBeLessThanOrEqual(50);
+      expect(
+        items.fields.find((f: any) => f.name === "id")?.required,
+        name,
+      ).toBe(true);
+      // Each item names one record; no item field can select more.
+      expect(items.fields.map((f: any) => f.name).sort(), name).toEqual(
+        name.endsWith("move_items")
+          ? ["expectedVersion", "id", "rank", "type"]
+          : ["id", "type"],
+      );
+      // Nothing beside the list can widen it: only the target and the retry key.
+      expect(
+        body
+          .map((p) => p.name)
+          .filter((n) => n !== "items")
+          .sort(),
+        name,
+      ).toEqual(
+        name.endsWith("move_items")
+          ? ["idempotency_key", "targetCollectionId"]
+          : ["idempotency_key"],
+      );
+    }
   });
 
   it("publishes no write that takes a bulk selector", () => {

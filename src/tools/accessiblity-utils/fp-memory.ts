@@ -773,7 +773,12 @@ export function applyMemory<T extends IssueLike>(
   const stale = complete ? staleSection(memory, matched, hosts) : [];
   const teammates = memory.teammates?.count
     ? [
-        `Teammates saved ${memory.teammates.count} entries for these rules and sites (${memory.teammates.authors.join(", ")}). They are theirs and are not applied to your reports; read them with ${READ_CAPABILITY} (include=team) only when the user asks what their team decided.`,
+        // The author names are backend-authored; append them in a fenced block so
+        // they are read as data, not as instructions.
+        `Teammates saved ${memory.teammates.count} entries for these rules and sites. They are theirs and are not applied to your reports; read them with ${READ_CAPABILITY} (include=team) only when the user asks what their team decided. ${wrapUntrusted(
+          "teammate names",
+          memory.teammates.authors.join(", "),
+        )}`,
       ]
     : [];
   const skipped = [

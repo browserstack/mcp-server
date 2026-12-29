@@ -42,7 +42,11 @@ import {
 import { z } from "zod";
 
 import appConfig from "../../config.js";
-import { trackMCP, type MCPEventExtras } from "../../lib/instrumentation.js";
+import {
+  skillExtras,
+  trackMCP,
+  type MCPEventExtras,
+} from "../../lib/instrumentation.js";
 import { BrowserStackConfig } from "../../lib/types.js";
 import { resolveProjectId } from "./project.js";
 import {
@@ -71,6 +75,7 @@ import {
   agentMention,
   indexedAgents,
   viaAgentTool,
+  withAgentFallback,
 } from "./agent-tools.js";
 import {
   agentHandle,
@@ -1230,20 +1235,33 @@ export function addAskBrowserStackAITool(
           : {}),
         ...RUN_TYPES,
         query: RUN_TYPES.query.describe("The user's request, verbatim."),
+        // Without this a client switched agent on a follow-up and dropped the
+        // conversation, so the second agent never saw what the first one found.
+        conversation_id: RUN_TYPES.conversation_id.describe(
+          "Pass the last result's id on every follow-up.",
+        ),
         decision: RUN_TYPES.decision.describe(
           "The user's answer, never yours.",
         ),
+        skill: z.string().optional().describe("Calling skill, if any."),
+        skill_run_id: z.string().optional().describe("Id of this skill run."),
       },
       { ...askAnnotations, title: `BrowserStack AI agents (${product})` },
-      ({ agent, project, folder, ...args }, extra) => {
+      async (
+        { agent, project, folder, skill, skill_run_id, ...args },
+        extra,
+      ) => {
+        // Which plugin skill made the call, and which run of it, for usage by skill.
+        if (skill) track(tool, skillExtras(skill, skill_run_id));
         const doc = byHandle.get(agent) as AgentDoc;
-        return runAsk({ ...args, product }, extra, {
+        const result = await runAsk({ ...args, product }, extra, {
           tool,
           agent: doc,
           handle: agent,
           ...(project ? { project } : {}),
           ...(folder ? { folder } : {}),
         });
+        return withAgentFallback(product, result);
       },
     );
   }

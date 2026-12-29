@@ -114,6 +114,15 @@ describe("AccessibilityScanner.savedScan", () => {
     });
   });
 
+  it("reads the saved delay, 0 for a scan without one", async () => {
+    const s = await scanner();
+
+    m.get.mockResolvedValue(ok({ scanConfigInfo: { scanDelay: 10 }, urlList: ["https://a.example/"] }));
+    expect((await s.savedScan("1")).settings).toEqual({ scanDelay: 10 });
+    m.get.mockResolvedValue(ok({ scanConfigInfo: { scanDelay: 0 }, urlList: ["https://a.example/"] }));
+    expect((await s.savedScan("1")).settings).toEqual({ scanDelay: 0 });
+  });
+
   it("leaves out a setting the overview does not give", async () => {
     m.get.mockResolvedValue(ok({ scanConfigInfo: { name: "old", advanced: true }, urlList: ["https://a.example/"] }));
 
@@ -450,6 +459,50 @@ describe("startAccessibilityScan with scanId", () => {
     expect(isNameLine(answer.slice(answer.indexOf("Scan name: ")))).toBe(true);
   });
 
+  it.each([
+    [0, 10, "saved 0 seconds, passed 10 seconds"],
+    [1, 10, "saved 1 second, passed 10 seconds"],
+    [10, 1, "saved 10 seconds, passed 1 second"],
+  ])("starts no run when the saved delay is %i and the one passed is %i", async (saved, scanDelay, said) => {
+    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: saved } });
+    const { run } = await tool();
+
+    const result = await run({ name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900", scanDelay });
+
+    expect(m.rerunScan).not.toHaveBeenCalled();
+    expect(text(result).split("\n")).toContain(`- delay before scanning: ${said}`);
+  });
+
+  it("re-runs with the saved delay passed, and says when the saved one is not given back", async () => {
+    const { run } = await tool();
+    const args = { name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900", scanDelay: 10 };
+
+    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: 10 } });
+    const same = text(await run(args));
+    m.savedScan.mockResolvedValue(SAVED);
+    const unknown = text(await run(args));
+
+    expect(m.rerunScan).toHaveBeenCalledTimes(2);
+    expect(same).not.toContain("could not be checked");
+    expect(unknown).toContain("scanDelay could not be checked against the scan's saved settings");
+  });
+
+  // The run uses the delay read from the scan's saved settings before it started, so one not
+  // read back afterwards is not in doubt.
+  it.each([
+    ["the run's settings cannot be read", undefined],
+    ["the run's settings come back without it", { wcagVersion: "wcag21aa" }],
+  ])("does not question a re-run's saved delay when %s", async (_case, applied) => {
+    m.savedScan.mockResolvedValue({ ...SAVED, settings: { ...SAVED.settings, scanDelay: 10 } });
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const answer = text(await run({ name: "zz-rescan-a", pageURL: "https://example.com/", scanId: "4304900" }));
+
+    expect(m.rerunScan).toHaveBeenCalled();
+    expect(answer).not.toContain("may have been scanned before it finished rendering");
+  });
+
   it("refuses a login or tunnel the scan is not saved with", async () => {
     const { run } = await tool();
 
@@ -661,6 +714,7 @@ describe("startAccessibilityScan with scanId", () => {
       "needsReview",
       "authConfigId",
       "localIdentifier",
+      "scanDelay",
     ]) {
       expect(schema[field].parse(undefined)).toBeUndefined();
     }

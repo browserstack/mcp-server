@@ -424,24 +424,56 @@ describe("a numeric parameter is not coerced into a different value", () => {
 
 describe("accepts_null parameters", () => {
   it("sends an explicit null where the capability opts in with accepts_null", () => {
-    const confirmed: WireParam = { name: "confirmed", type: "boolean", accepts_null: true };
-    expect(call(withBody(confirmed), { confirmed: null }).body).toEqual({ confirmed: null });
-    expect(call(withBody(confirmed), { confirmed: true }).body).toEqual({ confirmed: true });
+    const confirmed: WireParam = {
+      name: "confirmed",
+      type: "boolean",
+      accepts_null: true,
+    };
+    expect(call(withBody(confirmed), { confirmed: null }).body).toEqual({
+      confirmed: null,
+    });
+    expect(call(withBody(confirmed), { confirmed: true }).body).toEqual({
+      confirmed: true,
+    });
+  });
+
+  it("sends an explicit null for a nested field that opts in, and refuses it for one that does not", () => {
+    const data: WireParam = {
+      name: "data",
+      type: "object",
+      fields: [
+        { name: "auth", type: "object", accepts_null: true },
+        { name: "scripts", type: "object" },
+      ],
+    };
+    expect(call(withBody(data), { data: { auth: null } }).body).toEqual({
+      data: { auth: null },
+    });
+    expect(() => call(withBody(data), { data: { scripts: null } })).toThrow();
   });
 
   it("still refuses null for a field that does not opt in", () => {
     const hidden: WireParam = { name: "hidden", type: "boolean" };
-    expect(() => call(withBody(hidden), { hidden: null })).toThrow("'hidden' must be true or false");
+    expect(() => call(withBody(hidden), { hidden: null })).toThrow(
+      "'hidden' must be true or false",
+    );
   });
 
   it("ignores OpenAPI nullable, so tm's folder_id keeps refusing null as it did before", async () => {
     const { readFileSync } = await import("node:fs");
     const index = JSON.parse(
-      readFileSync(new URL("../../capability/tm.capability-index.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../../capability/tm.capability-index.json", import.meta.url),
+        "utf8",
+      ),
     );
     for (const name of ["create_shared_component", "update_shared_component"]) {
-      const cap = (index.tm.capabilities as Capability[]).find((c) => c.name === name)!;
-      const folder = (cap.body ?? []).find((p) => p.name === "folder_id") as WireParam & { nullable?: true };
+      const cap = (index.tm.capabilities as Capability[]).find(
+        (c) => c.name === name,
+      )!;
+      const folder = (cap.body ?? []).find(
+        (p) => p.name === "folder_id",
+      ) as WireParam & { nullable?: true };
       expect(folder.nullable, name).toBe(true);
       expect(folder.accepts_null, name).toBeUndefined();
       expect(() => coerce(null, folder), name).toThrow();
@@ -451,7 +483,13 @@ describe("accepts_null parameters", () => {
   it("lets the needs-review capability put an issue back to pending", async () => {
     const { readFileSync } = await import("node:fs");
     const index = JSON.parse(
-      readFileSync(new URL("../../capability/web_accessibility.capability-index.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL(
+          "../../capability/web_accessibility.capability-index.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
     );
     const review = (index.web_accessibility.capabilities as Capability[]).find(
       (c) => c.name === "review_needs_review_issue",

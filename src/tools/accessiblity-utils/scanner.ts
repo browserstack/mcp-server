@@ -300,6 +300,8 @@ export interface ScanSettings {
    * with no match is not scanned. Read back from a scan, null is a scan of the whole page.
    */
   scanScope?: ScanScope | null;
+  /** Seconds to wait after each page loads before scanning it, 0 to 30 (API default 0). */
+  scanDelay?: number;
 }
 
 /** The part of each page a scan covers: the first element a CSS selector or XPath matches. */
@@ -461,8 +463,8 @@ export class AccessibilityScanner {
    * The settings a run actually ran with, from its summary, or undefined when it cannot be
    * read. A setting left out takes the API's default, and the plan can turn advanced rules
    * off, so what was asked for is not always what ran. The summary has no experimental
-   * rules: they come from the scan's own settings, which a scan started here has for this
-   * run alone.
+   * rules or delay: they come from the scan's own settings, which a scan started here has
+   * for this run alone.
    */
   async runSettings(
     scanId: string,
@@ -488,9 +490,10 @@ export class AccessibilityScanner {
     ]);
     const run = resp?.ok ? resp.data?.data : undefined;
     if (!run) return undefined;
-    const experimental = overview?.ok
-      ? overview.data?.data?.scanConfigInfo?.experimental
+    const saved = overview?.ok
+      ? overview.data?.data?.scanConfigInfo
       : undefined;
+    const experimental = saved?.experimental;
     const scope = readScope(run.scanScope);
     return {
       ...(run.wcagVersion ? { wcagVersion: run.wcagVersion } : {}),
@@ -507,6 +510,9 @@ export class AccessibilityScanner {
         ? { experimentalRules: experimental }
         : {}),
       ...(scope !== undefined ? { scanScope: scope } : {}),
+      ...(typeof saved?.scanDelay === "number"
+        ? { scanDelay: saved.scanDelay }
+        : {}),
     };
   }
 
@@ -677,6 +683,9 @@ export class AccessibilityScanner {
         ? { experimentalRules: info.experimental }
         : {}),
       ...(scope !== undefined ? { scanScope: scope } : {}),
+      ...(typeof info.scanDelay === "number"
+        ? { scanDelay: info.scanDelay }
+        : {}),
     };
     return {
       ...(typeof info.name === "string" && info.name

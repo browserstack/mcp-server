@@ -14,6 +14,7 @@ import { IMPORTANT_SETUP_WARNING } from "./index.js";
 import { PackageJsonVersion } from "../../../index.js";
 import { CallerError } from "../../../lib/error.js";
 import { markCallerFault } from "../../../lib/upstream-status.js";
+import { rcaRoute } from "../../ask-browserstack/agent-tools.js";
 
 export function checkPercyIntegrationSupport(input: {
   integrationType: string;
@@ -82,7 +83,7 @@ export async function formatToolResult(
   if (runType != "percy-web") {
     finalContent.push({
       type: "text",
-      text: "After the build has run, root cause analysis (RCA) is available for any failed tests: getBuildId, then listTestIds, then fetchRCA.",
+      text: `After the build has run, root cause analysis (RCA) is available for any failed tests: getBuildId, then ${rcaRoute()}.`,
     });
   }
 

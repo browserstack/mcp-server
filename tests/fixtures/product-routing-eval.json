@@ -134,6 +134,24 @@
       }
     },
     {
+      "q": "list the requests in my Requestly collection",
+      "expect": {
+        "settled": "requestly"
+      }
+    },
+    {
+      "q": "add a header to the login endpoint in my API client",
+      "expect": {
+        "settled": "requestly"
+      }
+    },
+    {
+      "q": "pause the monitor that runs my checkout collection",
+      "expect": {
+        "settled": "requestly"
+      }
+    },
+    {
       "q": "list projects in test management",
       "expect": {
         "settled": "tm"
@@ -165,6 +183,7 @@
         "clash": [
           "app_accessibility",
           "loadtesting",
+          "requestly",
           "tm",
           "tra",
           "web_accessibility"

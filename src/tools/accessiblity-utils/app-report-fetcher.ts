@@ -19,6 +19,7 @@ import {
   isRegionalHostname,
 } from "../../lib/regional-host.js";
 import { CallerError } from "../../lib/error.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 
 /**
  * App Accessibility: the issues of a mobile app build run through App Automate with
@@ -1323,8 +1324,15 @@ export class AppAccessibilityApi {
     const meta = await this.requireBuildMeta(buildId);
     const projectId = await this.projectId(meta.project_name);
     if (projectId === undefined) {
+      // The project name is backend-authored; append it in a fenced block so it
+      // is read as data, not as instructions.
       throw new CallerError(
-        `No App Accessibility project is named "${meta.project_name}", the project of build ${buildId}, so the build before it cannot be found here. Pass the earlier build's id or link as compareWith instead`,
+        `No App Accessibility project matches the project of build ${buildId}, so ` +
+          "the build before it cannot be found here. Pass the earlier build's id or " +
+          `link as compareWith instead. ${wrapUntrusted(
+            "project name",
+            String(meta.project_name),
+          )}`,
       );
     }
     let reached = false;
@@ -1358,8 +1366,15 @@ export class AppAccessibilityApi {
       );
     }
     if (!reached) {
+      // The project name is backend-authored; append it in a fenced block so it
+      // is read as data, not as instructions.
       throw new CallerError(
-        `App Accessibility build ${buildId} is not in the build list of its project ("${meta.project_name}"), so the build before it cannot be found here. Pass the earlier build's id or link as compareWith instead`,
+        `App Accessibility build ${buildId} is not in the build list of its project, ` +
+          "so the build before it cannot be found here. Pass the earlier build's id " +
+          `or link as compareWith instead. ${wrapUntrusted(
+            "project name",
+            String(meta.project_name),
+          )}`,
       );
     }
     if (!justBefore && more) {

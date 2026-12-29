@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { callScope } from "./call-context.js";
 import logger from "../logger.js";
 import { getBrowserStackAuth } from "./get-auth.js";
 import { createRequire } from "module";
@@ -86,6 +87,8 @@ interface MCPEventPayload {
     error_message?: string;
     error_type?: string;
     is_remote?: boolean;
+    mcp_source?: string;
+    plugin_version?: string;
     duration_ms?: number;
     outcome?: ToolOutcome;
     failure_class?: FailureClass;
@@ -118,6 +121,10 @@ const USAGE_FIELDS = new Set([
   "mcp_client",
   "node_version",
   "is_remote",
+  "mcp_source",
+  "plugin_version",
+  "skill",
+  "skill_run_id",
   "success",
   "duration_ms",
   "outcome",
@@ -142,6 +149,8 @@ const USAGE_FIELDS = new Set([
   "account_region",
   "auth_failure_kind",
   "probe_status",
+  "agent_note",
+  "agent_fallback",
 ]);
 
 function forDataRegion(
@@ -159,6 +168,46 @@ function forDataRegion(
         (keepsErrorText && key === "error_message"),
     ),
   ) as MCPEventPayload["event_properties"];
+}
+
+/**
+ * Where the call came from. A host that wraps this server, such as the remote server,
+ * sets `mcp-source` on the config (for example "plugin" when the BrowserStack plugin
+ * connected); everything else is "default".
+ */
+function sourceProperties(config: any): {
+  mcp_source: string;
+  plugin_version?: string;
+} {
+  const source = config?.["mcp-source"];
+  const version = config?.["plugin-version"];
+  return {
+    mcp_source:
+      typeof source === "string" && source ? source.slice(0, 32) : "default",
+    ...(typeof version === "string" && version
+      ? { plugin_version: version.slice(0, 32) }
+      : {}),
+  };
+}
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const SKILL_RUN_ID = /^[a-z0-9][a-z0-9-]{7,35}$/;
+
+/**
+ * The skill a call says it was made from, as telemetry extras. Skill names are lowercase
+ * with hyphens (`log-test-results`); anything else is dropped, so no free text is recorded.
+ *
+ * `skill_run_id` is an id the skill makes up once per run and sends on every call of
+ * that run, so one run's calls can be grouped (and its time summed) even when the same
+ * user runs the same skill twice at once. The server only copies it onto the row and
+ * keeps nothing. It is kept only with a valid skill name, and only in the shape of a
+ * random id (8 to 36 lowercase letters, digits and hyphens).
+ */
+export function skillExtras(skill: unknown, runId?: unknown): MCPEventExtras {
+  if (typeof skill !== "string" || !SKILL_NAME.test(skill)) return {};
+  return typeof runId === "string" && SKILL_RUN_ID.test(runId)
+    ? { skill, skill_run_id: runId }
+    : { skill };
 }
 
 function sendEvent(event: MCPEventPayload, config?: any): void {
@@ -179,7 +228,10 @@ function post(
 ): void {
   event = {
     ...event,
-    event_properties: forDataRegion(event.event_properties, account),
+    event_properties: forDataRegion(
+      { ...event.event_properties, ...sourceProperties(config) },
+      account,
+    ),
   };
   let authHeader: string | undefined;
   if (config) {
@@ -214,7 +266,8 @@ interface CallContext {
   extras?: MCPEventExtras;
 }
 
-const callContext = new AsyncLocalStorage<CallContext>();
+// Shared with call-context.ts, whose recordOnCall adds fields to the same row.
+const callContext = callScope as unknown as AsyncLocalStorage<CallContext>;
 
 /**
  * Inside `withToolCall` this only records into the call's context; the single row is

@@ -159,6 +159,12 @@ export function savedSettingDifferences(
     ),
     ...differ("needs review", args.needsReview, settings.needsReview, onOff),
     ...scopeDifference(args.scanScope ?? undefined, settings.scanScope),
+    ...differ(
+      "delay before scanning",
+      args.scanDelay,
+      settings.scanDelay,
+      (seconds) => (seconds === 1 ? "1 second" : `${seconds} seconds`),
+    ),
     ...(args.authConfigId !== undefined && saved.authEnabled === false
       ? [
           `login: the scan has no auth config saved, passed authConfigId ${args.authConfigId}`,
@@ -197,6 +203,9 @@ export function uncheckedSettings(args: ScanArgs, saved: SavedScan): string[] {
       ? "screenReader"
       : "",
     args.scanScope && settings.scanScope === undefined ? "scanScope" : "",
+    args.scanDelay !== undefined && settings.scanDelay === undefined
+      ? "scanDelay"
+      : "",
   ].filter(Boolean);
 }
 

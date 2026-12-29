@@ -73,11 +73,28 @@ describe("fetchBuildInsightsTool", () => {
     );
 
     expect(result.isError).toBeFalsy();
-    expect(result.content.length).toBe(2);
     expect(result.content[0].text).toContain("Build insights");
     expect(result.content[0].text).toContain("Test Build");
     expect(result.content[0].text).not.toContain("hashed_id");
     expect(result.content[1].text).toContain("Quality Gate Profiles");
+  });
+
+  it("ends with the analytics agent note for ship, regression and comparison questions", async () => {
+    (fetchFromBrowserStackAPI as Mock)
+      .mockResolvedValueOnce({ name: "Test Build" })
+      .mockResolvedValueOnce({});
+
+    const result = await fetchBuildInsightsTool(
+      { buildId: "build-123" },
+      mockConfig,
+    );
+
+    expect(result.content).toHaveLength(3);
+    expect(result.content[2].text).toBe(
+      "\nIf the user asked whether this build is safe to ship, what regressed, or how it compares with another build: " +
+        "testFailureAnalysisAIAgent with agent 'analyse_test_data' answers from the project's test history and quality gate " +
+        "thresholds, and saves a comparison as a report when asked. Pass the user's request, verbatim, as `query`.",
+    );
   });
 
   it("SUCCESS: includes hashed_id when TRA returns a 40-char hex id", async () => {

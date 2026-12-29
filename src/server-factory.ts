@@ -35,6 +35,8 @@ import { withAccountRegion } from "./lib/region-context.js";
 import { nodeUpgradeNotice } from "./lib/node-version-notice.js";
 import { FEEDBACK_INSTRUCTION, feedbackListed } from "./lib/feedback-hint.js";
 import addFeedbackTools from "./tools/feedback.js";
+import { agentFallback } from "./tools/ask-browserstack/agent-tools.js";
+import { agentToolName } from "./tools/capability-registry/agents.js";
 
 /**
  * Wrapper class for BrowserStack MCP Server
@@ -126,7 +128,10 @@ export class BrowserStackMcpServer {
         this.config,
       );
       const product = usOnly.get(adder);
-      if (product) limitToUsAccounts(added, product);
+      if (product)
+        limitToUsAccounts(added, product, (name) =>
+          name === agentToolName("tra") ? agentFallback("tra") : undefined,
+        );
       Object.assign(this.tools, added);
     });
 

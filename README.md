@@ -193,6 +193,27 @@ Run and analyse load tests at scale without leaving your IDE or chat — find te
 "how many VU-hours do I have left, and what would a 30-minute run with 500 VUs cost?"
 ```
 
+### Requestly API Client
+
+Work with the API requests your team keeps in Requestly cloud projects: find and read collections, requests, examples and environments; create and edit them; move, reorder and duplicate; and create, pause, resume and run now scheduled runs, then read their results. Secrets read back masked, and edits never overwrite a teammate's change. These go through the [core tools](#-core-tools).
+
+```bash
+# Find and read
+"show me the headers and body of the login request in my Requestly project"
+
+# Edit
+"change the base URL of every request in the payments collection to {{baseUrl}}"
+
+# Organize
+"move the refund requests into a new folder called refunds"
+
+# Schedule and run
+"schedule my smoke tests collection to run every hour, then run it now"
+
+# Read results
+"which requests failed in the last run of my nightly monitor?"
+```
+
 ### 🧪 Access BrowserStack AI agents 
 
 Generate test cases from PRDs, convert manual tests to low-code automation, and auto-heal flaky scripts powered by BrowserStack’s AI agents, seamlessly integrated into your workflow.  Below are few example prompts to access Browserstack AI agents

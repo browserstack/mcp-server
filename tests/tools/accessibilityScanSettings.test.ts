@@ -138,6 +138,18 @@ describe("AccessibilityScanner.startScan", () => {
     expect(m.post.mock.calls[0][0].body.scanSettings).toEqual({ experimentalRules: false });
   });
 
+  it("sends the delay before scanning in seconds, 0 included", async () => {
+    const s = await scanner();
+
+    await s.startScan("checkout", ["https://shop.example/"], undefined, { scanDelay: 10 });
+    await s.startScan("checkout", ["https://shop.example/"], undefined, { scanDelay: 0 });
+
+    expect(m.post.mock.calls.map(([request]) => request.body.scanSettings)).toEqual([
+      { scanDelay: 10 },
+      { scanDelay: 0 },
+    ]);
+  });
+
   it("sends no scanSettings when none are given", async () => {
     await (await scanner()).startScan("checkout", ["https://shop.example/"]);
 
@@ -186,6 +198,21 @@ describe("AccessibilityScanner.runSettings", () => {
     ]);
   });
 
+  it("reads the delay from the scan's own settings, and none when they do not give it", async () => {
+    const overview = (scanConfigInfo: object) =>
+      m.get.mockImplementation(async ({ url }: { url: string }) =>
+        url.endsWith("/overview") ? { ok: true, status: 200, data: { data: { scanConfigInfo } } } : run,
+      );
+    const s = await scanner();
+
+    overview({ scanDelay: 10 });
+    expect((await s.runSettings("7310042", "5520318"))?.scanDelay).toBe(10);
+    overview({ scanDelay: 0 });
+    expect((await s.runSettings("7310042", "5520318"))?.scanDelay).toBe(0);
+    overview({});
+    expect(await s.runSettings("7310042", "5520318")).not.toHaveProperty("scanDelay");
+  });
+
   it("still reads the run's settings when the scan's own cannot be read", async () => {
     m.get.mockImplementation(async ({ url }: { url: string }) =>
       url.endsWith("/overview") ? { ok: false, status: 500, data: {} } : run,
@@ -216,6 +243,11 @@ describe("startAccessibilityScan scan settings", () => {
         setAuth = vi.fn();
         getReportLink = m.getReportLink;
         score = vi.fn().mockResolvedValue(undefined);
+      },
+      ExportPendingError: class extends Error {
+        constructor(readonly taskId: string | undefined, readonly waitedMs: number) {
+          super("pending");
+        }
       },
     }));
     vi.doMock("../../src/tools/accessiblity-utils/report-parser.js", () => ({
@@ -421,6 +453,101 @@ describe("startAccessibilityScan scan settings", () => {
       "Scan settings asked for: WCAG 2.2 AAA, best practices on; anything not asked for takes the scan's default.",
     );
     expect(text(result)).not.toContain("(default)");
+  });
+
+  it("passes the delay to the scan and states the one the scan has", async () => {
+    m.runSettings.mockResolvedValue({ wcagVersion: "wcag21aa", scanDelay: 10 });
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(m.startScan).toHaveBeenCalledWith(
+      "checkout",
+      ["https://shop.example/"],
+      undefined,
+      { scanDelay: 10 },
+      undefined,
+    );
+    expect(text(result)).toContain(
+      "Scan settings, as the scan ran: WCAG 2.1 AA, 10-second delay before scanning.",
+    );
+    expect(text(result)).not.toContain("delay asked for");
+  });
+
+  // The create API once dropped the delay without saying so, and a page that renders late was
+  // then scored on its loading spinner.
+  it.each([
+    ["with its other settings", { wcagVersion: "wcag21aa", scanDelay: 0 }],
+    ["alone", { scanDelay: 0 }],
+  ])("says the scan does not have the delay asked for, read back as 0 %s", async (_case, applied) => {
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(text(result)).toContain(
+      "The scan's settings do not show the 10-second delay asked for, so the page may have been scanned before it finished rendering.",
+    );
+  });
+
+  it.each([
+    ["the other settings come back without it", { wcagVersion: "wcag21aa" }],
+    ["no setting comes back", {}],
+    ["the settings cannot be read", undefined],
+  ])("says the delay asked for could not be confirmed when %s", async (_case, applied) => {
+    m.runSettings.mockResolvedValue(applied);
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(text(result)).toContain(
+      "The 10-second delay asked for could not be confirmed from the scan's settings, so the page may have been scanned before it finished rendering.",
+    );
+    expect(text(result)).not.toContain("do not show");
+  });
+
+  it("says so too when the report is still being exported", async () => {
+    const { ExportPendingError } = await import("../../src/tools/accessiblity-utils/report-fetcher.js");
+    m.runSettings.mockResolvedValue(undefined);
+    m.getReportLink.mockRejectedValue(new (ExportPendingError as any)("42", 45_000));
+    const { run } = await tool();
+
+    const result = await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 10 });
+
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toContain("The 10-second delay asked for could not be confirmed from the scan's settings");
+  });
+
+  it("says nothing of a delay for a scan without one", async () => {
+    m.runSettings.mockResolvedValue({ wcagVersion: "wcag21aa", scanDelay: 0 });
+    const { run } = await tool();
+
+    const unset = text(await run({ name: "checkout", pageURL: "https://shop.example/" }));
+    const zero = text(await run({ name: "checkout", pageURL: "https://shop.example/", scanDelay: 0 }));
+    m.runSettings.mockResolvedValue(undefined);
+    const unread = text(await run({ name: "checkout", pageURL: "https://shop.example/" }));
+
+    expect(unset).not.toContain("delay");
+    expect(zero).not.toContain("delay");
+    expect(unread).not.toContain("delay");
+  });
+
+  it("takes a delay only as whole seconds from 0 to 30, as the API does", async () => {
+    const { schema } = await tool();
+
+    for (const ok of [0, 10, 30, undefined]) {
+      expect(schema.scanDelay.safeParse(ok)).toEqual({ success: true, data: ok });
+    }
+    for (const bad of [-1, 31, 2.5, "5", true, null]) {
+      expect(schema.scanDelay.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  // The description is all a model sees: without the default it may ask for a wait on any page.
+  it("tells the model a scan has no delay unless one is asked for", async () => {
+    const { schema } = await tool();
+
+    expect(schema.scanDelay.description).toContain("(default 0)");
   });
 
   it("takes experimental rules only as on or off", async () => {

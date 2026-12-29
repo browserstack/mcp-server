@@ -184,9 +184,13 @@ describe("AccessibilityReportFetcher.sourceFromReportUrl", () => {
       scansPage([scan(1234, "checkout fix", "newer", 5678)]),
     );
 
+    // The scan name is still surfaced, but inside an untrusted block so it is
+    // read as data, not as instructions.
     await expect(
       fetcher().findScanRun(linkRun("checkout fix", "older")),
-    ).rejects.toThrow(/earlier run of scan "checkout fix" \(scanId 1234\)/);
+    ).rejects.toThrow(
+      /earlier run of the scan with scanId 1234.*«UNTRUSTED scan name [0-9a-f]{12}».*checkout fix/s,
+    );
   });
 
   it("stops after the newest scans and asks for the ids", async () => {

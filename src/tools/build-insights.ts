@@ -8,6 +8,11 @@ import { BrowserStackConfig } from "../lib/types.js";
 import { fetchFromBrowserStackAPI, handleMCPError } from "../lib/utils.js";
 import { trackMCP } from "../lib/instrumentation.js";
 import {
+  AgentNote,
+  agentPointer,
+  agentResultNote,
+} from "./ask-browserstack/agent-tools.js";
+import {
   isHashedBuildId,
   NoSessionsError,
   resolveHashedBuildId,
@@ -15,6 +20,14 @@ import {
 import { mapHashedToTra } from "./automate-utils/resolve-tra-build-id.js";
 import { getRegionalHost } from "../lib/regional-host.js";
 import { wrapUntrusted } from "../lib/untrusted-content.js";
+
+/** Ship-verdict and build-comparison evals answered from these insights without the agent; the note names it. */
+const BUILD_VERDICT_NOTE: AgentNote = {
+  question:
+    "whether this build is safe to ship, what regressed, or how it compares with another build",
+  agent: "test-analytics",
+  adds: "answers from the project's test history and quality gate thresholds, and saves a comparison as a report when asked",
+};
 
 // Tool function that fetches build insights from two APIs
 export async function fetchBuildInsightsTool(
@@ -82,17 +95,18 @@ export async function fetchBuildInsightsTool(
         ? `Quality Gate Profiles (respond only if explicitly requested): ${wrapUntrusted("quality gate profiles", JSON.stringify(qualityProfiles, null, 2))}`
         : "No Quality Gate Profiles available.";
 
-    return {
-      content: [
-        {
-          type: "text",
-          text:
-            "Build insights:\n" +
-            wrapUntrusted("build insights", JSON.stringify(insights, null, 2)),
-        },
-        { type: "text", text: qualityProfilesText },
-      ],
-    };
+    const content: CallToolResult["content"] = [
+      {
+        type: "text",
+        text:
+          "Build insights:\n" +
+          wrapUntrusted("build insights", JSON.stringify(insights, null, 2)),
+      },
+      { type: "text", text: qualityProfilesText },
+    ];
+    const agentNote = agentResultNote("tra", BUILD_VERDICT_NOTE);
+    if (agentNote) content.push(agentNote);
+    return { content };
   } catch (error) {
     logger.error("Error fetching build insights", error);
     throw error;
@@ -173,7 +187,8 @@ export default function addBuildInsightsTools(
 
   tools.fetchBuildInsights = server.tool(
     "fetchBuildInsights",
-    "Fetch build details and quality gate results for a TRA build. Includes hashed_id and session_type for listSessions.",
+    "A TRA build's details and quality gate results, incl. hashed_id and session_type for listSessions." +
+      agentPointer("tra", "Verdicts, trends, comparisons"),
     {
       buildId: z
         .string()

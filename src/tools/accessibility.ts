@@ -1637,6 +1637,26 @@ function scopeNote(asked: ScanSettings, applied: ScanSettings): string {
 }
 
 /**
+ * A delay asked for that the scan's settings do not show, or that could not be read back, so
+ * a page that renders late is not taken as scanned once it had rendered. A re-run uses the
+ * delay read from the scan before it started, so one not read back is not in doubt.
+ */
+function delayNote(
+  asked: ScanSettings,
+  applied: ScanSettings | undefined,
+  rerun: boolean,
+): string {
+  const ran = applied?.scanDelay;
+  if (!asked.scanDelay || ran === asked.scanDelay) return "";
+  if (ran === undefined && rerun) return "";
+  const doubt =
+    ran === undefined
+      ? `The ${asked.scanDelay}-second delay asked for could not be confirmed from the scan's settings`
+      : `The scan's settings do not show the ${asked.scanDelay}-second delay asked for`;
+  return `${doubt}, so the page may have been scanned before it finished rendering.`;
+}
+
+/**
  * What the scan ran with, read back from the run, since an unset setting takes the API's
  * default and the plan can turn advanced rules off. When it cannot be read, only what was
  * asked for is said: a guessed default would be stated as fact.
@@ -1644,6 +1664,7 @@ function scopeNote(asked: ScanSettings, applied: ScanSettings): string {
 function scanSettingsNote(
   asked: ScanSettings,
   applied: ScanSettings | undefined,
+  rerun = false,
 ): string {
   const describe = (settings: ScanSettings) =>
     [
@@ -1666,21 +1687,31 @@ function scanSettingsNote(
       settings.scanScope
         ? `part of the page only (${scopeKind(settings.scanScope)})`
         : "",
+      settings.scanDelay
+        ? `${settings.scanDelay}-second delay before scanning`
+        : "",
     ]
       .filter(Boolean)
       .join(", ");
+  const delay = delayNote(asked, applied, rerun);
   if (applied && describe(applied)) {
     return [
       `Scan settings, as the scan ran: ${describe(applied)}.`,
       planDowngradeNote(asked, applied),
       scopeNote(asked, applied),
+      delay,
     ]
       .filter(Boolean)
       .join(" ");
   }
-  return describe(asked)
-    ? `Scan settings asked for: ${describe(asked)}; anything not asked for takes the scan's default.`
-    : "No scan settings were asked for, so the scan's defaults apply.";
+  return [
+    describe(asked)
+      ? `Scan settings asked for: ${describe(asked)}; anything not asked for takes the scan's default.`
+      : "No scan settings were asked for, so the scan's defaults apply.",
+    delay,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function executeAccessibilityScan(
@@ -1740,6 +1771,7 @@ function startNewScan(
       experimentalRules: args.experimentalRules,
       screenReader: args.screenReader,
       scanScope: args.scanScope,
+      scanDelay: args.scanDelay,
     },
     args.localIdentifier,
   );
@@ -1938,8 +1970,7 @@ function createScanSuccessResponse(
   scanRunId: string,
   reportUrl: string,
   dashboardLink: string | undefined,
-  settings: ScanSettings = {},
-  applied?: ScanSettings,
+  settingsNote: string,
   score?: ReportScore,
   fp: MemoryView<(typeof report.records)[number]> = applyMemory(
     undefined,
@@ -1957,7 +1988,7 @@ function createScanSuccessResponse(
     `Scan ID: ${scanId} and Scan Run ID: ${scanRunId}`,
     // The parser leaves an error page's rows out of the count; this says why.
     ...errorPagesNote(report.error_pages ?? [], "scan again"),
-    scanSettingsNote(settings, applied),
+    settingsNote,
     fullReportLine(reportUrl, fp),
     `We found ${report.total_issues} issues${beforeRemoval}. Below are the details of the ${report.page_length} most critical issues.`,
     ...scoreNote(score),
@@ -2048,6 +2079,7 @@ async function scanOutcome(
     scanner.runSettings(scanId, scanRunId),
     scanner.dashboardLink(scanId),
   ]);
+  const settingsNote = scanSettingsNote(settings, applied, scan.rerun);
   const reportFetcher = await initializeReportFetcher(config);
   let reportLink: string;
   try {
@@ -2061,7 +2093,7 @@ async function scanOutcome(
         createSuccessResponse([
           `Accessibility scan "${scanName}" completed. ${scanDashboardNote(dashboardLink, scanId)}`,
           `Scan ID: ${scanId} and Scan Run ID: ${scanRunId}`,
-          scanSettingsNote(settings, applied),
+          settingsNote,
           ...exportPendingMessages(
             {
               kind: "scan",
@@ -2105,8 +2137,7 @@ async function scanOutcome(
         scanRunId,
         reportLink,
         dashboardLink,
-        settings,
-        applied,
+        settingsNote,
         score,
         applyMemory(
           memory,
@@ -2341,6 +2372,15 @@ export default function addAccessibilityTools(
         .optional()
         .describe(
           'Only the first element matched, e.g. {"type":"css","value":"main"}.',
+        ),
+      scanDelay: z
+        .number()
+        .int()
+        .min(0)
+        .max(30)
+        .optional()
+        .describe(
+          "Seconds to wait after page load before scanning, for pages that render late (default 0).",
         ),
     },
     {

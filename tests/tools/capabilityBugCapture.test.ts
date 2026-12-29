@@ -318,7 +318,9 @@ describe("the Bug Capture capability index", () => {
           changed.add(`${name}:${fold(word)}`);
       }
     }
-    expect([...changed].sort()).toEqual(["tm:bug"]);
+    // Requestly's `request` is a saved API request; Bug Capture's network requests share
+    // the word, so a bare "request" asks which one is meant.
+    expect([...changed].sort()).toEqual(["requestly:request", "tm:bug"]);
   });
 
   it.each([

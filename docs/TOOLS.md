@@ -348,7 +348,7 @@ searchCapability  →  describeCapability  →  invokeCapability
 | `list_website_scanner_scan_runs` | List one Website Scanner scan's runs newest first, with each run's id, date, issue and component counts and how many pages loaded - use this to pick an earlier run or follow a site's issues over time. |
 | `list_website_scanner_scans` | List the account's Website Scanner scans, most recently run first, with each scan's id, name, creator, dashboard link and latest run - use this to find a scan by name or person, or the scan and run ids that read its issues. |
 | `list_workflow_analyzer_reports` | List the account's Workflow Analyzer reports newest first, with each report's id, name, creator, status, settings and issue counts - use this to find someone's latest reports, a report by name, or the id that reads its issues. |
-| `startAccessibilityScan` | Start a web accessibility scan of a page URL and retrieve a local CSV report path. Optional settings: `wcagVersion` (WCAG 2.0–2.2 at A/AA/AAA, or RGAA 4.1), `bestPractices`, `needsReview`, `advancedRules` and `experimentalRules`; the answer states the settings the scan ran with. To scan only part of the page, pass `scanScope`, a CSS selector or XPath such as `{"type": "css", "value": "main"}`: the scan covers the first element it matches, and a page with no match is not scanned. To scan the same page again (for example after a fix), pass the earlier scan's `scanId`: that starts a new run of that scan with its saved settings, which `fetchAccessibilityIssues` can compare with `compareWith: "previous"`. Mobile apps are scanned through an App Automate run instead (`setupBrowserStackAppAutomateTests` with `accessibility: true`). |
+| `startAccessibilityScan` | Start a web accessibility scan of a page URL and retrieve a local CSV report path. Optional settings: `wcagVersion` (WCAG 2.0–2.2 at A/AA/AAA, or RGAA 4.1), `bestPractices`, `needsReview`, `advancedRules` and `experimentalRules`; the answer states the settings the scan ran with. To scan only part of the page, pass `scanScope`, a CSS selector or XPath such as `{"type": "css", "value": "main"}`: the scan covers the first element it matches, and a page with no match is not scanned. For a page that draws its content after it loads, such as a single-page app, pass `scanDelay`, the seconds to wait after the page loads before scanning it (a whole number from 0 to 30; no wait by default). To scan the same page again (for example after a fix), pass the earlier scan's `scanId`: that starts a new run of that scan with its saved settings, which `fetchAccessibilityIssues` can compare with `compareWith: "previous"`. Mobile apps are scanned through an App Automate run instead (`setupBrowserStackAppAutomateTests` with `accessibility: true`). |
 
 **Accessibility dashboard views** (also in `web_accessibility`, served from the dashboard host): reached with a token minted from your username and access key (`ai_agent` scope). Only routes the dashboard allows for that scope are listed; writes ask for your approval first.
 
@@ -456,6 +456,58 @@ Example prompts:
 </details>
 
 <details>
+<summary><b>Requestly API Client</b></summary>
+
+Find, read and edit the collections, requests, examples, environments, custom script packages and scheduled runs in your Requestly cloud projects. Secret values always read back as `[redacted]`, and every edit is checked against the version last read, so it never overwrites a teammate's change. Deletes, running a collection or sending a request on demand, local projects, API specifications, mock servers and published docs are not available here: use the Requestly app.
+
+These are catalog capabilities, not tools of their own: your assistant reaches them through `searchCapability` → `describeCapability` → `invokeCapability`.
+
+| Capability | What it does |
+|---|---|
+| `list_projects` | List the cloud projects you belong to in Requestly, with each project's id and name. Only team projects are listed. The place to start: every other call needs a projectId from here. |
+| `get_project` | Show the details of one project: its name and description. |
+| `list_project_members` | List who is in a project and the role each has (who can view, edit or administer it). |
+| `get_project_tree` | List what is in a project: its top-level collections, folders and requests, with ids and kinds, no bodies. Use to browse the whole tree of a project. |
+| `get_collection_tree` | List what is inside a collection or folder: its sub-folders and requests, with ids, no bodies. |
+| `find_by_name` | Find or search collections, folders and requests (API endpoints) by name: what they are called, or text in the name, each with its folder path. The fastest way from a name the user says to an id. |
+| `get_collection` | Read one collection or folder: its auth, pre-request and post-response scripts, variables and pinned environments, with a link to open it in the app. |
+| `get_request` | Read one saved request of any protocol (HTTP, GraphQL, gRPC, WebSocket, Socket.IO, MQTT): URL, method, headers, params, body, auth and scripts. |
+| `list_environments` | List the environments of a project with their variables, the global environment included. |
+| `get_environment` | Read one environment and its variables. |
+| `list_custom_packages` | List the custom script packages of a project: shared JavaScript that request scripts can require. |
+| `get_custom_package` | Read one custom script package, its JavaScript source included. |
+| `list_examples` | List the saved examples (saved responses) of a request. |
+| `get_example` | Read one saved example of a request: the request as sent and the response it got. |
+| `create_request` | Create a new request (API endpoint) of any protocol, at the top level of a project or inside a collection or folder. |
+| `update_request` | Change a saved request: its name, description, URL, method, headers, params, body, auth or scripts. Only the fields you send change. |
+| `create_collection` | Create a new collection, or a new folder inside a collection (send parentId). |
+| `update_collection` | Change or rename a collection or folder: description, auth, scripts, variables, pinned environments. Only the fields you send change. |
+| `create_environment` | Create an environment with its variables. |
+| `update_environment` | Change an environment or its variables, the global environment included. Only the fields you send change. |
+| `create_custom_package` | Create a custom script package from JavaScript source. |
+| `update_custom_package` | Replace the JavaScript source of a custom script package. |
+| `move_items` | Move or reorder collections, folders and requests: into another collection, to the top level, or to a new position. Nothing moves if any item changed since it was read. |
+| `duplicate_items` | Duplicate, copy or clone collections, folders or requests, with everything inside them; answers the ids of the copies. |
+| `create_example` | Save a response as an example of a request, so the team can see what it returns. |
+| `update_example` | Change or rename a saved example of a request. Only the fields you send change. |
+| `list_scheduled_runs` | List the scheduled runs (monitors) of a team project: which collection each runs, how often, and whether it is active or paused. |
+| `get_scheduled_run` | Read one scheduled run: its schedule, retry settings, run order and its last run. |
+| `create_scheduled_run` | Schedule a collection to run in Requestly's cloud every few hours, days, weeks or months. It starts paused unless you send state active. |
+| `update_scheduled_run` | Edit, pause, stop or resume a scheduled run or monitor: name, how often, retries, or state active or paused. |
+| `run_scheduled_run_now` | Run an existing scheduled run once, right now, in Requestly's cloud, as its Run now button in the app does. Works on a paused schedule too. |
+| `list_scheduled_run_history` | List the past runs of a scheduled run, newest first: when each ran, what started it (schedule, app or MCP) and its outcome. |
+| `get_scheduled_run_result` | Read the summary of one finished scheduled run: how many requests passed, failed or errored, and each request's status code, time and outcome. |
+
+Example prompts:
+
+- "Find the login request in my Requestly project and show its headers"
+- "Add an Authorization header that uses {{token}} to every request in the auth folder"
+- "Schedule my smoke tests collection to run every hour, then run it now"
+- "Which requests failed in the last run of my nightly monitor?"
+
+</details>
+
+<details>
 <summary><b>📊 Test Reporting & Analytics</b></summary>
 
 | Tool | What it does |
@@ -463,7 +515,7 @@ Example prompts:
 | `getFailureLogs` | Retrieve error logs for Automate/App Automate sessions. App Automate log endpoints are build-scoped, so a hashed build ID is required there — pass one if you have it, otherwise it is resolved from the session automatically. |
 | `getBuildId` | Get the BrowserStack build ID for a given project and build name, scoped to your builds. |
 | `fetchBuildInsights` | Fetch insights about a BrowserStack build by combining build details and quality-gate results. Includes `hashed_id` (the hashed build id `listSessions` takes) and `session_type`, resolved through the build's sessions when the build ran on Automate / App Automate. |
-| `fetchRCA` | Fetch AI Root Cause Analysis for your failed Automate/App-Automate tests (by numeric test ID). Suggests fixes only; never auto-applies. |
+| `fetchRCA` | Fetch the stored AI root cause for failed Automate/App-Automate tests (by numeric test ID). A fallback: when `testFailureAnalysisAIAgent` is available, use it first. Suggests fixes only; never auto-applies. |
 | `listTestIds` | List the tests in a BrowserStack build (Automate or App Automate) with each test's `status` and `session_id`, optionally filtered by status (passed/failed/pending/skipped). The `session_id` feeds `getFailureLogs` and `fetchAutomationScreenshots` directly. |
 | `listBuildId` | Get the latest build ID for a project and build name, across all users (no user filter). |
 | `assign_issue_types_to_test_runs` | Bulk-assign a failure category / issue type to a list of test runs (the 'mark failure reason' action on the failure-analysis screens) and get back how many rows were updated. |

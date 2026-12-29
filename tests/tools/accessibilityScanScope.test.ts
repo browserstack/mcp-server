@@ -111,9 +111,17 @@ describe("AccessibilityScanner.startScan with a scanScope", () => {
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(ScanRefusedError);
-    expect(error.message).toBe(
-      "No scan was started: the API refused scanScope (scanSettings.scanScope.value is not a valid CSS selector). Correct the selector, or leave out scanScope to scan the whole page.",
+    // The backend reason is fenced; the guidance stays outside the block.
+    expect(error.message).toContain(
+      "No scan was started: the API refused scanScope (",
     );
+    expect(error.message).toContain(
+      "scanSettings.scanScope.value is not a valid CSS selector",
+    );
+    expect(error.message).toContain(
+      "Correct the selector, or leave out scanScope to scan the whole page.",
+    );
+    expect(error.message).toContain("«UNTRUSTED API refusal reason ");
     expect(m.post).toHaveBeenCalledTimes(1);
   });
 

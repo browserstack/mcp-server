@@ -9,6 +9,12 @@ import {
   loadMainIssues,
   type RunIssue,
 } from "./report-parser.js";
+import {
+  inOneTurn,
+  ReportsBusyError,
+  ReportTooLargeError,
+  notReadResponse,
+} from "./report-csv.js";
 import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   createSuccessResponse,
@@ -126,6 +132,22 @@ export async function diffExports(
     }
     throw error;
   }
-  const [after, before] = await Promise.all(links.map(loadMainIssues));
-  return { links, diff: compareIssues(before, after) };
+  try {
+    const diff = await inOneTurn(async (read) => {
+      const after = await loadMainIssues(links[0], read);
+      const before = await loadMainIssues(links[1], read);
+      return compareIssues(before, after);
+    });
+    return { links, diff };
+  } catch (error) {
+    if (
+      error instanceof ReportTooLargeError ||
+      error instanceof ReportsBusyError
+    ) {
+      return notReadResponse(error, links, [
+        `These ${what} could not be compared.`,
+      ]);
+    }
+    throw error;
+  }
 }

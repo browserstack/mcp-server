@@ -35,6 +35,9 @@ export const MAX_SCREENSHOT_BYTES = globalConfig.REMOTE_MCP
   ? 10 * 1024 * 1024
   : undefined;
 
+/** How many screenshots, counted from the end of the session, are returned. */
+export const MAX_SCREENSHOTS = 5;
+
 /**
  * The most of a session log that is scanned for screenshot URLs. The log is read as a
  * stream and never held whole, so this bounds time rather than memory; a log past it is
@@ -53,7 +56,7 @@ async function extractScreenshotUrls(
   sessionId: string,
   sessionType: SessionType,
   config: BrowserStackConfig,
-): Promise<string[]> {
+): Promise<ScreenshotEntry[]> {
   const authString = getBrowserStackAuth(config);
   const auth = Buffer.from(authString).toString("base64");
 
@@ -90,25 +93,27 @@ async function extractScreenshotUrls(
     const text = typeof body === "string" ? body : JSON.stringify(body);
     for (const line of text.split("\n")) scanner.push(line);
   }
-  return trustedUrls(scanner);
+  return trustedEntries(scanner);
 }
 
 /**
- * The scanner's URLs, or an error when it matched screenshot lines but trusts none of
- * their hosts. That is this server's allowlist or patterns lagging behind the logs, not
+ * The scanner's screenshots, or an error when it matched screenshot lines but trusts none
+ * of their hosts. That is this server's allowlist or patterns lagging behind the logs, not
  * a session without screenshots, so it must not pass for an empty result.
  */
-function trustedUrls(scanner: ScreenshotUrlScanner): string[] {
-  const urls = scanner.urls();
-  if (urls.length === 0 && scanner.sawScreenshots()) {
+function trustedEntries(scanner: ScreenshotUrlScanner): ScreenshotEntry[] {
+  const entries = scanner.entries();
+  if (entries.length === 0 && scanner.sawScreenshots()) {
     throw new Error(
       "This session's screenshots are on a host this server does not recognise. Open the session in the BrowserStack dashboard to view them.",
     );
   }
-  return urls;
+  return entries;
 }
 
-function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
+export function isReadable(
+  body: unknown,
+): body is AsyncIterable<Buffer | string> {
   return (
     typeof body === "object" &&
     body !== null &&
@@ -116,19 +121,35 @@ function isReadable(body: unknown): body is AsyncIterable<Buffer | string> {
   );
 }
 
-function discardStream(body: unknown): void {
+export function discardStream(body: unknown): void {
   const stream = body as { destroy?: () => void } | undefined;
   if (typeof stream?.destroy === "function") stream.destroy();
 }
 
+export interface LineSink {
+  push(line: string): void;
+}
+
+export interface ScanOptions {
+  maxBytes?: number;
+  /** The most of one line kept; the rest of a longer line is dropped. */
+  maxLineChars?: number;
+  /** What the scan is for, as in "too large … to <purpose> here". */
+  purpose?: string;
+}
+
 /**
- * Feed a log to the scanner one line at a time, holding at most one partial line. Stops,
+ * Feed a log to the sink one line at a time, holding at most one partial line. Stops,
  * and says so, past `maxBytes`.
  */
 export async function scanLines(
   body: AsyncIterable<Buffer | string>,
-  scanner: ScreenshotUrlScanner,
-  maxBytes = MAX_LOG_SCAN_BYTES,
+  sink: LineSink,
+  {
+    maxBytes = MAX_LOG_SCAN_BYTES,
+    maxLineChars = MAX_LINE_SCAN_CHARS,
+    purpose = "find screenshots",
+  }: ScanOptions = {},
 ): Promise<void> {
   const decoder = new StringDecoder("utf8");
   let pending = "";
@@ -139,7 +160,7 @@ export async function scanLines(
     if (total > maxBytes) {
       discardStream(body);
       throw new CallerError(
-        `The logs for this session are too large (over ${Math.round(maxBytes / 1024 / 1024)} MB) to find screenshots here. Open the session in the BrowserStack dashboard to view them.`,
+        `The logs for this session are too large (over ${Math.round(maxBytes / 1024 / 1024)} MB) to ${purpose} here. Open the session in the BrowserStack dashboard to view them.`,
       );
     }
     const text =
@@ -148,21 +169,25 @@ export async function scanLines(
     for (;;) {
       const nl = text.indexOf("\n", from);
       if (nl === -1) break;
-      scanner.push(overflowing ? pending : pending + text.slice(from, nl));
+      sink.push(
+        overflowing
+          ? pending
+          : (pending + text.slice(from, nl)).slice(0, maxLineChars),
+      );
       pending = "";
       overflowing = false;
       from = nl + 1;
     }
     if (!overflowing && from < text.length) {
       pending += text.slice(from);
-      if (pending.length > MAX_LINE_SCAN_CHARS) {
-        pending = pending.slice(0, MAX_LINE_SCAN_CHARS);
+      if (pending.length > maxLineChars) {
+        pending = pending.slice(0, maxLineChars);
         overflowing = true;
       }
     }
   }
   pending += decoder.end();
-  if (pending) scanner.push(pending);
+  if (pending) sink.push(pending.slice(0, maxLineChars));
 }
 
 const LOG_PREFIX = String.raw`^\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{1,2}:\d{1,2}:\d{1,3} `;
@@ -176,6 +201,22 @@ const RESPONSE_VALUE_PATTERN = new RegExp(
 const DEBUG_SCREENSHOT_PATTERN = new RegExp(
   String.raw`${LOG_PREFIX}DEBUG (https://\S+)$`,
 );
+const LOG_TIMESTAMP =
+  /^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2}):\d{1,3} /;
+
+/** A log line's time as `YYYY-MM-DD HH:MM:SS`; the logs do not zero-pad their fields. */
+function logTime(line: string): string | undefined {
+  const match = LOG_TIMESTAMP.exec(line);
+  if (!match) return undefined;
+  const [, year, ...rest] = match;
+  const [month, day, hour, minute, second] = rest.map((part) =>
+    part.padStart(2, "0"),
+  );
+  return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
+}
+
+/** A screenshot URL and the time of the log line it was found on. */
+export type ScreenshotEntry = { url: string; takenAt?: string };
 
 /**
  * Collects screenshot URLs from a log one line at a time: a visual-log DEBUG line, or the
@@ -184,7 +225,7 @@ const DEBUG_SCREENSHOT_PATTERN = new RegExp(
  * response never came.
  */
 export class ScreenshotUrlScanner {
-  private readonly found: string[] = [];
+  private readonly found: ScreenshotEntry[] = [];
   private awaitingResponse = false;
 
   push(rawLine: string): void {
@@ -192,7 +233,7 @@ export class ScreenshotUrlScanner {
 
     const debugMatch = line.match(DEBUG_SCREENSHOT_PATTERN);
     if (debugMatch) {
-      this.found.push(debugMatch[1]);
+      this.found.push({ url: debugMatch[1], takenAt: logTime(line) });
       return;
     }
     if (SCREENSHOT_REQUEST_PATTERN.test(line)) {
@@ -207,12 +248,23 @@ export class ScreenshotUrlScanner {
     } else if (lineType === "RESPONSE") {
       this.awaitingResponse = false;
       const valueMatch = line.match(RESPONSE_VALUE_PATTERN);
-      if (valueMatch) this.found.push(valueMatch[1]);
+      if (valueMatch)
+        this.found.push({ url: valueMatch[1], takenAt: logTime(line) });
     }
   }
 
   urls(): string[] {
-    return [...new Set(this.found)].filter(isTrustedAssetUrl);
+    return this.entries().map((entry) => entry.url);
+  }
+
+  /** Trusted screenshot URLs in log order, each kept at its first sighting. */
+  entries(): ScreenshotEntry[] {
+    const seen = new Set<string>();
+    return this.found.filter((entry) => {
+      if (seen.has(entry.url) || !isTrustedAssetUrl(entry.url)) return false;
+      seen.add(entry.url);
+      return true;
+    });
   }
 
   /** Whether any line carried a screenshot URL, trusted or not. */
@@ -234,7 +286,17 @@ function detectImageMimeType(buffer: Buffer): string {
   return "image/png";
 }
 
-export type Screenshot = { url: string; base64: string; mimeType: string };
+export type Screenshot = {
+  url: string;
+  base64: string;
+  mimeType: string;
+  /** Log time of the screenshot, when the log gives one. */
+  takenAt?: string;
+  /** 1-based position among all of the session's screenshots. */
+  position?: number;
+  /** How many screenshots the session has in all. */
+  total?: number;
+};
 
 // Returns null for a screenshot over MAX_SCREENSHOT_BYTES, or one whose download
 // tried to redirect off the trusted hosts, so the rest still load.
@@ -275,8 +337,14 @@ async function fetchAndCompress(url: string): Promise<Screenshot | null> {
   };
 }
 
+// Each entry's log time and position are carried onto its image.
+type LabelledEntry = ScreenshotEntry & { position: number; total: number };
+
 //Converts screenshot URLs to base64 encoded images
-async function convertUrlsToBase64(urls: string[]): Promise<Screenshot[]> {
+async function convertUrlsToBase64(
+  entries: LabelledEntry[],
+): Promise<Screenshot[]> {
+  const urls = entries.map((entry) => entry.url);
   let results: Array<Screenshot | null>;
   // Hosted pods are memory-constrained: process one image at a time. Local runs
   // keep the concurrent path.
@@ -289,7 +357,17 @@ async function convertUrlsToBase64(urls: string[]): Promise<Screenshot[]> {
     results = await Promise.all(urls.map(fetchAndCompress));
   }
 
-  const screenshots = results.filter((s): s is Screenshot => s !== null);
+  const screenshots: Screenshot[] = [];
+  results.forEach((shot, index) => {
+    if (!shot) return;
+    const { takenAt, position, total } = entries[index];
+    screenshots.push({
+      ...shot,
+      ...(takenAt && { takenAt }),
+      position,
+      total,
+    });
+  });
   if (urls.length > 0 && screenshots.length === 0) {
     throw new CallerError(
       "The screenshots in this session are too large (over 10 MB each) to fetch here. Open the session in the BrowserStack dashboard to view them.",
@@ -304,9 +382,9 @@ export async function fetchAutomationScreenshots(
   sessionType: SessionType = SessionType.Automate,
   config: BrowserStackConfig,
 ) {
-  let urls: string[];
+  let entries: ScreenshotEntry[];
   try {
-    urls = await extractScreenshotUrls(sessionId, sessionType, config);
+    entries = await extractScreenshotUrls(sessionId, sessionType, config);
   } catch (error) {
     // Only a 404 can mean a framework session; anything else keeps its own error.
     if (
@@ -319,13 +397,16 @@ export async function fetchAutomationScreenshots(
     if (!framework) throw error;
     return framework;
   }
-  if (urls.length === 0) {
+  if (entries.length === 0) {
     return [];
   }
 
-  // Take only the last 5 URLs
-  const lastFiveUrls = urls.slice(-5);
-  return await convertUrlsToBase64(lastFiveUrls);
+  // Take only the last few, oldest first, each with its place in the session.
+  const total = entries.length;
+  const last = entries
+    .map((entry, index) => ({ ...entry, position: index + 1, total }))
+    .slice(-MAX_SCREENSHOTS);
+  return await convertUrlsToBase64(last);
 }
 
 // Limits for Maestro screenshot archives, so one call cannot exhaust a pod's memory.

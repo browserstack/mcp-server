@@ -4,6 +4,7 @@ import {
   HarEntry,
   HarFile,
   filterLinesByKeywords,
+  LogsNotFoundError,
   MAX_LOG_BYTES,
   validateLogResponse,
 } from "./utils.js";
@@ -16,6 +17,7 @@ import { encodePathSegment } from "../../lib/path-segment.js";
 export async function retrieveNetworkFailures(
   sessionId: string,
   config: BrowserStackConfig,
+  options: { throwOnNotFound?: boolean } = {},
 ): Promise<string> {
   const url = `${getRegionalHost("automateApi")}/automate/sessions/${encodePathSegment(sessionId, "sessionId")}/networklogs`;
   const authString = getBrowserStackAuth(config);
@@ -32,9 +34,20 @@ export async function retrieveNetworkFailures(
   });
 
   const validationError = validateLogResponse(response, "network logs");
-  if (validationError) return validationError.message!;
+  if (validationError) {
+    if (response.status === 404 && options.throwOnNotFound) {
+      throw new LogsNotFoundError(validationError.message!);
+    }
+    return validationError.message!;
+  }
 
-  const networklogs: HarFile | undefined = response.data;
+  return summarizeNetworkFailures(response.data);
+}
+
+/** The failed requests in a session's HAR: no response, status 0 or ≥ 400, or an error. */
+export function summarizeNetworkFailures(
+  networklogs: HarFile | undefined,
+): string {
   const entries = networklogs?.log?.entries;
   if (!Array.isArray(entries)) {
     return "No network logs found for this session";

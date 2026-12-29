@@ -141,6 +141,9 @@ describe("fetchAutomationScreenshots with oversized downloads", () => {
         url: SMALL_URL,
         base64: Buffer.from("small-png").toString("base64"),
         mimeType: "image/png",
+        takenAt: "2026-10-15 10:00:01",
+        position: 2,
+        total: 2,
       },
     ]);
     expect(bytesSent["/huge.png"]).toBeLessThan(HUGE_BYTES);

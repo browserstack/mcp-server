@@ -282,6 +282,20 @@ describe("the tools surface the handoff", () => {
     }
   });
 
+  it.each([
+    "explore this website",
+    "explore the checkout flow on this site",
+    "crawl this site and suggest test cases",
+  ])(
+    "listProducts hands the explore agent its own request: %s",
+    async (query) => {
+      const t = await toolsWithLca();
+      const out = body(await t.listProducts.handler({ query }));
+      expect(out.agent_match?.product).toBe("lca");
+      expect(out.agent_match.agents[0].agent).toBe("explore_website");
+    },
+  );
+
   it("listProducts keeps a settled product's own agent ahead of LCA", async () => {
     const t = await toolsWithLca();
     const out = body(
@@ -310,6 +324,10 @@ describe("the tools surface the handoff", () => {
     "show me automate test sessions for the checkout flow",
     "explore this website for accessibility issues",
     "Run my Automate tests on Chrome and Safari",
+    // A leading "Automate" that is the product's name, or a request for code.
+    "Automate test sessions for the checkout flow",
+    "Automate test for the checkout flow failed, why?",
+    "Automate test cases for the checkout flow with Playwright",
     "Set up BrowserStack Automate for my Playwright tests",
     "Automate login tests with Selenium in Java",
   ])(

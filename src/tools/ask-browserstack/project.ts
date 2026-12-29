@@ -30,6 +30,7 @@ export async function resolveProjectId(
       // No search, no name: the digits are the id, as before.
     }
     const exact = named.filter((p) => p.name === project);
+    if (exact.length > 1) throw severalNamed(project, exact);
     return exact.length === 1 ? String(exact[0].id) : project;
   }
   if (!config) throw new Error(`Cannot look up project ${project} here.`);
@@ -41,17 +42,20 @@ export async function resolveProjectId(
   const wanted = project.toLowerCase();
   const exact = found.filter((p) => p.name?.toLowerCase() === wanted);
   if (exact.length === 1) return String(exact[0].id);
-  if (exact.length > 1) {
-    throw new CallerError(
-      `Several Test Management projects are named "${project}". Ask the user which ` +
-        `one they mean, then pass its PR-… id. ${listed(exact)}`,
-    );
-  }
+  if (exact.length > 1) throw severalNamed(project, exact);
   throw new CallerError(
     `No Test Management project is named "${project}". ` +
       (found.length
         ? `Ask the user whether they mean one of these, then pass its PR-… id. ${listed(found.slice(0, MAX_SUGGESTIONS))}`
         : "Ask the user for the project's exact name or its PR-… id."),
+  );
+}
+
+/** Several projects have the name: nothing is guessed, the user picks one. */
+function severalNamed(project: string, exact: ProjectMatch[]): CallerError {
+  return new CallerError(
+    `Several Test Management projects are named "${project}". Ask the user which ` +
+      `one they mean, then pass its PR-… id. ${listed(exact)}`,
   );
 }
 

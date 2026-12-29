@@ -238,12 +238,36 @@ const AGENT_ONLY_MIN_COVERAGE = 0.75;
  * What only an agent-only product's own requests say, needed before its agent is offered
  * over the product a request settled on. Coverage alone is not enough: "automation" and
  * "test case" are Test Management's words too, so "update automation status of test case
- * TC-123" covered LCA's "automate test case TC-123". For LCA: its name, or "automate" as
- * the request's verb.
+ * TC-123" covered LCA's "automate test case TC-123".
+ *
+ * For LCA: its name; or one of its agents' verbs leading the request, unless the request
+ * is about something else LCA does not do. "Automate" is also a product's name, so
+ * "Automate test sessions…" and "Automate test … failed, why?" are about that product,
+ * "… with Playwright" asks for code, and "explore … for accessibility issues" is a scan.
  */
-const AGENT_ONLY_EVIDENCE: Record<string, RegExp> = {
-  lca: /\b(lca|low[- ]code)\b|^\W*(?:(?:please|can you|could you|now|then)\W+)*automate\b/i,
+interface AgentOnlyEvidence {
+  named: RegExp;
+  verb: RegExp;
+  notAbout: RegExp;
+}
+const AGENT_ONLY_EVIDENCE: Record<string, AgentOnlyEvidence> = {
+  lca: {
+    named: /\b(lca|low[- ]code)\b/i,
+    verb: /^\W*(?:(?:please|can you|could you|now|then)\W+)*(automate|explore|crawl)\b/i,
+    notAbout:
+      /\b(sessions?|builds?|fail(?:s|ed|ing|ures?)?|why|accessibility|a11y|playwright|selenium|cypress|webdriverio|wdio|appium|puppeteer|code|scripts?)\b/i,
+  },
 };
+
+/** Whether the request carries the product's own evidence (AGENT_ONLY_EVIDENCE). */
+function hasAgentOnlyEvidence(product: string, query: string): boolean {
+  const evidence = AGENT_ONLY_EVIDENCE[product];
+  if (!evidence) return false;
+  return (
+    evidence.named.test(query) ||
+    (evidence.verb.test(query) && !evidence.notAbout.test(query))
+  );
+}
 
 /**
  * Titles for products whose index does not carry one yet.
@@ -554,7 +578,7 @@ export function addCapabilityRegistryTools(
       const agentOnlyMatch =
         query && !settledMatches.length
           ? reachableAgentProducts()
-              .filter(([name]) => AGENT_ONLY_EVIDENCE[name]?.test(query))
+              .filter(([name]) => hasAgentOnlyEvidence(name, query))
               .map(([name, bundle]) => ({
                 name,
                 // A stricter bar than a settled product's: "automate" is also the

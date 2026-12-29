@@ -263,6 +263,23 @@ describe("the project an agent works in", () => {
     expect(sent[0].context).toMatchObject({ project_id: "31" });
   });
 
+  it("guesses no project when several are named with the digits", async () => {
+    searchProjects.mockResolvedValueOnce([
+      { id: 31, identifier: "PR-31", name: "2024" },
+      { id: 32, identifier: "PR-32", name: "2024" },
+    ]);
+    const { call, sent } = await connect(undefined, CFG);
+    const out = await call(TOOL, {
+      agent: "automate_test_cases",
+      query: "automate TC-1",
+      project: "2024",
+    });
+    expect(JSON.stringify(out)).toContain(
+      'Several Test Management projects are named \\"2024\\"',
+    );
+    expect(sent).toEqual([]);
+  });
+
   it("sends digits as the id when no project has them as its name", async () => {
     searchProjects.mockResolvedValueOnce([
       { id: 31, identifier: "PR-31", name: "Release 2024" },

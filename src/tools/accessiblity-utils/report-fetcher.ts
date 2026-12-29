@@ -498,11 +498,23 @@ function dashboardExportBody(
 }
 
 /** Why an export did not start, in the API's words, and where a build's id comes from when it is not found. */
-function startFailure(source: IssueSource, status: number, body: any): string {
-  const reason =
+function startFailure(
+  source: IssueSource,
+  status: number,
+  body: any,
+  fenceReason = false,
+): string {
+  const rawReason =
     [body?.error].flat().filter(Boolean).join("; ") ||
     body?.data?.message ||
     `HTTP ${status}`;
+  // The reason is backend-authored. On the CallerError path the message reaches
+  // the agent unwrapped, so fence the reason there; the plain-Error path is
+  // fenced by the shared handler instead, so it stays raw here to avoid a
+  // double wrap. Guidance (the hint below) stays outside the block either way.
+  const reason = fenceReason
+    ? wrapUntrusted("API response", rawReason)
+    : rawReason;
   // The API takes only its own build id; the Automate build id is a 404 "Build not found".
   const hint =
     status === 404 && source.kind === "build"
@@ -1029,11 +1041,14 @@ export class AccessibilityReportFetcher {
         throw new ScanRunNotFoundError(source.thBuildId, routeMissing);
       }
       if (!initResp.ok || !initData?.success) {
-        const message = startFailure(source, initResp.status, initData);
         // A 4xx names something about the request; a 5xx, no answer, or a 2xx that
         // reports failure in its body is the product's, and stays untagged.
         const callers = initResp.status >= 400 && initResp.status < 500;
-        throw callers ? new CallerError(message) : new Error(message);
+        throw callers
+          ? new CallerError(
+              startFailure(source, initResp.status, initData, true),
+            )
+          : new Error(startFailure(source, initResp.status, initData));
       }
       taskId = initData.data.task_id;
     }
@@ -1141,11 +1156,11 @@ export class AccessibilityReportFetcher {
       if (source.kind === "scanBuild" && resp.status === 404) {
         throw new ScanRunNotFoundError(source.thBuildId);
       }
-      const message = startFailure(source, resp.status, {
-        error: reason ? [String(reason)] : undefined,
-      });
+      const failBody = { error: reason ? [String(reason)] : undefined };
       const callers = resp.status >= 400 && resp.status < 500;
-      throw callers ? new CallerError(message) : new Error(message);
+      throw callers
+        ? new CallerError(startFailure(source, resp.status, failBody, true))
+        : new Error(startFailure(source, resp.status, failBody));
     }
     // As with the External export: a report still adding issues gets a snapshot, kept nowhere.
     if (options.stillProcessing) reportExports.delete(key);

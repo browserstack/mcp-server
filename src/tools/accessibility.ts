@@ -81,10 +81,7 @@ import {
   WCAG_VERSIONS,
   type ScanProgressContext,
 } from "./accessiblity-utils/shared.js";
-import {
-  accountRefusal,
-  asSentence,
-} from "./accessiblity-utils/error-messages.js";
+import { accountRefusal } from "./accessiblity-utils/error-messages.js";
 import {
   attributeScanFailure,
   buildIdNotFound,
@@ -124,7 +121,7 @@ import {
   withNotes,
   type ScanArgs,
 } from "./accessiblity-utils/scan-rerun.js";
-import { CallerError } from "../lib/error.js";
+import { CallerError, fenceErrorMessage } from "../lib/error.js";
 import { markCallerFault, markUpstreamFault } from "../lib/upstream-status.js";
 
 interface FormAuthArgs {
@@ -157,14 +154,15 @@ function handleMCPError(
   trackMCP(toolName, server.server.getClientVersion()!, error, config);
   const errorMessage =
     (error instanceof Error && error.message.trim()) || "Unknown error";
+  // Detect account refusals on the raw message; fence it for display since it can
+  // carry a backend-supplied body (the accessibility utils rethrow it verbatim).
+  const safeMessage = fenceErrorMessage(error, errorMessage);
   const refusal = accountRefusal(errorMessage);
   if (refusal) {
-    return createErrorResponse(
-      `${refusal}\nBrowserStack said: ${errorMessage}`,
-    );
+    return createErrorResponse(`${refusal}\nBrowserStack said: ${safeMessage}`);
   }
   return createErrorResponse(
-    `Failed to ${toolName.replace(/([A-Z])/g, " $1").toLowerCase()}: ${asSentence(errorMessage)} Please open an issue on GitHub if the problem persists`,
+    `Failed to ${toolName.replace(/([A-Z])/g, " $1").toLowerCase()}: ${safeMessage}. Please open an issue on GitHub if the problem persists`,
   );
 }
 

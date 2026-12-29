@@ -1,5 +1,9 @@
 import { vi } from "vitest";
 
+// The suite runs in a checkout, which is a development build and sends no telemetry;
+// the tests describe the published package, so they run as one.
+process.env.DEV_MODE = "false";
+
 // Mock sharp globally — it's a native binary module that may not be available in CI
 vi.mock("sharp", () => {
   const pipeline: any = {

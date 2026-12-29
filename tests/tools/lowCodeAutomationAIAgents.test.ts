@@ -250,6 +250,32 @@ describe("the project an agent works in", () => {
     expect(projectIdentifierToId).not.toHaveBeenCalled();
   });
 
+  it("finds a project named with digits by its name first", async () => {
+    searchProjects.mockResolvedValueOnce([
+      { id: 31, identifier: "PR-31", name: "2024" },
+    ]);
+    const { call, sent } = await connect(undefined, CFG);
+    await call(TOOL, {
+      agent: "automate_test_cases",
+      query: "automate TC-1",
+      project: "2024",
+    });
+    expect(sent[0].context).toMatchObject({ project_id: "31" });
+  });
+
+  it("sends digits as the id when no project has them as its name", async () => {
+    searchProjects.mockResolvedValueOnce([
+      { id: 31, identifier: "PR-31", name: "Release 2024" },
+    ]);
+    const { call, sent } = await connect(undefined, CFG);
+    await call(TOOL, {
+      agent: "automate_test_cases",
+      query: "automate TC-1",
+      project: "2024",
+    });
+    expect(sent[0].context).toMatchObject({ project_id: "2024" });
+  });
+
   it("looks a PR- identifier up in Test Management", async () => {
     projectIdentifierToId.mockResolvedValueOnce(42);
     const { call, sent } = await connect(undefined, CFG);

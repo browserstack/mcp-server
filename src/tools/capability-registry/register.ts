@@ -231,6 +231,20 @@ export function addCapabilityRegistryToolsFromConfig(
   );
 }
 
+/** How much of an agent-only product's example request a query must cover. */
+const AGENT_ONLY_MIN_COVERAGE = 0.75;
+
+/**
+ * What only an agent-only product's own requests say, needed before its agent is offered
+ * over the product a request settled on. Coverage alone is not enough: "automation" and
+ * "test case" are Test Management's words too, so "update automation status of test case
+ * TC-123" covered LCA's "automate test case TC-123". For LCA: its name, or "automate" as
+ * the request's verb.
+ */
+const AGENT_ONLY_EVIDENCE: Record<string, RegExp> = {
+  lca: /\b(lca|low[- ]code)\b|^\W*(?:(?:please|can you|could you|now|then)\W+)*automate\b/i,
+};
+
 /**
  * Titles for products whose index does not carry one yet.
  *
@@ -238,9 +252,6 @@ export function addCapabilityRegistryToolsFromConfig(
  * out of the products-os export, which does not emit it yet, and re-formatting three
  * 80k-line files to add one key was the wrong trade. These go away when the export does.
  */
-/** How much of an agent-only product's example request a query must cover. */
-const AGENT_ONLY_MIN_COVERAGE = 0.75;
-
 const DEFAULT_TITLES: Record<string, string> = {
   tm: "Test Management",
   tra: "Test Reporting & Analytics",
@@ -536,12 +547,14 @@ export function addCapabilityRegistryTools(
         ? matchAgents(reachableAgents(settledOn), query)
         : [];
       // AN AGENT-ONLY PRODUCT IS MATCHED ON ITS OWN WORDS, whatever the request settled
-      // on: its words are in no product's vocabulary, so it can never be the settled one.
-      // Not beside a clash, for the reason above; and the settled product's own agent, if
-      // one matched, comes first.
+      // on, or clashed over: its words are in no product's vocabulary, so it can never be
+      // the settled one. Only on evidence that is its own (AGENT_ONLY_EVIDENCE), so a
+      // request the product can answer itself stays with it; and the settled product's
+      // own agent, if one matched, comes first.
       const agentOnlyMatch =
-        query && !settledMatches.length && routing?.verdict !== "products_clash"
+        query && !settledMatches.length
           ? reachableAgentProducts()
+              .filter(([name]) => AGENT_ONLY_EVIDENCE[name]?.test(query))
               .map(([name, bundle]) => ({
                 name,
                 // A stricter bar than a settled product's: "automate" is also the
@@ -563,7 +576,10 @@ export function addCapabilityRegistryTools(
       if (agentOnlyMatch && routing && "note" in routing) {
         routing.note =
           `This request matches a ${agentOnlyMatch.title} agent: follow ` +
-          "`agent_match`, not a product search.";
+          "`agent_match`, not a product search." +
+          (routing.verdict === "products_clash"
+            ? ` Ask which product only if the user did not mean ${agentOnlyMatch.title}.`
+            : "");
       }
       track(
         "listProducts",

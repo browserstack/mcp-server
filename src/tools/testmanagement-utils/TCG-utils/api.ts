@@ -546,6 +546,38 @@ export interface TMFolder {
   sub_folders_count: number;
 }
 
+/**
+ * One folder of the project, read by id, or undefined when the project has no folder with
+ * that id (404). The folder is under `self`; its sub-folders are not read.
+ */
+export async function getTMFolder(
+  projectId: string,
+  folderId: string,
+  config: BrowserStackConfig,
+): Promise<TMFolder | undefined> {
+  const tmBaseUrl = await getTMBaseURL(config);
+  let response;
+  try {
+    response = await apiClient.get({
+      url: `${tmBaseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/folder/${encodeURIComponent(folderId)}`,
+      headers: { "API-TOKEN": getBrowserStackAuth(config) },
+    });
+  } catch (error: any) {
+    if (error?.response?.status === 404) return undefined;
+    throw error;
+  }
+  const self = response.data?.self;
+  if (!self || typeof self.name !== "string") {
+    throw new Error(`Failed to read folder ${folderId}`);
+  }
+  return {
+    id: Number(self.id ?? folderId),
+    name: self.name,
+    parent_id: self.parent_id ?? null,
+    sub_folders_count: self.sub_folders_count ?? 0,
+  };
+}
+
 /** A project's `PR-…` identifier, from its numeric id. */
 export async function projectIdentifierOf(
   projectId: string,

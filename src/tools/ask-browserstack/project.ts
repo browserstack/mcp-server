@@ -12,15 +12,26 @@ const MAX_SUGGESTIONS = 5;
 
 /**
  * The numeric id BrowserStack AI reads a project by, from what the user called it: a
- * numeric id as given, a `PR-…` identifier looked up, or a project name. A name must match
- * exactly one project (case ignored); otherwise nothing is guessed and the error lists the
- * candidates, so the client can ask the user which one.
+ * `PR-…` identifier looked up, a project name, or a numeric id. Digits are tried as a name
+ * first, so a project named `2024` is found by name; otherwise they are the id. A name must
+ * match exactly one project (case ignored); otherwise nothing is guessed and the error
+ * lists the candidates, so the client can ask the user which one.
  */
 export async function resolveProjectId(
   project: string,
   config: BrowserStackConfig | undefined,
 ): Promise<string> {
-  if (/^\d+$/.test(project)) return project;
+  if (/^\d+$/.test(project)) {
+    if (!config) return project;
+    let named: ProjectMatch[] = [];
+    try {
+      named = (await searchProjects(project, config)) ?? [];
+    } catch {
+      // No search, no name: the digits are the id, as before.
+    }
+    const exact = named.filter((p) => p.name === project);
+    return exact.length === 1 ? String(exact[0].id) : project;
+  }
   if (!config) throw new Error(`Cannot look up project ${project} here.`);
   if (/^PR-\d+$/i.test(project)) {
     return String(await projectIdentifierToId(project.toUpperCase(), config));

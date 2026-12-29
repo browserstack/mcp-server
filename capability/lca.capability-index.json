@@ -12,7 +12,7 @@
         "handle": "automate_test_cases",
         "tagline": "a test described in words, or test cases (folder, IDs, CSV), as LCA tests, no code",
         "description": "Automates browser tests as Low Code Automation (LCA) tests, with no code to write: a test the user describes in words, cases picked in Test Management (a selection, a folder or IDs) or a CSV of test cases. It checks which are ready, takes a run configuration and a starting URL, runs them in LCA's browser, shows the results and saves the automated tests. Asks before saving.",
-        "signals": ["automate", "automation", "lca", "low code"],
+        "signals": ["automate", "lca", "low code"],
         "intents": [
           "automate these test cases",
           "automate the test cases in this folder",

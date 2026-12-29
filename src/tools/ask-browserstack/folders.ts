@@ -6,6 +6,7 @@ import { BrowserStackConfig } from "../../lib/types.js";
 import { wrapUntrusted } from "../../lib/untrusted-content.js";
 import {
   TMFolder,
+  getTMFolder,
   listTMFolders,
   projectIdentifierOf,
 } from "../testmanagement-utils/TCG-utils/api.js";
@@ -69,6 +70,18 @@ export async function resolveFolder(
   if (/^\d+$/.test(folder)) {
     const byNumber = byId.get(Number(folder));
     if (byNumber) return { id: folder, title: byNumber.name };
+    // Past the walk's cap the id is read directly: the error below asks for an id, so an
+    // id it did not reach must still be accepted.
+    if (!complete) {
+      const read = await getTMFolder(projectId, folder, config);
+      if (read) return { id: folder, title: read.name };
+      // Not an id here; a folder by that name, seen once, may still have an unseen twin.
+      if (exact.length === 0)
+        throw new CallerError(
+          `This project has no folder with the id ${folder}. Ask the user for the folder's ` +
+            "id (it is in the folder's URL in Test Management), then pass it.",
+        );
+    }
   }
   if (!complete) {
     // The walk stopped at the page cap: a match may be unseen, or a twin of the one seen.

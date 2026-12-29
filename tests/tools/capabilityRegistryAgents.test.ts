@@ -265,6 +265,23 @@ describe("the tools surface the handoff", () => {
     expect(out.routing.note).not.toMatch(/SEARCH/);
   });
 
+  it("listProducts hands a clashing request to the LCA agent when it is plainly LCA's", async () => {
+    const t = await toolsWithLca();
+    for (const query of [
+      "Automate a test that signs in and adds an item to the cart",
+      "Automate the login test cases in project BStackDemo",
+      "Convert these test cases into low code tests",
+    ]) {
+      const out = body(await t.listProducts.handler({ query }));
+      expect(out.agent_match?.product, query).toBe("lca");
+      if (out.routing.verdict === "products_clash") {
+        // The clash question stays, for a user who meant another product.
+        expect(out.routing.question).toBeDefined();
+        expect(out.routing.note).toMatch(/only if the user did not mean/);
+      }
+    }
+  });
+
   it("listProducts keeps a settled product's own agent ahead of LCA", async () => {
     const t = await toolsWithLca();
     const out = body(
@@ -286,6 +303,12 @@ describe("the tools surface the handoff", () => {
   });
 
   it.each([
+    // Test Management's own one-field reads and edits, and other products' requests.
+    "get automation status for test case TC-123",
+    "update automation status of test case TC-123",
+    "set automation type to automated for test case TC-123",
+    "show me automate test sessions for the checkout flow",
+    "explore this website for accessibility issues",
     "Run my Automate tests on Chrome and Safari",
     "Set up BrowserStack Automate for my Playwright tests",
     "Automate login tests with Selenium in Java",

@@ -14,11 +14,13 @@ const projectIdentifierToId = vi.hoisted(() => vi.fn());
 const searchProjects = vi.hoisted(() => vi.fn());
 const projectIdentifierOf = vi.hoisted(() => vi.fn());
 const listTMFolders = vi.hoisted(() => vi.fn());
+const getTMFolder = vi.hoisted(() => vi.fn());
 vi.mock("../../src/tools/testmanagement-utils/TCG-utils/api.js", () => ({
   projectIdentifierToId,
   searchProjects,
   projectIdentifierOf,
   listTMFolders,
+  getTMFolder,
 }));
 const lcaGet = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/apiClient.js", () => ({
@@ -178,6 +180,42 @@ describe("the folder an LCA agent works in", () => {
     const out = await call({ ...start, folder: "Checkout", query: "automate" });
     expect(out.error).toMatch(/too many folders/);
     expect(sent).toHaveLength(0);
+  });
+
+  describe("an id past the cap of a tree too large to read whole", () => {
+    beforeEach(() => {
+      listTMFolders.mockImplementation(async () => ({
+        folders: [],
+        next: true,
+      }));
+    });
+
+    it("is read directly and sent, as the error asks", async () => {
+      getTMFolder.mockResolvedValue({
+        id: 1144,
+        name: "Checkout",
+        parent_id: 9,
+        sub_folders_count: 0,
+      });
+      const { call, sent } = await connect();
+      await call({ ...start, folder: "1144", query: "automate" });
+      expect(getTMFolder).toHaveBeenCalledWith("42", "1144", CONFIG);
+      expect(sent[0].context.folder_id).toBe("1144");
+      expect(sent[0].context.entities).toContainEqual({
+        type: "folder",
+        id: "1144",
+        title: "Checkout",
+      });
+    });
+
+    it("is refused, without asking for an id again, when the project has no such folder", async () => {
+      getTMFolder.mockResolvedValue(undefined);
+      const { call, sent } = await connect();
+      const out = await call({ ...start, folder: "1144", query: "automate" });
+      expect(out.error).toMatch(/no folder with the id 1144/);
+      expect(out.error).not.toMatch(/too many folders/);
+      expect(sent).toHaveLength(0);
+    });
   });
 
   it("guesses no folder when several have the name, and lists their paths", async () => {

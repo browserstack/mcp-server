@@ -46,7 +46,14 @@ import { assertSelectable, narrowResponse } from "./narrow.js";
 import { invokeWithFallbacks } from "./fallback.js";
 import { invoke, type InvokeResult } from "./resolve.js";
 import { FP_LOCAL_HANDLERS } from "../accessiblity-utils/fp-memory-actions.js";
-import { agentHandoff, agentSummary, agentsOf, matchAgents } from "./agents.js";
+import {
+  agentHandle,
+  agentHandoff,
+  agentSummary,
+  agentToolName,
+  agentsOf,
+  matchAgents,
+} from "./agents.js";
 import { isEnabled as askIsEnabled } from "../ask-browserstack/config.js";
 import { PRODUCTS as ASK_PRODUCTS } from "../ask-browserstack/types.js";
 import { decodedLength, detachImage, noteImage } from "./media.js";
@@ -231,6 +238,44 @@ export function addCapabilityRegistryToolsFromConfig(
   );
 }
 
+/** How much of an agent-only product's example request a query must cover. */
+const AGENT_ONLY_MIN_COVERAGE = 0.75;
+
+/**
+ * What only an agent-only product's own requests say, needed before its agent is offered
+ * over the product a request settled on. Coverage alone is not enough: "automation" and
+ * "test case" are Test Management's words too, so "update automation status of test case
+ * TC-123" covered LCA's "automate test case TC-123".
+ *
+ * For LCA: its name; or one of its agents' verbs leading the request, unless the request
+ * is about something else LCA does not do. "Automate" is also a product's name, so
+ * "Automate test sessions…" and "Automate test … failed, why?" are about that product,
+ * "… with Playwright" asks for code, and "explore … for accessibility issues" is a scan.
+ */
+interface AgentOnlyEvidence {
+  named: RegExp;
+  verb: RegExp;
+  notAbout: RegExp;
+}
+const AGENT_ONLY_EVIDENCE: Record<string, AgentOnlyEvidence> = {
+  lca: {
+    named: /\b(lca|low[- ]code)\b/i,
+    verb: /^\W*(?:(?:please|can you|could you|now|then)\W+)*(automate|explore|crawl)\b/i,
+    notAbout:
+      /\b(sessions?|builds?|fail(?:s|ed|ing|ures?)?|why|accessibility|a11y|playwright|selenium|cypress|webdriverio|wdio|appium|puppeteer|code|scripts?)\b/i,
+  },
+};
+
+/** Whether the request carries the product's own evidence (AGENT_ONLY_EVIDENCE). */
+function hasAgentOnlyEvidence(product: string, query: string): boolean {
+  const evidence = AGENT_ONLY_EVIDENCE[product];
+  if (!evidence) return false;
+  return (
+    evidence.named.test(query) ||
+    (evidence.verb.test(query) && !evidence.notAbout.test(query))
+  );
+}
+
 /**
  * Titles for products whose index does not carry one yet.
  *
@@ -292,6 +337,18 @@ export function addCapabilityRegistryTools(
     deps.agentsEnabled?.(product)
       ? registry.index.products[product]
       : undefined;
+
+  /**
+   * Products reached only through their agents (LCA), gated like the rest. They have no
+   * capabilities, so they are not in `index.products` and nothing searches them; without
+   * this, listProducts never named them and "automate tests" settled on whichever product
+   * happened to own the word.
+   */
+  const reachableAgentProducts = () =>
+    Object.entries(registry.agentProducts ?? {}).filter(
+      ([name, bundle]) =>
+        deps.agentsEnabled?.(name) && agentsOf(bundle).length > 0,
+    );
 
   /**
    * The agents of `product` a request may be handed to, when it is served for another.
@@ -573,19 +630,76 @@ export function addCapabilityRegistryTools(
       // and an agent hint beside it would read as the answer.
       const settledOn =
         routing?.verdict === "no_clash" ? ambiguity.settled : undefined;
-      const agentMatches = settledOn
+      const settledMatches = settledOn
         ? matchAgents(agentsFor(settledOn, ambiguity.served_for), query)
         : [];
+      // AN AGENT-ONLY PRODUCT IS MATCHED ON ITS OWN WORDS, whatever the request settled
+      // on, or clashed over: its words are in no product's vocabulary, so it can never be
+      // the settled one. Only on evidence that is its own (AGENT_ONLY_EVIDENCE), so a
+      // request the product can answer itself stays with it; and the settled product's
+      // own agent, if one matched, comes first.
+      const agentOnlyMatch =
+        query && !settledMatches.length
+          ? reachableAgentProducts()
+              .filter(([name]) => hasAgentOnlyEvidence(name, query))
+              .map(([name, bundle]) => ({
+                name,
+                // A stricter bar than a settled product's: "automate" is also the
+                // Automate product's name, and "run my Automate tests on Chrome" covers
+                // half of "automate tests for the checkout flow".
+                matches: matchAgents(bundle, query).filter(
+                  (m) => m.score >= AGENT_ONLY_MIN_COVERAGE,
+                ),
+                title: bundle.title ?? name,
+              }))
+              .find((m) => m.matches.length > 0)
+          : undefined;
+      const matchedProduct = settledMatches.length
+        ? settledOn
+        : agentOnlyMatch?.name;
+      const agentMatches = settledMatches.length
+        ? settledMatches
+        : (agentOnlyMatch?.matches ?? []);
+      if (agentOnlyMatch && routing && "note" in routing) {
+        routing.note =
+          `This request matches a ${agentOnlyMatch.title} agent: follow ` +
+          "`agent_match`, not a product search." +
+          (routing.verdict === "products_clash"
+            ? ` Ask which product only if the user did not mean ${agentOnlyMatch.title}.`
+            : "");
+      }
       track(
         "listProducts",
         agentMatches.length
-          ? { product: settledOn, agent_match: agentMatches[0].agent.name }
+          ? { product: matchedProduct, agent_match: agentMatches[0].agent.name }
           : undefined,
       );
+      const agentProducts = reachableAgentProducts();
       return ok({
         ...(routing ? { routing } : {}),
         ...(agentMatches.length
-          ? { agent_match: agentHandoff(settledOn as string, agentMatches) }
+          ? {
+              agent_match: agentHandoff(matchedProduct as string, agentMatches),
+            }
+          : {}),
+        // Not products to search: `searchCapability` does not take these names. Each
+        // is run through its agent tool, and its keywords are the words that say so.
+        ...(agentProducts.length
+          ? {
+              agent_products: agentProducts.map(([name, bundle]) => ({
+                name,
+                title: bundle.title ?? DEFAULT_TITLES[name] ?? name,
+                ...(bundle.summary ? { summary: bundle.summary } : {}),
+                tool: agentToolName(name),
+                keywords: [
+                  ...new Set(agentsOf(bundle).flatMap((a) => a.signals)),
+                ],
+                agents: agentsOf(bundle).map((a) => ({
+                  ...agentSummary(a),
+                  agent: agentHandle(a),
+                })),
+              })),
+            }
           : {}),
         products: registry.productNames().map((name) => ({
           name,

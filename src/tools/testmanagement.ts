@@ -89,6 +89,7 @@ import {
   NEEDS_PROJECT_ID,
   NEEDS_TEST_PLAN_ID,
   PLAN_WRITES_VIA_CAPABILITIES,
+  PLAN_WRITES_VIA_CAPABILITIES_SHORT,
   PROJECT_ID_ONLY_FOR_FOLDER,
 } from "./tool-handoff.js";
 import { markCallerFault } from "../lib/upstream-status.js";
@@ -886,7 +887,7 @@ export default function addTestManagementTools(
     "Get a test plan (TP-*): metadata, linked runs, case count and status summary." +
       NEEDS_PROJECT_ID +
       NEEDS_TEST_PLAN_ID +
-      PLAN_WRITES_VIA_CAPABILITIES,
+      PLAN_WRITES_VIA_CAPABILITIES_SHORT,
     GetTestPlanSchema.shape,
     {
       title: "Get Test Plan",
@@ -903,7 +904,7 @@ export default function addTestManagementTools(
     "List sub-plans under a test plan (TP-*); paginated." +
       NEEDS_PROJECT_ID +
       NEEDS_TEST_PLAN_ID +
-      PLAN_WRITES_VIA_CAPABILITIES,
+      PLAN_WRITES_VIA_CAPABILITIES_SHORT,
     ListSubTestPlansSchema.shape,
     {
       title: "List Sub Test Plans",
@@ -920,7 +921,7 @@ export default function addTestManagementTools(
     "Get a sub-plan (STP-*): metadata and linked runs." +
       NEEDS_PROJECT_ID +
       NEEDS_TEST_PLAN_ID +
-      PLAN_WRITES_VIA_CAPABILITIES,
+      PLAN_WRITES_VIA_CAPABILITIES_SHORT,
     GetSubTestPlanSchema.shape,
     {
       title: "Get Sub Test Plan",

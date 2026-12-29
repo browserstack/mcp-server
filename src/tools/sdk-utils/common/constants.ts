@@ -6,7 +6,7 @@ export const SETUP_PERCY_DESCRIPTION =
   "Set up or expand Percy visual testing coverage in an existing project that may already use Percy (Percy Web and Percy Automate).";
 
 export const LIST_TEST_FILES_DESCRIPTION =
-  "Lists all test files for a given set of directories.";
+  "List the test files in the given directories.";
 
 export const PERCY_SNAPSHOT_COMMANDS_DESCRIPTION =
   "Adds Percy snapshot commands to the specified test files.";

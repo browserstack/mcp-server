@@ -2397,7 +2397,7 @@ export default function addAccessibilityTools(
 
   tools.createAccessibilityAuthConfig = server.tool(
     "createAccessibilityAuthConfig",
-    "Create an authentication configuration for accessibility scans. Supports both form-based and basic authentication.",
+    "Create a form-based or basic authentication config for accessibility scans.",
     {
       name: z.string().describe("Name for the auth config"),
       type: z

@@ -10,6 +10,7 @@ import {
 } from "../../src/tools/ask-browserstack/agent-tools.js";
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
 import type { AskResult } from "../../src/tools/ask-browserstack/types.js";
+import { agentParamDescription } from "../../src/tools/capability-registry/agents.js";
 import type { AgentDoc } from "../../src/tools/capability-registry/types.js";
 
 const DEDUPE: AgentDoc = {
@@ -237,6 +238,17 @@ describe("the agents in the capability index", () => {
       "tm-generate-test-data",
       "tm-dedupe",
       "test-selection",
+    ]);
+  });
+
+  it("each carry a line in the agent list, so the client can tell them apart", () => {
+    const listed = agentParamDescription(indexedAgents("tm")).split("\n");
+    expect(listed.map((line) => line.split(": ")[0])).toEqual([
+      "- generate_test_cases",
+      "- update_test_cases_from_requirement",
+      "- generate_test_data",
+      "- find_duplicate_test_cases",
+      "- create_test_run_from_requirement",
     ]);
   });
 

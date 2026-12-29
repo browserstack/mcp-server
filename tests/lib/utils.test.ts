@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, Mock } from "vitest";
 import sharp from "sharp";
 import logger from "../../src/logger";
 import { handleMCPError, maybeCompressBase64 } from "../../src/lib/utils";
-import { HttpError } from "../../src/lib/error";
+import { CallerError, HttpError } from "../../src/lib/error";
 import { wrapUntrusted } from "../../src/lib/untrusted-content";
 
 // utils.ts imports trackMCP from the entry module; stub it so importing the
@@ -53,6 +53,24 @@ describe("handleMCPError", () => {
       ),
     );
     expect(out).toContain(fenced);
+    expect(out).not.toContain("«UNTRUSTED service response ");
+  });
+
+  it("leaves a CallerError's recovery guidance intact (unwrapped, unclipped)", () => {
+    // CallerError tells the agent how to recover; wrapping it would instruct the
+    // agent to ignore that guidance, and clipping would cut a long message.
+    const guidance =
+      "No build matches that id. Pass the build's id or link instead. " +
+      "x".repeat(900);
+    const out = text(
+      handleMCPError(
+        "getBuildId",
+        server,
+        {} as any,
+        new CallerError(guidance),
+      ),
+    );
+    expect(out).toContain(guidance);
     expect(out).not.toContain("«UNTRUSTED service response ");
   });
 });

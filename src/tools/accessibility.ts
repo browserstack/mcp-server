@@ -157,7 +157,7 @@ function handleMCPError(
     return createErrorResponse(`${refusal}\nBrowserStack said: ${safeMessage}`);
   }
   return createErrorResponse(
-    `Failed to ${toolName.replace(/([A-Z])/g, " $1").toLowerCase()}: ${safeMessage} Please open an issue on GitHub if the problem persists`,
+    `Failed to ${toolName.replace(/([A-Z])/g, " $1").toLowerCase()}: ${safeMessage}. Please open an issue on GitHub if the problem persists`,
   );
 }
 

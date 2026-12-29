@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AxiosError } from "axios";
 import {
+  CallerError,
   errorText,
   fenceErrorMessage,
   formatAxiosError,
@@ -204,6 +205,40 @@ describe("fenceErrorMessage", () => {
     expect(fenceErrorMessage(new HttpError(fenced, 503, true), fenced)).toBe(
       fenced,
     );
+  });
+
+  it("returns a CallerError unchanged — it is our own recovery guidance", () => {
+    // CallerError is authored by us to tell the agent how to recover. Wrapping it
+    // would tell the agent to ignore the very guidance it needs; clipping it would
+    // cut a long message. Its backend parts are already fenced where it is thrown.
+    const guidance =
+      "This link names no report. Pass the report's id as workflowReportId. " +
+      "Accepted link types: " +
+      "a, ".repeat(400); // well over the 500-char cap
+    expect(fenceErrorMessage(new CallerError(guidance), guidance)).toBe(
+      guidance,
+    );
+    expect(
+      fenceErrorMessage(new CallerError(guidance), guidance).length,
+    ).toBeGreaterThan(500);
+  });
+
+  it("returns a CallerError that embeds its own fenced block without clipping through the marker", () => {
+    // app-report-fetcher appends a fenced project name to a CallerError that runs
+    // past 500 chars; it must not be clipped (which would cut the inner «END …»).
+    const message =
+      "No project matches this build, so the build before it cannot be found here. " +
+      "Pass the earlier build's id or link as compareWith instead. ".repeat(
+        10,
+      ) +
+      wrapUntrusted("project name", "Nightly Regression");
+    expect(fenceErrorMessage(new CallerError(message), message)).toBe(message);
+  });
+
+  it("returns a plain Error that already embeds a fenced block unchanged", () => {
+    // Already wrapped at its source: wrapping/clipping again would cut the marker.
+    const message = `Failed to read: ${wrapUntrusted("API response", "boom")}`;
+    expect(fenceErrorMessage(new Error(message), message)).toBe(message);
   });
 });
 

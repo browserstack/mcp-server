@@ -91,22 +91,28 @@ export function errorText(err: unknown, defaultText: string): string {
 /**
  * The message a tool handler is about to show the agent, made safe to display.
  *
- * Unlike {@link errorText}, which treats a non-Axios `Error` as server-authored
- * and returns it plain, this fences every message by default: the shared
- * `handleMCPError` helpers catch errors rethrown far from their origin (an
- * accessibility util that embeds a backend body in a plain `Error`, a Percy
- * review failure that appends the response text), so at that boundary a message
- * cannot be assumed server-authored. It is capped first so the wrapper's closing
- * marker is never truncated.
+ * The shared `handleMCPError` helpers catch errors rethrown far from their
+ * origin (an accessibility util that embeds a backend body in a plain `Error`, a
+ * Percy review failure that appends the response text), so by default a message
+ * is treated as if it could carry a backend body and is wrapped — capped first
+ * so the wrapper's closing marker is never truncated.
  *
- * The one exception is an {@link HttpError} flagged `fenced`: its message already
- * embeds a segment wrapped at its source, so it is returned unchanged — never
- * wrapped a second time and never clipped through its closing marker.
- * @param error - The caught error (used only to read the `fenced` flag)
+ * Three kinds of message are returned unchanged instead:
+ * - a {@link CallerError}: our own, authored in full to tell the agent how to
+ *   recover, so it must not be wrapped (the preamble would tell the agent to
+ *   ignore the very guidance it needs) nor clipped (it can run past the cap).
+ *   Any backend part it carries is already fenced where it is thrown.
+ * - an {@link HttpError} flagged `fenced`: its message already embeds a segment
+ *   wrapped at its source.
+ * - any message that already embeds a fenced block (contains a closing marker):
+ *   wrapping and clipping it again would cut through the inner marker.
+ * @param error - The caught error (used to recognise our own error types)
  * @param message - The human-readable message to display
  */
 export function fenceErrorMessage(error: unknown, message: string): string {
+  if (error instanceof CallerError) return message;
   if (error instanceof HttpError && error.fenced) return message;
+  if (message.includes("«END UNTRUSTED")) return message;
   return wrapUntrusted("service response", clip(message));
 }
 

@@ -107,9 +107,9 @@ const US_ONLY_PRODUCTS: Record<string, string> = {
  * Products served from one host to every account, with no region check. Testing Toolkit
  * (Bug Capture) is not offered to accounts routed to another region, so every account
  * that can have a recording uses the default host, and a region lookup could only add a
- * way to fail.
+ * way to fail. Requestly serves every account from one host too.
  */
-const SINGLE_HOST_PRODUCTS: ReadonlySet<string> = new Set(["bug_capture"]);
+const SINGLE_HOST_PRODUCTS: ReadonlySet<string> = new Set(["bug_capture", "requestly"]);
 
 /** True for a product this package knows by name, as opposed to a name the agent typed. */
 export function isKnownProduct(name: unknown): boolean {

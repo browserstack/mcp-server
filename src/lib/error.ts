@@ -89,6 +89,28 @@ export function errorText(err: unknown, defaultText: string): string {
 }
 
 /**
+ * The message a tool handler is about to show the agent, made safe to display.
+ *
+ * Unlike {@link errorText}, which treats a non-Axios `Error` as server-authored
+ * and returns it plain, this fences every message by default: the shared
+ * `handleMCPError` helpers catch errors rethrown far from their origin (an
+ * accessibility util that embeds a backend body in a plain `Error`, a Percy
+ * review failure that appends the response text), so at that boundary a message
+ * cannot be assumed server-authored. It is capped first so the wrapper's closing
+ * marker is never truncated.
+ *
+ * The one exception is an {@link HttpError} flagged `fenced`: its message already
+ * embeds a segment wrapped at its source, so it is returned unchanged — never
+ * wrapped a second time and never clipped through its closing marker.
+ * @param error - The caught error (used only to read the `fenced` flag)
+ * @param message - The human-readable message to display
+ */
+export function fenceErrorMessage(error: unknown, message: string): string {
+  if (error instanceof HttpError && error.fenced) return message;
+  return wrapUntrusted("service response", clip(message));
+}
+
+/**
  * Formats an AxiosError into a CallToolResult with an appropriate message.
  * @param err - The error object to format
  * @param defaultText - The fallback error message

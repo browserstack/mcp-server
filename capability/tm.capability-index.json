@@ -64,7 +64,7 @@
         "name": "tm-generate-test-data",
         "title": "Test data generation",
         "handle": "generate_test_data",
-        "tagline": "datasets for data-driven tests",
+        "tagline": "datasets, boundary values, valid/invalid inputs",
         "description": "Drafts datasets (named columns and rows) for data-driven testing from a requirement, random or derived from a stated rule, limit or boundary.",
         "signals": [
           "dataset",

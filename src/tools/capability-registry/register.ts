@@ -46,7 +46,14 @@ import { assertSelectable, narrowResponse } from "./narrow.js";
 import { invokeWithFallbacks } from "./fallback.js";
 import { invoke, type InvokeResult } from "./resolve.js";
 import { FP_LOCAL_HANDLERS } from "../accessiblity-utils/fp-memory-actions.js";
-import { agentHandoff, agentSummary, agentsOf, matchAgents } from "./agents.js";
+import {
+  agentHandle,
+  agentHandoff,
+  agentSummary,
+  agentToolName,
+  agentsOf,
+  matchAgents,
+} from "./agents.js";
 import { isEnabled as askIsEnabled } from "../ask-browserstack/config.js";
 import { PRODUCTS as ASK_PRODUCTS } from "../ask-browserstack/types.js";
 import { decodedLength, detachImage, noteImage } from "./media.js";
@@ -231,6 +238,9 @@ export function addCapabilityRegistryToolsFromConfig(
  * out of the products-os export, which does not emit it yet, and re-formatting three
  * 80k-line files to add one key was the wrong trade. These go away when the export does.
  */
+/** How much of an agent-only product's example request a query must cover. */
+const AGENT_ONLY_MIN_COVERAGE = 0.75;
+
 const DEFAULT_TITLES: Record<string, string> = {
   tm: "Test Management",
   tra: "Test Reporting & Analytics",
@@ -285,6 +295,18 @@ export function addCapabilityRegistryTools(
     deps.agentsEnabled?.(product)
       ? registry.index.products[product]
       : undefined;
+
+  /**
+   * Products reached only through their agents (LCA), gated like the rest. They have no
+   * capabilities, so they are not in `index.products` and nothing searches them; without
+   * this, listProducts never named them and "automate tests" settled on whichever product
+   * happened to own the word.
+   */
+  const reachableAgentProducts = () =>
+    Object.entries(registry.agentProducts ?? {}).filter(
+      ([name, bundle]) =>
+        deps.agentsEnabled?.(name) && agentsOf(bundle).length > 0,
+    );
 
   // NO PRODUCT CATALOG IN ANY DESCRIPTION. listProducts used to restate every product's
   // trimmed summary in its own description — duplicating, as static context on every
@@ -510,19 +532,71 @@ export function addCapabilityRegistryTools(
       // and an agent hint beside it would read as the answer.
       const settledOn =
         routing?.verdict === "no_clash" ? ambiguity.settled : undefined;
-      const agentMatches = settledOn
+      const settledMatches = settledOn
         ? matchAgents(reachableAgents(settledOn), query)
         : [];
+      // AN AGENT-ONLY PRODUCT IS MATCHED ON ITS OWN WORDS, whatever the request settled
+      // on: its words are in no product's vocabulary, so it can never be the settled one.
+      // Not beside a clash, for the reason above; and the settled product's own agent, if
+      // one matched, comes first.
+      const agentOnlyMatch =
+        query && !settledMatches.length && routing?.verdict !== "products_clash"
+          ? reachableAgentProducts()
+              .map(([name, bundle]) => ({
+                name,
+                // A stricter bar than a settled product's: "automate" is also the
+                // Automate product's name, and "run my Automate tests on Chrome" covers
+                // half of "automate tests for the checkout flow".
+                matches: matchAgents(bundle, query).filter(
+                  (m) => m.score >= AGENT_ONLY_MIN_COVERAGE,
+                ),
+                title: bundle.title ?? name,
+              }))
+              .find((m) => m.matches.length > 0)
+          : undefined;
+      const matchedProduct = settledMatches.length
+        ? settledOn
+        : agentOnlyMatch?.name;
+      const agentMatches = settledMatches.length
+        ? settledMatches
+        : (agentOnlyMatch?.matches ?? []);
+      if (agentOnlyMatch && routing && "note" in routing) {
+        routing.note =
+          `This request matches a ${agentOnlyMatch.title} agent: follow ` +
+          "`agent_match`, not a product search.";
+      }
       track(
         "listProducts",
         agentMatches.length
-          ? { product: settledOn, agent_match: agentMatches[0].agent.name }
+          ? { product: matchedProduct, agent_match: agentMatches[0].agent.name }
           : undefined,
       );
+      const agentProducts = reachableAgentProducts();
       return ok({
         ...(routing ? { routing } : {}),
         ...(agentMatches.length
-          ? { agent_match: agentHandoff(settledOn as string, agentMatches) }
+          ? {
+              agent_match: agentHandoff(matchedProduct as string, agentMatches),
+            }
+          : {}),
+        // Not products to search: `searchCapability` does not take these names. Each
+        // is run through its agent tool, and its keywords are the words that say so.
+        ...(agentProducts.length
+          ? {
+              agent_products: agentProducts.map(([name, bundle]) => ({
+                name,
+                title: bundle.title ?? DEFAULT_TITLES[name] ?? name,
+                ...(bundle.summary ? { summary: bundle.summary } : {}),
+                tool: agentToolName(name),
+                keywords: [
+                  ...new Set(agentsOf(bundle).flatMap((a) => a.signals)),
+                ],
+                agents: agentsOf(bundle).map((a) => ({
+                  ...agentSummary(a),
+                  agent: agentHandle(a),
+                })),
+              })),
+            }
           : {}),
         products: registry.productNames().map((name) => ({
           name,

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -115,6 +117,7 @@ describe("the tools surface the handoff", () => {
   });
   afterEach(() => {
     delete process.env.CAPABILITY_REGISTRY_INDEX;
+    delete process.env.CAPABILITY_REGISTRY_INDEX_DIR;
     delete process.env.CAPABILITY_REGISTRY_BASE_URL_TM;
     delete process.env.ASK_BROWSERSTACK_DISABLED;
   });
@@ -123,6 +126,20 @@ describe("the tools surface the handoff", () => {
     const { BrowserStackMcpServer } =
       await import("../../src/server-factory.js");
     return new BrowserStackMcpServer(CONFIG).getTools() as any;
+  }
+  /** The tm index and the shipped lca one together, as the package ships them. */
+  async function toolsWithLca() {
+    const dir = mkdtempSync(join(tmpdir(), "tm-lca-"));
+    for (const name of ["tm", "lca"]) {
+      const file = `${name}.capability-index.json`;
+      copyFileSync(
+        fileURLToPath(new URL(`../../capability/${file}`, import.meta.url)),
+        join(dir, file),
+      );
+    }
+    delete process.env.CAPABILITY_REGISTRY_INDEX;
+    process.env.CAPABILITY_REGISTRY_INDEX_DIR = dir;
+    return tools();
   }
   const body = (raw: any) => JSON.parse(raw.content[0].text);
 
@@ -210,5 +227,74 @@ describe("the tools surface the handoff", () => {
     );
     expect(list.agent_match).toBeUndefined();
     expect(list.products[0].agents).toBeUndefined();
+    expect(list.agent_products).toBeUndefined();
   });
+
+  it("listProducts names Low Code Automation, its agent tool and its keywords", async () => {
+    const t = await toolsWithLca();
+    const out = body(await t.listProducts.handler({}));
+    const lca = out.agent_products.find((p: any) => p.name === "lca");
+    expect(lca.title).toBe("Low Code Automation");
+    expect(lca.summary).toMatch(/Low Code Automation \(LCA\)/);
+    expect(lca.tool).toBe("lowCodeAutomationAIAgents");
+    expect(lca.keywords).toEqual(
+      expect.arrayContaining(["automate", "lca", "low code", "explore"]),
+    );
+    expect(lca.agents.map((a: any) => a.agent)).toEqual([
+      "automate_test_cases",
+      "explore_website",
+    ]);
+    // Not a product to search: searchCapability's `product` does not take it.
+    expect(out.products.map((p: any) => p.name)).not.toContain("lca");
+  });
+
+  it("listProducts hands an automate request to the LCA agent, whatever it settled on", async () => {
+    const t = await toolsWithLca();
+    const out = body(
+      await t.listProducts.handler({
+        query: "Automate tests for checkout flow in project BStackDemo",
+      }),
+    );
+    expect(out.agent_match.product).toBe("lca");
+    expect(out.agent_match.agents[0].agent).toBe("automate_test_cases");
+    expect(out.agent_match.next_step).toMatch(
+      /Call lowCodeAutomationAIAgents with `agent`/,
+    );
+    // The routing note no longer sends the client to search the settled product.
+    expect(out.routing.note).toMatch(/Low Code Automation agent/);
+    expect(out.routing.note).not.toMatch(/SEARCH/);
+  });
+
+  it("listProducts keeps a settled product's own agent ahead of LCA", async () => {
+    const t = await toolsWithLca();
+    const out = body(
+      await t.listProducts.handler({
+        query: "find duplicate test cases in my Checkout folder",
+      }),
+    );
+    expect(out.agent_match.product).toBe("tm");
+  });
+
+  it("listProducts sends an accessibility request to no LCA agent", async () => {
+    const t = await toolsWithLca();
+    const out = body(
+      await t.listProducts.handler({
+        query: "show the accessibility issues in my latest app build",
+      }),
+    );
+    expect(out.agent_match?.product).not.toBe("lca");
+  });
+
+  it.each([
+    "Run my Automate tests on Chrome and Safari",
+    "Set up BrowserStack Automate for my Playwright tests",
+    "Automate login tests with Selenium in Java",
+  ])(
+    "listProducts does not send an Automate request to LCA: %s",
+    async (query) => {
+      const t = await toolsWithLca();
+      const out = body(await t.listProducts.handler({ query }));
+      expect(out.agent_match?.product).not.toBe("lca");
+    },
+  );
 });

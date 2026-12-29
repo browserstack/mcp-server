@@ -60,7 +60,7 @@ function words(text: string): string[] {
 
 /** The agents this request reads as, best first. Empty when none clears both bars. */
 export function matchAgents(
-  bundle: ProductIndex | undefined,
+  bundle: ProductIndex | AgentProductIndex | undefined,
   query: string | undefined,
 ): AgentMatch[] {
   const asked = new Set(words(query || ""));

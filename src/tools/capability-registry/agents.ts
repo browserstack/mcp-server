@@ -145,7 +145,7 @@ export function agentToolDescription(product: string): string {
   if (scope) return `${lead}askBrowserStackAI: ${scope}`;
   return (
     `${lead}askBrowserStackAI or single tools. It does the whole task and asks before ` +
-    "saving. Agents: see `agent`."
+    "saving."
   );
 }
 

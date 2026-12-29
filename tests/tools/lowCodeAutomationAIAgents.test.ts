@@ -155,7 +155,7 @@ describe("lowCodeAutomationAIAgents", () => {
     const tool = (await client.listTools()).tools.find((t) => t.name === TOOL)!;
     expect(tool.description).toBe(
       "Run a BrowserStack AI agent for Low Code Automation, not askBrowserStackAI or " +
-        "single tools. It does the whole task and asks before saving. Agents: see `agent`.",
+        "single tools. It does the whole task and asks before saving.",
     );
     expect(tool.description!.length).toBeLessThanOrEqual(200);
     const agent = (tool.inputSchema.properties as any).agent;

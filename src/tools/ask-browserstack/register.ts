@@ -196,8 +196,8 @@ const DESCRIPTION =
   // tool that is not enabled for the account cannot do the job at all — so "there is a
   // per-account gate, fall back to the individual tools" is the most useful thing to say
   // first. Parenthesised so it reads as a status note, not as the tool's purpose.
-  "(Alpha, limited availability. If not enabled it returns an entitlement error; complete " +
-  "the task with the individual tools instead.) Use this when no other BrowserStack tool " +
+  "(Alpha, limited availability. If not enabled it returns an entitlement error; use the " +
+  "individual tools instead.) Use this when no other BrowserStack tool " +
   "here fits, or when the ones you tried did not get you there. Prefer a specific tool " +
   "whenever one fits. Describe the task in plain language. A data change asks you to " +
   "confirm first: put it to the user, never decide for them; deletes are refused " +
@@ -1220,7 +1220,7 @@ export function addAskBrowserStackAITool(
           .min(1)
           .max(255)
           .optional()
-          .describe("Test Management project: name, PR-… or id"),
+          .describe("TM project: name, PR-… or id"),
         // Only LCA's agent picks cases from the folder the user is in.
         ...(product === "lca"
           ? {
@@ -1230,7 +1230,7 @@ export function addAskBrowserStackAITool(
                 .min(1)
                 .max(255)
                 .optional()
-                .describe("Test Management folder: name, path or id"),
+                .describe("TM folder: name, path or id"),
             }
           : {}),
         ...RUN_TYPES,

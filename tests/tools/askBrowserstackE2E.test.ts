@@ -329,9 +329,7 @@ describe("askBrowserStackAI, end to end through the server factory", () => {
       // survive, because that is what stops the model reaching for this over a specific
       // tool. Both are asserted, and the alpha note is asserted to come FIRST.
       expect(description).toMatch(/^\(Alpha, limited availability\./);
-      expect(description).toMatch(
-        /complete the task with the individual tools instead/,
-      );
+      expect(description).toMatch(/use the individual tools instead/);
       expect(description).toMatch(
         /Use this when no other BrowserStack tool here fits/,
       );

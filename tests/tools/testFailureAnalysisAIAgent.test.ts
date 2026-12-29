@@ -273,18 +273,19 @@ describe("testFailureAnalysisAIAgent", () => {
     expect(out.next_step.params.conversation_id).toEqual(expect.any(String));
   });
 
-  it("is named, with the tm tool, in askBrowserStackAI's one agent sentence", async () => {
+  it("is named, with the other agent tools, in askBrowserStackAI's one agent sentence", async () => {
     const { client, tools } = await connect();
     expect(Object.keys(tools)).toEqual([
       "askBrowserStackAI",
       "testManagementAIAgents",
       TOOL,
+      "lowCodeAutomationAIAgents",
     ]);
     const ask = (await client.listTools()).tools.find(
       (t) => t.name === "askBrowserStackAI",
     )!;
     expect(ask.description).toMatch(
-      / To run an agent, use testManagementAIAgents or testFailureAnalysisAIAgent\.$/,
+      / To run an agent, use testManagementAIAgents, testFailureAnalysisAIAgent or lowCodeAutomationAIAgents\.$/,
     );
   });
 });

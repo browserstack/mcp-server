@@ -16,16 +16,16 @@ const CEILING = 200;
 
 /** The tools already over the ceiling, at their trimmed length. Lower only. */
 const GRANDFATHERED: Record<string, number> = {
-  askBrowserStackAI: 532,
+  askBrowserStackAI: 528,
   createProjectOrFolder: 217,
   describeCapability: 201,
   fetchSelfHealedSelectors: 226,
-  getSubTestPlan: 394,
-  getTestPlan: 422,
+  getSubTestPlan: 255,
+  getTestPlan: 283,
   invokeCapability: 454,
   listProducts: 252,
-  listSubTestPlans: 396,
-  listTestPlans: 325,
+  listSubTestPlans: 257,
+  listTestPlans: 290,
   prepareSelfHealingPlan: 261,
   searchCapability: 375,
   uploadProductRequirementFile: 306,

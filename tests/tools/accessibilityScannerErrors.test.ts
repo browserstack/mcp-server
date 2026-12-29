@@ -94,7 +94,20 @@ describe("startScan when the API does not accept the page address", () => {
       invalidUrls: [ADDRESS],
     },
   };
-  const ANSWER = `No scan was started: the API did not accept the page address (urlList must contain at least 1 valid URL: ${ADDRESS}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`;
+  // The backend reason + refused address are now fenced, so assert the stable
+  // guidance plus that the backend detail sits inside an untrusted-content block.
+  const REFUSAL_PRE =
+    "No scan was started: the API did not accept the page address (";
+  const REFUSAL_POST =
+    "). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.";
+  const REFUSAL_DETAIL = `urlList must contain at least 1 valid URL: ${ADDRESS}`;
+  function expectAddressRefusal(message: string) {
+    expect(message).toContain(REFUSAL_PRE);
+    expect(message).toContain(REFUSAL_POST);
+    expect(message).toContain(REFUSAL_DETAIL);
+    expect(message).toContain("«UNTRUSTED API refusal reason ");
+    expect(message).toContain("«END UNTRUSTED ");
+  }
 
   async function attributed(response: unknown) {
     const { withUpstreamScope } =
@@ -116,7 +129,7 @@ describe("startScan when the API does not accept the page address", () => {
   it("names the refused address in a plain refusal, filed as the caller's", async () => {
     const { error, scope } = await attributed({ data: REFUSAL });
     expect(error.name).toBe("ScanRefusedError");
-    expect(error.message).toBe(ANSWER);
+    expectAddressRefusal(error.message);
     expect(scope).toEqual({ callerFault: true });
   });
 
@@ -127,7 +140,7 @@ describe("startScan when the API does not accept the page address", () => {
       }),
     );
     expect(error.name).toBe("ScanRefusedError");
-    expect(error.message).toBe(ANSWER);
+    expectAddressRefusal(error.message);
     expect(scope).toEqual({ callerFault: true });
   });
 

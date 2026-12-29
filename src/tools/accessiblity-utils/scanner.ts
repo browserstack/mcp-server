@@ -9,6 +9,7 @@ import {
 import config from "../../config.js";
 import { getRegionalHost } from "../../lib/regional-host.js";
 import { CallerError } from "../../lib/error.js";
+import { wrapUntrusted } from "../../lib/untrusted-content.js";
 
 export interface AccessibilityScanResponse {
   success: boolean;
@@ -234,8 +235,13 @@ const SCOPE_NOT_ENABLED = /part-of-page scan is not enabled/i;
 function addressRefusal(data: any): ScanRefusedError | undefined {
   const refused = data?.error?.invalidUrls;
   if (!Array.isArray(refused) || refused.length === 0) return undefined;
+  // The reason and the refused addresses are backend-authored; fence them.
+  const detail = `${reasonText(data.error)}: ${reasonText(refused)}`;
   return new ScanRefusedError(
-    `No scan was started: the API did not accept the page address (${reasonText(data.error)}: ${reasonText(refused)}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`,
+    `No scan was started: the API did not accept the page address (${wrapUntrusted(
+      "API refusal reason",
+      detail,
+    )}). Use an http or https address with a domain name, not an IP address. If it already is one and opens in a browser, contact BrowserStack support.`,
   );
 }
 
@@ -259,7 +265,10 @@ function scanStartError(err: any): Error {
   // A selector the API could not take is the caller's to correct, not a failure to report.
   if (status === 422 && /scanScope/.test(said)) {
     return new ScanRefusedError(
-      `No scan was started: the API refused scanScope (${said}). Correct the selector, or leave out scanScope to scan the whole page.`,
+      `No scan was started: the API refused scanScope (${wrapUntrusted(
+        "API refusal reason",
+        said,
+      )}). Correct the selector, or leave out scanScope to scan the whole page.`,
     );
   }
   if (err?.response?.status === 422 && !reason) {
@@ -746,8 +755,9 @@ export class AccessibilityScanner {
     if (status === 404) return new ScanRefusedError(notVisible(scanId));
     if (typeof status === "number" && status >= 400 && status < 500 && said) {
       // 402 is the plan: its message names what the plan does not include.
+      // said is the backend's reason; fence it so it reads as data.
       return new ScanRefusedError(
-        `Scan ${scanId} was not re-run: ${said}${/[.!?]$/.test(said) ? "" : "."}`,
+        `Scan ${scanId} was not re-run: ${wrapUntrusted("API refusal reason", said)}`,
       );
     }
     return new Error(

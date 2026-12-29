@@ -97,22 +97,22 @@ export function errorText(err: unknown, defaultText: string): string {
  * is treated as if it could carry a backend body and is wrapped — capped first
  * so the wrapper's closing marker is never truncated.
  *
- * Three kinds of message are returned unchanged instead:
+ * Two kinds of message are returned unchanged instead:
  * - a {@link CallerError}: our own, authored in full to tell the agent how to
  *   recover, so it must not be wrapped (the preamble would tell the agent to
  *   ignore the very guidance it needs) nor clipped (it can run past the cap).
- *   Any backend part it carries is already fenced where it is thrown.
+ *   A CallerError that carries backend text fences that segment where it is
+ *   thrown, keeping the recovery guidance outside the block.
  * - an {@link HttpError} flagged `fenced`: its message already embeds a segment
  *   wrapped at its source.
- * - any message that already embeds a fenced block (contains a closing marker):
- *   wrapping and clipping it again would cut through the inner marker.
+ *
+ * Trust is read from the error's type, never inferred from the message text.
  * @param error - The caught error (used to recognise our own error types)
  * @param message - The human-readable message to display
  */
 export function fenceErrorMessage(error: unknown, message: string): string {
   if (error instanceof CallerError) return message;
   if (error instanceof HttpError && error.fenced) return message;
-  if (message.includes("«END UNTRUSTED")) return message;
   return wrapUntrusted("service response", clip(message));
 }
 

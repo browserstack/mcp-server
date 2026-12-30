@@ -142,22 +142,26 @@ export function mintForm(credentials: Credentials): Record<string, string> {
 /** Every failure kind gets Atlas's own sentence; none of them carries the response body. */
 function toAskError(error: unknown): unknown {
   if (!(error instanceof CentralAuthError)) return error;
+  return new AskError(authFailureDetail(error), error.kind);
+}
+
+function authFailureDetail(error: CentralAuthError): string {
   switch (error.kind) {
     case "no_credentials":
-      return new AskError(
+      return (
         "BrowserStack AI is not authenticated: BROWSERSTACK_USERNAME and " +
-          "BROWSERSTACK_ACCESS_KEY are required to sign in",
+        "BROWSERSTACK_ACCESS_KEY are required to sign in"
       );
     case "unreachable":
-      return new AskError(AUTH_UNREACHABLE_DETAIL);
+      return AUTH_UNREACHABLE_DETAIL;
     case "server_error":
-      return new AskError(AUTH_SERVER_ERROR_DETAIL(error.status));
+      return AUTH_SERVER_ERROR_DETAIL(error.status);
     case "refused_scope":
-      return new AskError(AUTH_SCOPE_REFUSED_DETAIL(error.status));
+      return AUTH_SCOPE_REFUSED_DETAIL(error.status);
     case "refused_credentials":
-      return new AskError(AUTH_REJECTED_DETAIL(error.status));
+      return AUTH_REJECTED_DETAIL(error.status);
     default:
-      return new AskError(AUTH_UNUSABLE_DETAIL(error.status));
+      return AUTH_UNUSABLE_DETAIL(error.status);
   }
 }
 

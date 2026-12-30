@@ -13,6 +13,12 @@ vi.mock("../../src/config", () => ({
   default: { REMOTE_MCP: false },
 }));
 
+const lookup = vi.hoisted(() => ({ value: undefined as any }));
+vi.mock("../../src/lib/account-region", () => ({
+  accountRegion: () => undefined,
+  regionLookup: () => lookup.value,
+}));
+
 const clientInfo = { name: "claude-code", version: "1.2.3" };
 const config = {
   "browserstack-username": "user",
@@ -22,7 +28,48 @@ const lastRow = () =>
   (apiClient.post as any).mock.calls.at(-1)[0].body.event_properties;
 
 describe("telemetry by the account's region", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lookup.value = undefined;
+  });
+
+  const okRow = async (region: any) => {
+    await withAccountRegion(region, () =>
+      withToolCall(
+        "listTestCases",
+        () => clientInfo,
+        config,
+        async () => ({ content: [] }),
+      ),
+    );
+    return lastRow();
+  };
+
+  it.each(["us", "eu", "unknown"])(
+    "says how a %s account's region was found and why auth gave no token",
+    async (region) => {
+      lookup.value = { source: "probe", authFailure: "server_error" };
+      expect(await okRow(region)).toMatchObject({
+        outcome: "ok",
+        account_region: region,
+        region_source: "probe",
+        region_auth_failure: "server_error",
+      });
+    },
+  );
+
+  it("adds no auth failure when the token named the region", async () => {
+    lookup.value = { source: "token" };
+    const row = await okRow("us");
+    expect(row.region_source).toBe("token");
+    expect(row).not.toHaveProperty("region_auth_failure");
+  });
+
+  it("adds neither field when nothing was looked up", async () => {
+    const row = await okRow("us");
+    expect(row).not.toHaveProperty("region_source");
+    expect(row).not.toHaveProperty("region_auth_failure");
+  });
 
   it("keeps only usage fields and the error text when the region is unknown", () => {
     withAccountRegion("unknown", () =>

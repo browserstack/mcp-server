@@ -316,6 +316,33 @@ describe("withToolCall failure attribution", () => {
     },
   );
 
+  // askBrowserStackAI is not a registry tool, so its row has no refusal reason; the
+  // status is auth's own answer and must not decide it (a refused scope is a 400).
+  it.each([
+    ["no_credentials", undefined, "caller", "blocked"],
+    ["refused_credentials", 401, "caller", "blocked"],
+    ["refused_scope", 400, "mcp", "auth_scope"],
+    ["unreachable", 0, "upstream", "central_auth"],
+    ["server_error", 503, "upstream", "central_auth"],
+    ["unusable", 200, "upstream", "central_auth"],
+  ])(
+    "attributes a %s token (HTTP %s) with no refusal reason to %s (%s)",
+    async (kind, status, expected, reason) => {
+      const row = await rowOf(() => {
+        if (status !== undefined) recordUpstreamStatus(status);
+        trackMCP("someTool", clientInfo, new Error("no token"), config, {
+          auth_failure_kind: kind,
+        });
+        return failed;
+      });
+      expect(row).toMatchObject({
+        auth_failure_kind: kind,
+        failure_class: expected,
+        failure_reason: reason,
+      });
+    },
+  );
+
   // The other regions always answer 401 to an account that is not theirs, so the
   // account is refused (blocked) only when every host said so: no product, bad
   // credentials, rate-limited. A host that never answered or returned 5xx may have been

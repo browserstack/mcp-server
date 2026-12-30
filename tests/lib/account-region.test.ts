@@ -36,6 +36,7 @@ import {
   accountRegion,
   PROBED_TTL_MS,
   regionFromToken,
+  regionLookup,
   REGION_TTL_MS,
   RETRY_AFTER_MS,
 } from "../../src/lib/account-region.js";
@@ -243,6 +244,70 @@ describe("accountRegion", () => {
     expect(await accountRegion(config())).toBe("unknown");
   });
 
+  describe("regionLookup", () => {
+    const refuseWith = async (kind: any, status: number) => {
+      const { CentralAuthError } =
+        await import("../../src/lib/central-oauth.js");
+      mintImpl = async () => {
+        throw new CentralAuthError(kind, status, "oauth_user_profile");
+      };
+    };
+    const lookedUp = async () => {
+      const cfg = config();
+      await accountRegion(cfg);
+      return regionLookup(cfg);
+    };
+
+    it("knows nothing before a lookup or without a config", () => {
+      expect(regionLookup(config())).toBeUndefined();
+      expect(regionLookup(undefined)).toBeUndefined();
+    });
+
+    it("reports a region read from the token", async () => {
+      mintImpl = async () => tokenWith({ grr: { region: "eu" } });
+      expect(await lookedUp()).toEqual({ source: "token" });
+    });
+
+    it.each([
+      ["unreachable", 0],
+      ["server_error", 503],
+      ["refused_scope", 400],
+      ["refused_credentials", 401],
+    ])("reports a probe that covered for a %s token", async (kind, status) => {
+      await refuseWith(kind, status);
+      probeAccepts = new Set([EU_TM]);
+      expect(await lookedUp()).toEqual({ source: "probe", authFailure: kind });
+    });
+
+    it("calls a token it cannot read unusable", async () => {
+      mintImpl = async () => "not-a-jwt";
+      probeAccepts = new Set([US_TM]);
+      expect(await lookedUp()).toEqual({
+        source: "probe",
+        authFailure: "unusable",
+      });
+    });
+
+    it("reports no auth failure when auth names a region it does not know", async () => {
+      mintImpl = async () => tokenWith({ grr: { region: "apac" } });
+      probeAccepts = new Set([EU_TM]);
+      expect(await lookedUp()).toEqual({ source: "probe" });
+    });
+
+    it("reports the default host used when every host refuses", async () => {
+      await refuseWith("refused_credentials", 401);
+      expect(await lookedUp()).toEqual({
+        source: "fallback",
+        authFailure: "refused_credentials",
+      });
+    });
+
+    it("has no source when nothing found the region", async () => {
+      await refuseWith("unreachable", 0);
+      expect(await lookedUp()).toEqual({ authFailure: "unreachable" });
+    });
+  });
+
   describe("after a failed lookup", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -287,6 +352,10 @@ describe("accountRegion", () => {
       await settleLookups();
       expect(accountRegion(cfg)).toBe("eu");
       expect(mintCalls).toHaveLength(2);
+      expect(regionLookup(cfg)).toEqual({
+        source: "token",
+        authFailure: "unusable",
+      });
 
       mintImpl = async () => tokenWith({});
       vi.advanceTimersByTime(RETRY_AFTER_MS);
@@ -294,6 +363,7 @@ describe("accountRegion", () => {
       await settleLookups();
       expect(accountRegion(cfg)).toBe("us");
       expect(mintCalls).toHaveLength(3);
+      expect(regionLookup(cfg)).toEqual({ source: "token" });
     });
 
     it("sends an unrecognised region every host refuses to the default host, then asks again", async () => {

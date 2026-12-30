@@ -9,6 +9,7 @@ async function load(region: string | undefined) {
   vi.resetModules();
   vi.doMock("../../src/lib/account-region.js", () => ({
     accountRegion: () => region,
+    regionLookup: () => undefined,
   }));
   const { BrowserStackMcpServer } = await import("../../src/server-factory.js");
   const { withFeedbackHint, FEEDBACK_HINT } =

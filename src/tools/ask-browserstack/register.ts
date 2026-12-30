@@ -1154,7 +1154,15 @@ export function addAskBrowserStackAITool(
       // Error telemetry, in the same never-fatal shape as the success-path `track()`:
       // a failing tool call must not be made worse by a failing analytics call.
       try {
-        trackMCP(toolName, server.server.getClientVersion()!, error, config);
+        trackMCP(
+          toolName,
+          server.server.getClientVersion()!,
+          error,
+          config,
+          error instanceof AskError && error.authFailureKind
+            ? { auth_failure_kind: error.authFailureKind }
+            : undefined,
+        );
       } catch {
         /* ignore */
       }

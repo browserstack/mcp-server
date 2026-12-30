@@ -6,6 +6,7 @@ vi.mock("../../src/lib/account-region.js", () => ({
     const region = regions.get(config?.["browserstack-username"]);
     return region === undefined ? undefined : Promise.resolve(region);
   },
+  regionLookup: () => undefined,
 }));
 vi.mock("../../src/lib/apiClient.js", () => ({
   apiClient: { post: vi.fn().mockResolvedValue({ status: 200, data: {} }) },

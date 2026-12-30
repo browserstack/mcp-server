@@ -14,6 +14,7 @@ vi.mock("../../src/logger.js", () => ({
 }));
 
 import { addAskBrowserStackAITool } from "../../src/tools/ask-browserstack/register.js";
+import { mintCentralToken } from "../../src/tools/ask-browserstack/central-oauth.js";
 import { RUN_QUESTION_PREFIX } from "../../src/tools/ask-browserstack/workflows.js";
 
 describe("askBrowserStackAI telemetry", () => {
@@ -73,5 +74,47 @@ describe("askBrowserStackAI telemetry", () => {
       product: "tm",
       agent: "find_duplicate_test_cases",
     });
+  });
+
+  const failedRow = async (mintToken: () => Promise<string>) => {
+    track.mockClear();
+    const tools = addAskBrowserStackAITool(
+      new McpServer({ name: "t", version: "0" }),
+      {
+        agentUrl: () => "https://atlas.example/agent",
+        mintToken,
+        credentialsFor: () => ({ username: "", accessKey: "" }),
+      },
+    );
+    const result = await (tools.askBrowserStackAI as any).handler(
+      { product: "tm", query: "q" },
+      {},
+    );
+    expect(result.isError).toBe(true);
+    return track.mock.calls.find((c) => c[2] instanceof Error);
+  };
+
+  it.each([
+    ["unreachable", 0],
+    ["server_error", 503],
+    ["refused_scope", 400],
+    ["refused_credentials", 401],
+    ["unusable", 200],
+  ])("records why auth issued no token: %s", async (kind, status) => {
+    const row = await failedRow(() =>
+      mintCentralToken(
+        "https://auth.example/token",
+        { username: "u", accessKey: "k" },
+        async () => ({ status, body: null }),
+      ),
+    );
+    expect(row?.[4]).toEqual({ auth_failure_kind: kind });
+  });
+
+  it("records no auth failure for any other error", async () => {
+    const row = await failedRow(async () => {
+      throw new Error("boom");
+    });
+    expect(row?.[4]).toBeUndefined();
   });
 });

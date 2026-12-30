@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "1.46",
-  "build_id": "7ff7f1f1_2026-12-28T06:42:06Z",
+  "build_id": "69d6f0be_2026-12-30T06:40:16Z",
   "tm": {
     "routing_terms": [
       "team",
@@ -3926,7 +3926,9 @@
           "is_default",
           "colour",
           "icon",
-          "parent_option_id"
+          "parent_option_id",
+          "jira_id",
+          "legacy"
         ]
       },
       {
@@ -15335,7 +15337,8 @@
           "This payload is narrower than the v1 run reads. `owner`, `is_automation`, `is_dynamic`, `test_cases_count`, `overall_progress_by_status_id`, `environment`, `closed_at` and `closed_by` are v1-only — if you need any of them, read the run through v1 instead of assuming a missing key means an unset value.",
           "`urls.self` is a link to the run in the web UI, merged in by a shared helper rather than built by the run serializer — it is a browser link for a human, not an API path, so do not call it.",
           "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown.",
-          "`filling` appears at the top level of the response, set to true, only while the run's cases are still being populated; the run may then be incomplete, so read it again later. When it is absent the run is fully populated."
+          "`filling` appears at the top level of the response, set to true, only while the run's cases are still being populated; the run may then be incomplete, so read it again later. When it is absent the run is fully populated.",
+          "`custom_fields` holds the run's Test Run field values and is omitted when the run has none stored, so a missing key is not an error. Each entry is {name, value}; multi-select fields carry `values` (a list of option labels) instead, and user fields add the person's `email`. Dropdown values are option labels."
         ],
         "returns": [
           "identifier",
@@ -15355,6 +15358,7 @@
           "created_at",
           "updated_at",
           "links",
+          "custom_fields",
           "test_cases",
           "urls",
           "filling"
@@ -16076,7 +16080,7 @@
         },
         "guidance": [
           "This is where option ids come from. The dataset read returns options only when asked and without a stable contract; this call always returns them with their ids.",
-          "Each row is {id, option_value, is_default, colour, icon, parent_option_id}. When any row carries a parent_option_id the whole list is rebuilt as a tree and children appear under a `children` key on their parent instead of at the top level — a flat scan of `data` then misses them.",
+          "Each row is {id, option_value, is_default, colour, icon, parent_option_id, jira_id, legacy}. When any row carries a parent_option_id the whole list is rebuilt as a tree and children appear under a `children` key on their parent instead of at the top level — a flat scan of `data` then misses them.",
           "Exception: if every row in the page has a parent (a single level of a nested_dropdown read on its own), the tree build finds no root and falls back to returning the rows flat.",
           "Paging is `p` only; the page size is fixed at 30 and `per_page` is ignored. `info` carries the page metadata. On a nested field the tree is built per page, so a parent and its children can land on different pages.",
           "Neither path id is validated here, so a wrong field/dataset pair reaches storage and returns a bare 404 {success:false} with no message."
@@ -16102,6 +16106,8 @@
           "colour",
           "icon",
           "parent_option_id",
+          "jira_id",
+          "legacy",
           "children"
         ]
       },
@@ -20204,7 +20210,9 @@
           "is_default",
           "colour",
           "icon",
-          "parent_option_id"
+          "parent_option_id",
+          "jira_id",
+          "legacy"
         ]
       },
       {
@@ -23583,6 +23591,12 @@
             "type": "string",
             "example": "2026-03-31T23:59:59Z",
             "description": "Inclusive upper bound on the run's last-update time. YYYY-MM-DD or a full ISO-8601 timestamp such as 2026-01-15T09:00:00Z. May be sent on its own. A malformed value is a 400."
+          },
+          {
+            "name": "q[tr_custom_fields]",
+            "type": "string",
+            "example": "{\"45\":[\"High\"]}",
+            "description": "JSON-encoded object keyed by Test Run field id; each value is a scalar or a list of them (labels, emails). Must name at least one field. Text-type fields are not filterable, and an unknown id or unresolvable value is a 400, never a wider list. Also a 400 when the group has no Test Run fields, or when sent with assignee, test_plan_id, run_state, closed_after or closed_before."
           }
         ],
         "intent": "Find test runs in a project — filter by owner, lifecycle state, linked plan or date to locate a run, count how many there are, or collect the run ids you need before linking runs to a test plan",
@@ -23597,7 +23611,8 @@
           "The assignee filter fails open while the plan and date filters fail closed: an unresolvable email is dropped silently, but an unknown TP-NNN is a 404 and a malformed or out-of-order date is a 400. Only the assignee filter can quietly widen your result.",
           "closed_after / closed_before are not just a date window — either one restricts the whole result to closed runs.",
           "Deep paging is capped by rows, not pages: once p x page_size passes roughly 30,000 the call returns 429 with error_code 'request_limit_exceeded'. Narrow with a filter rather than walking a large project to the end.",
-          "Rows are run headers only — progress is aggregated counts. To see which cases are in a run, read that run's test cases."
+          "Rows are run headers only — progress is aggregated counts. To see which cases are in a run, read that run's test cases.",
+          "To filter by Test Run field values send `q[tr_custom_fields]`, keyed by field id. It fails closed (a 400, not an unfiltered list) and is refused alongside assignee, test_plan_id, run_state, closed_after or closed_before, so use it with the date and paging filters only. A row's `custom_fields` is omitted when the run has no values stored."
         ],
         "returns": [
           "success",
@@ -23618,13 +23633,14 @@
           "created_at",
           "updated_at",
           "links",
-          "urls"
+          "urls",
+          "custom_fields"
         ],
         "paginated": true,
         "max_page_size": 300,
         "responses": {
           "200": {
-            "$response": "TestRunsListV2Response"
+            "$schema": "TestRunsListV2Response__ListTestRuns"
           },
           "400": {
             "$response": "BadRequest"
@@ -23924,7 +23940,7 @@
               "Environment": "Staging"
             },
             "json_path": "/test_run/custom_fields",
-            "description": "Test Run field values keyed by the field's name, matched case-insensitively; the keys are data, not fixed properties. Dropdown values are option labels, user fields an email, dates YYYY-MM-DD. An entry that matches no field or fails validation is skipped and listed in custom_fields_skipped, never a 400. The run is still created."
+            "description": "Test Run field values keyed by the field's name, matched case-insensitively; the keys are data, not fixed properties. Dropdown values are option labels, user fields an email, dates YYYY-MM-DD. An unknown or repeated field name is skipped and listed in custom_fields_skipped. A value that fails validation (unmatched label, unresolved email, malformed lookup) is a 400 and no run is created."
           }
         ],
         "intent": "Create a test run in a project and load it with the test cases to be executed — the starting point for recording results, and what you make before assigning testers or linking the run to a plan",
@@ -23942,7 +23958,7 @@
           "This payload is narrower than the v1 run reads. `owner`, `is_automation`, `is_dynamic`, `test_cases_count`, `overall_progress_by_status_id`, `environment`, `closed_at` and `closed_by` are v1-only — if you need any of them, read the run through v1 instead of assuming a missing key means an unset value.",
           "`urls.self` is a link to the run in the web UI, merged in by a shared helper rather than built by the run serializer — it is a browser link for a human, not an API path, so do not call it.",
           "`configurations` comes back empty on the older run backend whether or not the run has any — that read fails silently there. Treat a non-empty list as reliable and an empty one as unknown.",
-          "Test Run field values go in `custom_fields`, keyed by field name. Entries that do not resolve are dropped without failing the create; read `custom_fields_skipped` on the reply to see what was not saved. If the backend refuses the whole field set the run is still created and the list carries one entry named `all`."
+          "Test Run field values go in `custom_fields`, keyed by field name. An unknown or repeated field name, or a group without Test Run fields, is dropped without failing the create; read `custom_fields_skipped` on the reply to see what was not saved. A value that fails validation — a dropdown label that matches no option, a user email that does not resolve, a malformed jira_lookup selection — is a 400 and the run is not created. If the backend refuses the whole field set the run is still created and the list carries one entry named `all`."
         ],
         "returns": [
           "identifier",
@@ -24884,16 +24900,17 @@
               "TestResult",
               "TestPlan",
               "TestCaseStep",
-              "TestExecution"
+              "TestExecution",
+              "TestRun"
             ],
             "default": "TestCase",
-            "description": "Which entity's fields to list. Any other value is 400 'Invalid entity_type. Supported values: TestCase, TestResult, TestPlan, TestCaseStep, TestExecution'. TestCaseStep on a workspace without step custom fields enabled is an empty 200 list; TestExecution on a workspace without Test Execution custom fields enabled is a 400. Exploratory-session fields are not served here."
+            "description": "Which entity's fields to list. Any other value is 400 'Invalid entity_type. Supported values: TestCase, TestResult, TestPlan, TestCaseStep, TestExecution, TestRun'. TestCaseStep on a workspace without step custom fields enabled is an empty 200 list; TestExecution on a workspace without Test Execution custom fields enabled is a 400. Exploratory-session fields are not served here."
           }
         ],
         "intent": "Discover the test-case custom fields defined in this workspace (or the test-result or test-plan ones, via entity_type) — list each field with its name, type, required flag and linked-project count, and pick up the numeric field id needed before reading, editing or filling in a field",
         "guidance": [
           "Page with `p` and `count` — not `page` / `per_page`, which this listing ignores. `count` above 300 is a 400 naming the limit, so request 300 when you want the workspace in as few calls as possible.",
-          "Only fields of one entity are listed, TestCase unless entity_type says TestResult, TestPlan, TestCaseStep or TestExecution. Exploratory-session fields never appear here — the workspace field listing on the admin-settings surface is the one that covers those. An empty list for TestCaseStep can mean step custom fields are not enabled rather than none defined; TestExecution answers 400 'Test Execution custom fields are not enabled for this group.' in that case.",
+          "Only fields of one entity are listed, TestCase unless entity_type says TestResult, TestPlan, TestCaseStep, TestExecution or TestRun. Exploratory-session fields never appear here — the workspace field listing on the admin-settings surface is the one that covers those. An empty list for TestCaseStep can mean step custom fields are not enabled rather than none defined; TestExecution answers 400 'Test Execution custom fields are not enabled for this group.' in that case, and TestRun answers 400 'Test Run custom fields are not available for this group.' unless the workspace is on the new ingest flow.",
           "Rows are field metadata only: no dropdown options, no dataset and no list of linked projects, just a linked_projects_count. Read the field's datasets when you need the option values or the actual project links.",
           "This is the newer public custom-fields surface. The admin-settings custom-field capabilities read the same stored definitions but answer in a different envelope and cover every entity type — prefer this one for test-case fields, and fall back to those for exploratory-session fields and for dataset or option editing.",
           "Carry the numeric `id` from each row forward: that is exactly what the single-field read and the field edit take in their path.",
@@ -24979,7 +24996,7 @@
             "type": "boolean",
             "required": true,
             "example": false,
-            "description": "Whether a test case must fill this field. Mandatory, and it must be a real JSON boolean: the string \"true\" fails the parameter check with a flat 400 'Invalid Params' that names no field."
+            "description": "Whether a test case must fill this field. Mandatory, and it must be a real JSON boolean: the string \"true\" fails the parameter check with a flat 400 'Invalid Params' that names no field. For TestRun it must be false (true is 400)."
           },
           {
             "name": "place_holder_text",
@@ -25001,10 +25018,11 @@
               "TestResult",
               "TestPlan",
               "TestCaseStep",
-              "TestExecution"
+              "TestExecution",
+              "TestRun"
             ],
             "default": "TestCase",
-            "description": "What the field attaches to; TestCase by default. Any other value is 400 'Invalid entity_type. Supported values: TestCase, TestResult, TestPlan, TestCaseStep, TestExecution'. TestCaseStep and TestExecution each need their workspace feature enabled, else 400. Exploratory-session fields are created on the admin-settings surface instead."
+            "description": "What the field attaches to; TestCase by default. Any other value is 400 'Invalid entity_type. Supported values: TestCase, TestResult, TestPlan, TestCaseStep, TestExecution, TestRun'. TestCaseStep, TestExecution and TestRun each need their workspace feature enabled, else 400. Exploratory-session fields are created on the admin-settings surface instead."
           },
           {
             "name": "options",
@@ -25205,13 +25223,14 @@
           "These names are reserved and rejected with 400 'Field with same name already exists. Use a unique name.': Title, Description, Preconditions, Steps, Result, Attachments, State, Owner, Priority, Type of Test Case, Automation Status, Tags, Jira Issues, Asana Issues, Review Status. TestPlan fields may reuse 'Automation Status' and 'Type of Test Case'.",
           "Choose the type carefully — it can never be edited. Changing a field's type in practice means deleting it and creating it again, which destroys every value already stored on test cases.",
           "nested_dropdown (TestCase only) needs levels with at least two entries (name + level_type each) and the parent_custom_field_id key present even when null. To append one more tier to an existing nested field, send parent_custom_field_id plus field_name and nothing else.",
-          "Same stored fields as the admin-settings create capability, different contract: this route covers TestCase, TestResult, TestPlan, TestCaseStep and TestExecution fields only, takes PR-NNN project identifiers rather than numeric ids, and answers with a serialized custom_field object instead of the raw upstream record.",
+          "Same stored fields as the admin-settings create capability, different contract: this route covers TestCase, TestResult, TestPlan, TestCaseStep, TestExecution and TestRun fields only, takes PR-NNN project identifiers rather than numeric ids, and answers with a serialized custom_field object instead of the raw upstream record.",
           "Needs the field-write permission; 403 otherwise. The new field can be removed again, but any values captured on test cases in the meantime go with it.",
           "The reply is built by one shared serializer that omits any field without a value, so several keys are simply absent rather than null — and two booleans, `is_bulk_editable` and `is_filterable`, are omitted when FALSE as well as when unset, so you cannot tell those apart from the response.",
           "A `jira_lookup` field carries a `jira_binding` instead of options. Without a valid binding the call is 400 'A valid jira_binding is required for jira_lookup custom fields.', and a workspace without Jira lookup fields enabled gets 400 'Jira Lookup custom fields are not enabled for this group.'.",
           "In `jira_binding`, one of `ticket_type_id` or `board_id` must be sent; a binding with neither (or with an empty board_id and no ticket_type_id) is a 400.",
           "entity_type TestCaseStep needs step custom fields enabled for the workspace, else 400 'Step custom fields are not enabled for this group.'. A step field may only be string, text, user, dropdown, multi_dropdown, boolean, int or date (no url, nested_dropdown or jira_lookup), at most 3 per template, and its name may not be any step or test-case system field name or their plural forms (for example Step(s), Expected Result(s), Additional Data, Result(s), Title, Priority, Status; case-insensitive).",
-          "entity_type TestExecution needs Test Execution custom fields enabled for the workspace, else 400 'Test Execution custom fields are not enabled for this group.'."
+          "entity_type TestExecution needs Test Execution custom fields enabled for the workspace, else 400 'Test Execution custom fields are not enabled for this group.'.",
+          "entity_type TestRun (or test_run) needs the workspace on the new ingest flow, else 400 'Test Run custom fields are not available for this group.'. A Test Run field cannot be required (is_required true is 400 'Test Run custom fields cannot be required.'; send false), and its type may not be nested_dropdown or jira_lookup. The reply reports entity_type as TestRun."
         ],
         "returns": [
           "success",
@@ -25372,7 +25391,7 @@
           {
             "name": "is_required",
             "type": "boolean",
-            "description": "Whether the field must be filled. Omit to keep the current setting; false is honoured (unlike the text attributes, this one is applied even when falsy). Must be a real JSON boolean."
+            "description": "Whether the field must be filled. Omit to keep the current setting; false is honoured (unlike the text attributes, this one is applied even when falsy). Must be a real JSON boolean. On a Test Run field, true is 400."
           },
           {
             "name": "place_holder_text",
@@ -25573,7 +25592,8 @@
           "Needs the field-write permission; 403 otherwise. Unknown id is 404, a non-integer id is 400.",
           "The reply is built by one shared serializer that omits any field without a value, so several keys are simply absent rather than null — and two booleans, `is_bulk_editable` and `is_filterable`, are omitted when FALSE as well as when unset, so you cannot tell those apart from the response.",
           "To change which Jira field a `jira_lookup` field reads from, send `jira_binding`; it is applied with the attribute changes and leaving it out keeps the current binding. Read the field first to see the current one.",
-          "Editing a TestCaseStep field on a workspace without step custom fields enabled is 400 'Step custom fields are not enabled for this group.'. The 100-identifier cap applies to assigned_projects, linked_projects and unlinked_projects each, and an oversized request changes nothing."
+          "Editing a TestCaseStep field on a workspace without step custom fields enabled is 400 'Step custom fields are not enabled for this group.'. The 100-identifier cap applies to assigned_projects, linked_projects and unlinked_projects each, and an oversized request changes nothing.",
+          "A Test Run field cannot be made required: is_required true on one is 400 'Test Run custom fields cannot be required.'. Its entity_type reads back as TestRun."
         ],
         "returns": [
           "success",
@@ -43998,6 +44018,9 @@
               "overall_progress": {
                 "type": "object",
                 "description": "KEYED BY STATUS — a count per status. The v1 LIST rows use display names (`Passed`, `Untested`); the v1 DETAIL row uses lowercase internal names (`passed`, `untested`, `in_progress`, `retest`, `blocked`, `skipped`, `failed`). The product owns these keys, so neither set is enumerated."
+              },
+              "custom_fields": {
+                "$schema": "TestRunCustomFieldsV2"
               }
             }
           }
@@ -46320,6 +46343,70 @@
             }
           }
         }
+      },
+      "TestRunCustomFieldsV2": {
+        "type": "array",
+        "description": "The run's Test Run field values; the key is omitted when the run has no values stored. Each entry is {name, value}. Multi-select fields carry `values` (a list of option labels) instead of `value`; user fields add the person's `email`. Dropdown values are option labels and boolean values are real booleans.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "example": "Environment",
+              "description": "The field's name."
+            },
+            "value": {
+              "description": "The field's value. Absent on multi-select fields, which use `values`.",
+              "example": "Staging"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Selected option labels. Present only on multi-select fields."
+            },
+            "email": {
+              "type": "string",
+              "nullable": true,
+              "description": "Present only on user fields: the selected person's email, null when it cannot be resolved."
+            }
+          }
+        }
+      },
+      "TestRunSummaryV2__ListTestRuns": {
+        "type": "object",
+        "description": "A run row as list_test_runs returns it: the shared summary row plus the run's Test Run field values.",
+        "allOf": [
+          {
+            "$schema": "TestRunSummaryV2"
+          }
+        ],
+        "properties": {
+          "custom_fields": {
+            "$schema": "TestRunCustomFieldsV2"
+          }
+        }
+      },
+      "TestRunsListV2Response__ListTestRuns": {
+        "type": "object",
+        "description": "A page of v2 test runs as the project-wide listing returns it. Rows are a SUMMARY projection, not the single-run read: they never carry issues, issue_tracker or test_cases. success is hard-coded true even when the upstream run fetch failed; in that case test_runs and info are null and the HTTP status carries the failure.",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "test_runs": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$schema": "TestRunSummaryV2__ListTestRuns"
+            }
+          },
+          "info": {
+            "$schema": "PageInfo"
+          }
+        }
       }
     },
     "responses": {
@@ -47318,22 +47405,25 @@
                 "type": "object",
                 "properties": {
                   "id": {
-                    "type": "string",
+                    "type": "integer",
                     "description": "Unique identifier for the custom field",
-                    "example": "cf-123"
+                    "example": 4821
                   },
                   "field_type": {
                     "type": "string",
                     "description": "Type of the custom field",
                     "enum": [
+                      "string",
                       "text",
-                      "textarea",
+                      "user",
                       "dropdown",
-                      "multiselect",
-                      "number",
-                      "date",
+                      "multi_dropdown",
+                      "url",
                       "boolean",
-                      "url"
+                      "int",
+                      "date",
+                      "nested_dropdown",
+                      "jira_lookup"
                     ],
                     "example": "dropdown"
                   },
@@ -48607,7 +48697,7 @@
                 "entity_type": {
                   "type": "string",
                   "example": "TestCase",
-                  "description": "The entity the field belongs to: TestCase, TestResult, TestPlan, TestCaseStep or TestExecution."
+                  "description": "The entity the field belongs to: TestCase, TestResult, TestPlan, TestCaseStep, TestExecution or TestRun."
                 },
                 "is_required": {
                   "type": "boolean",
@@ -49959,6 +50049,16 @@
                     "nullable": true,
                     "description": "Set only on nested_dropdown children."
                   },
+                  "jira_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Jira's id for the value when the option comes from a Jira-sourced dataset; null otherwise."
+                  },
+                  "legacy": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "True for a legacy value of a Jira-sourced dataset (not mapped to a Jira value); false or null otherwise."
+                  },
                   "children": {
                     "type": "array",
                     "description": "Present only when the page was rebuilt as a tree and this option has children.",
@@ -49973,7 +50073,7 @@
         }
       },
       "CustomFieldAdminOptionResponse": {
-        "description": "One option value after a create or rename. Always the six serialised keys — keys the request did not set come back null rather than absent.",
+        "description": "One option value after a create or rename. Always the eight serialised keys — keys the request did not set come back null rather than absent.",
         "schema": {
           "type": "object",
           "required": [
@@ -50010,6 +50110,16 @@
                 "icon": {
                   "type": "string",
                   "nullable": true
+                },
+                "jira_id": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "Jira's id for the value when the option comes from a Jira-sourced dataset; null otherwise."
+                },
+                "legacy": {
+                  "type": "boolean",
+                  "nullable": true,
+                  "description": "True for a legacy value of a Jira-sourced dataset (not mapped to a Jira value); false or null otherwise."
                 }
               }
             }
@@ -53324,6 +53434,6 @@
         ]
       }
     },
-    "version": "1.52"
+    "version": "1.53"
   }
 }

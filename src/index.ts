@@ -41,7 +41,10 @@ async function main() {
   await mcpServer.getInstance().connect(transport);
 }
 
-main().catch(console.error);
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
 // Ensure logs are flushed before exit. Optional-called because an exit handler must not
 // be the thing that throws: `flush` is absent from every `vi.mock("src/logger")` in the

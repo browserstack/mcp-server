@@ -239,7 +239,10 @@ describe("AccessibilityScanner.rerunScan", () => {
 
     const error = await (await scanner()).rerunScan("7").catch((e) => e);
 
-    expect(error.message).toBe("Scan 7 was not re-run: You don't have access to use local testing.");
+    // The backend reason is fenced; the guidance prefix stays outside the block.
+    expect(error.message).toContain("Scan 7 was not re-run: ");
+    expect(error.message).toContain("You don't have access to use local testing");
+    expect(error.message).toContain("«UNTRUSTED API refusal reason ");
     expect(error.message).not.toMatch(/GitHub/);
   });
 });

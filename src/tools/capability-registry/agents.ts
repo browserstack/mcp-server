@@ -14,7 +14,7 @@
  */
 
 import { singular, terms } from "./search.js";
-import { AgentDoc, ProductIndex } from "./types.js";
+import { AgentDoc, AgentProductIndex, ProductIndex } from "./types.js";
 
 /** Share of one intent's words the request must contain. */
 const MIN_COVERAGE = 0.5;
@@ -37,7 +37,9 @@ function isStringArray(value: unknown): value is string[] {
  * Dropped rather than refused: `agents` is advisory, so a bad entry must not take the
  * capabilities beside it down with a failed load.
  */
-export function agentsOf(bundle: ProductIndex | undefined): AgentDoc[] {
+export function agentsOf(
+  bundle: ProductIndex | AgentProductIndex | undefined,
+): AgentDoc[] {
   const raw = (bundle as { agents?: unknown } | undefined)?.agents;
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -58,7 +60,7 @@ function words(text: string): string[] {
 
 /** The agents this request reads as, best first. Empty when none clears both bars. */
 export function matchAgents(
-  bundle: ProductIndex | undefined,
+  bundle: ProductIndex | AgentProductIndex | undefined,
   query: string | undefined,
 ): AgentMatch[] {
   const asked = new Set(words(query || ""));
@@ -100,6 +102,7 @@ const AGENT_TOOL_NAMES: Record<string, string> = {
   tm: "testManagementAIAgents",
   tra: "testFailureAnalysisAIAgent",
   a11y: "accessibilityAIAgents",
+  lca: "lowCodeAutomationAIAgents",
 };
 
 /** The tool that runs a product's agents, e.g. `testManagementAIAgents`. */
@@ -123,6 +126,7 @@ const PRODUCT_TITLES: Record<string, string> = {
   tm: "Test Management",
   tra: "Test Reporting & Analytics",
   a11y: "Accessibility",
+  lca: "Low Code Automation",
 };
 
 /**
@@ -141,7 +145,7 @@ export function agentToolDescription(product: string): string {
   if (scope) return `${lead}askBrowserStackAI: ${scope}`;
   return (
     `${lead}askBrowserStackAI or single tools. It does the whole task and asks before ` +
-    "saving. Agents: see `agent`."
+    "saving."
   );
 }
 

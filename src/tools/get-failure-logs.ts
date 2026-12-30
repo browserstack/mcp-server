@@ -17,12 +17,14 @@ import {
 } from "./failurelogs-utils/automate.js";
 
 import {
-  LogsNotFoundError,
   retrieveDeviceLogs,
   retrieveAppiumLogs,
   retrieveCrashLogs,
+  retrievePageSource,
+  retrieveAppNetworkLogs,
 } from "./failurelogs-utils/app-automate.js";
 
+import { LogsNotFoundError } from "./failurelogs-utils/utils.js";
 import { readAppAutomateSession } from "./failurelogs-utils/resolve-app-build-id.js";
 import {
   AppUnderTest,
@@ -218,6 +220,38 @@ export async function getFailureLogs(
     }
   };
 
+  const appNetworkLogs = () =>
+    appLogs(AppAutomateLogType.NetworkLogs, () =>
+      retrieveAppNetworkLogs(args.sessionId, buildId!, config, {
+        throwOnNotFound: true,
+      }),
+    );
+  // networkLogs fits both products, so a session passed with the wrong product is only
+  // noticed here: Automate has no such session, App Automate may have its logs.
+  const automateNetworkLogs = async (): Promise<string> => {
+    try {
+      return await retrieveNetworkFailures(args.sessionId, config, {
+        throwOnNotFound: true,
+      });
+    } catch (error) {
+      if (!(error instanceof LogsNotFoundError)) throw error;
+      // A failed lookup reads as "not found": the logs already fetched must not be lost.
+      const detected = await detectSession(
+        args.sessionId,
+        SessionType.Automate,
+        config,
+      ).catch(() => undefined);
+      if (detected?.sessionType !== SessionType.AppAutomate) {
+        return error.message;
+      }
+      buildId = detected.hashedBuildId;
+      notes.push(
+        "This is an App Automate session, so its networkLogs were read from App Automate.",
+      );
+      return appNetworkLogs();
+    }
+  };
+
   let response;
   // eslint-disable-next-line no-useless-catch
   try {
@@ -233,8 +267,12 @@ export async function getFailureLogs(
           break;
         }
 
+        // The same log type on both products, read from each product's own endpoint.
         case AutomateLogType.NetworkLogs: {
-          response = await retrieveNetworkFailures(args.sessionId, config);
+          response =
+            sessionType === SessionType.AppAutomate
+              ? await appNetworkLogs()
+              : await automateNetworkLogs();
           results.push({ type: "text", text: response });
           break;
         }
@@ -274,6 +312,16 @@ export async function getFailureLogs(
         case AppAutomateLogType.CrashLogs: {
           response = await appLogs(logType, () =>
             retrieveCrashLogs(args.sessionId, buildId!, config, {
+              throwOnNotFound: true,
+            }),
+          );
+          results.push({ type: "text", text: response });
+          break;
+        }
+
+        case AppAutomateLogType.PageSource: {
+          response = await appLogs(logType, () =>
+            retrievePageSource(args.sessionId, buildId!, config, {
               throwOnNotFound: true,
             }),
           );
@@ -365,6 +413,7 @@ export default function registerGetFailureLogs(
             AppAutomateLogType.DeviceLogs,
             AppAutomateLogType.AppiumLogs,
             AppAutomateLogType.CrashLogs,
+            AppAutomateLogType.PageSource,
             SessionVideoLogType,
           ]),
         )

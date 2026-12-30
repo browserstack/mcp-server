@@ -1008,8 +1008,12 @@ export class AppAccessibilityApi {
       (started.find((row) => row.name === name)?.th_build_id ??
         (await this.findBuild(projectId, name, (row) => row.name === name)));
     if (!found) {
+      // name and project are backend-authored; fence them so they read as data.
       throw new CallerError(
-        `No App Accessibility build named "${name}" in project "${project}": accessibility was not on for this run. Run it again with \`accessibility: true\` in the Espresso/XCUITest build request`,
+        `No App Accessibility build named ${wrapUntrusted(
+          "build name",
+          String(name),
+        )} in project ${wrapUntrusted("project name", String(project))}: accessibility was not on for this run. Run it again with \`accessibility: true\` in the Espresso/XCUITest build request`,
       );
     }
     return found;

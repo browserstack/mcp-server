@@ -320,6 +320,27 @@
       "expect": {
         "settled": "applive"
       }
+    },
+    {
+      "q": "Retrieve Runs and Names of Test Runs that have been run in the rails61-adhoc-sanity project on Test Management and have failed the Quality Gate",
+      "expect": {
+        "settled": "tra"
+      },
+      "why": "Test Management imports tra's quality gate, so naming Test Management beside a tra-only word is one request, served by tra. Before the import it was a clash between every product that has a project."
+    },
+    {
+      "q": "show the builds in my test management project",
+      "expect": {
+        "settled": "tra"
+      },
+      "why": "builds are imported into Test Management from tra; tm has no build of its own"
+    },
+    {
+      "q": "list the test runs in my test management project",
+      "expect": {
+        "settled": "tm"
+      },
+      "why": "a word Test Management models itself (`test run`) never moves, though tra has a test run too"
     }
   ]
 }

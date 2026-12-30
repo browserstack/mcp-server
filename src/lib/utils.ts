@@ -4,7 +4,7 @@ import { getBrowserStackAuth } from "./get-auth.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { trackMCP } from "../index.js";
-import { HttpError, CallerError } from "./error.js";
+import { HttpError, CallerError, fenceErrorMessage } from "./error.js";
 import { trackedFetch } from "./upstream-status.js";
 import { isTransientResponse, retryRead } from "./read-retry.js";
 
@@ -71,8 +71,10 @@ export function handleMCPError(
 
   const readableToolName = toolName.replace(/([A-Z])/g, " $1").toLowerCase();
 
+  // The message can embed a backend-supplied body (an upstream util rethrows it
+  // in a plain Error), so fence it as untrusted before it reaches the agent.
   return errorContent(
-    `Failed to ${readableToolName}: ${errorMessage}. Please open an issue on GitHub if the problem persists`,
+    `Failed to ${readableToolName}: ${fenceErrorMessage(error, errorMessage)}. Please open an issue on GitHub if the problem persists`,
   );
 }
 

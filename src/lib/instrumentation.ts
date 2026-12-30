@@ -389,12 +389,15 @@ function byStatus(status: number): Attribution | undefined {
  * credentials, rate-limited) only when every host refused it with a 401/402/403/429.
  * If any host timed out or answered 5xx that host may have been the account's region,
  * and the failure is the probe itself, which runs before every call and is this
- * server's design. The US status is still logged as `probe_status`.
+ * server's design. When every host failed the TLS certificate check, a proxy on the
+ * caller's network re-signs the traffic: the caller's set-up, not the probe. The US
+ * status is still logged as `probe_status`.
  */
-function byProbe(everyHostBlocked: boolean): Attribution {
-  return everyHostBlocked
-    ? { failure_class: "caller", failure_reason: "blocked" }
-    : { failure_class: "mcp", failure_reason: "region_probe" };
+function byProbe(scope: UpstreamScope): Attribution {
+  if (scope.probeBlocked === true)
+    return { failure_class: "caller", failure_reason: "blocked" };
+  if (scope.probeTlsIntercepted === true) return { failure_class: "caller" };
+  return { failure_class: "mcp", failure_reason: "region_probe" };
 }
 
 /** A token could not be minted: whose problem depends on why. */
@@ -438,14 +441,12 @@ function failureClassOf(
   const reason = extras?.refusal_reason;
   if (typeof reason === "string") {
     if (MCP_REFUSALS.has(reason)) return { failure_class: "mcp" };
-    if (reason === "region_probe_failed")
-      return byProbe(scope.probeBlocked === true);
+    if (reason === "region_probe_failed") return byProbe(scope);
     if (reason === "token_mint_failed")
       return byTokenMint(extras?.auth_failure_kind);
     return { failure_class: "caller" };
   }
-  if (scope.probeStatus !== undefined)
-    return byProbe(scope.probeBlocked === true);
+  if (scope.probeStatus !== undefined) return byProbe(scope);
   if (status !== undefined && (status === 0 || status === 408 || status >= 500))
     return { failure_class: "upstream" };
   if (PROGRAMMING_ERRORS.some((kind) => error instanceof kind))

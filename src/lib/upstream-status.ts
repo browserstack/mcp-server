@@ -37,6 +37,11 @@ export interface UpstreamScope {
    * answered 5xx leaves open that it was the account's region, and the probe failed.
    */
   probeBlocked?: boolean;
+  /**
+   * With `probeStatus`: every host failed the TLS certificate check, so something on the
+   * caller's network (a TLS-inspecting proxy) re-signs the traffic. The caller's set-up.
+   */
+  probeTlsIntercepted?: boolean;
 }
 
 const upstreamScope = new AsyncLocalStorage<UpstreamScope>();
@@ -76,17 +81,19 @@ export function markUpstreamFault(): void {
 
 /**
  * Marks the current tool call as having failed in the Test Management region probe,
- * with what the US host answered and whether every host refused the account. A no-op
- * outside a call.
+ * with what the US host answered, whether every host refused the account, and whether
+ * every host failed the TLS certificate check. A no-op outside a call.
  */
 export function recordRegionProbeFailure(
   usStatus: number,
   everyHostBlocked = false,
+  everyHostTlsIntercepted = false,
 ): void {
   const scope = upstreamScope.getStore();
   if (!scope || !Number.isInteger(usStatus)) return;
   scope.probeStatus = usStatus;
   scope.probeBlocked = everyHostBlocked;
+  scope.probeTlsIntercepted = everyHostTlsIntercepted;
 }
 
 /** `fetch` that records the answer's status, or 0 when there was none. */

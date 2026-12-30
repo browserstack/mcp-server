@@ -400,6 +400,55 @@ describe("withToolCall failure attribution", () => {
     });
   });
 
+  // A proxy that re-signs TLS fails the certificate check on every host: the caller's
+  // network, not the probe. One host passing it leaves the probe's own fault open.
+  it.each([
+    [
+      ["SELF_SIGNED_CERT_IN_CHAIN", "SELF_SIGNED_CERT_IN_CHAIN"],
+      "caller",
+      undefined,
+    ],
+    [
+      ["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "SELF_SIGNED_CERT_IN_CHAIN"],
+      "caller",
+      undefined,
+    ],
+    [["SELF_SIGNED_CERT_IN_CHAIN", "ECONNRESET"], "mcp", "region_probe"],
+    [["ECONNRESET", "ECONNRESET"], "mcp", "region_probe"],
+  ])(
+    "attributes a region probe whose hosts failed with %j to %s (%s)",
+    async (codes, expected, reason) => {
+      const results = codes.map((code, i) => ({
+        host: `https://host${i}`,
+        status: 0,
+        code,
+      }));
+      const direct = await rowOf(() => {
+        try {
+          throw new RegionProbeError("Unable to connect", results);
+        } catch (error) {
+          return {
+            content: [{ type: "text", text: (error as Error).message }],
+            isError: true,
+          };
+        }
+      });
+      expect(direct.failure_class).toBe(expected);
+      expect(direct.failure_reason).toBe(reason);
+      vi.clearAllMocks();
+      const capability = await rowOf(() => {
+        const error = new RegionProbeError("Unable to connect", results);
+        trackMCP("invokeCapability", clientInfo, error, config, {
+          refusal_reason: "region_probe_failed",
+          probe_status: error.usStatus,
+        });
+        return failed;
+      });
+      expect(capability.failure_class).toBe(expected);
+      expect(capability.failure_reason).toBe(reason);
+    },
+  );
+
   it("files an unknown account region as this server's region probe, even when caught", async () => {
     const row = await rowOf(() => {
       try {

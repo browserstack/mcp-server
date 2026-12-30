@@ -207,6 +207,23 @@ describe("getTMBaseURL — socket errors and certificate errors", () => {
     expect(apiClient.get).toHaveBeenCalledTimes(3);
   });
 
+  it("does not retry a host that timed out", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    // axios's own timeout error: code ECONNABORTED.
+    (apiClient.get as any)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("No answer from host for 120 s"), {
+          code: "ECONNABORTED",
+        }),
+      )
+      .mockResolvedValueOnce({ ok: true });
+
+    await expect(getTMBaseURL(mockConfig)).resolves.toBe(
+      "https://test-management-eu.browserstack.com",
+    );
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry a certificate error", async () => {
     const { apiClient, getTMBaseURL } = await loadModule(false);
     (apiClient.get as any)

@@ -92,8 +92,10 @@ export async function getTMBaseURL(
  * Socket errors after the connection opened. apiClient retries only a connection that
  * never opened, because a write may already have reached the server; the probe is a
  * GET, so one more try is safe and keeps a dropped connection from failing the call.
+ * Not ECONNABORTED: axios uses that code for its own timeout, and retrying a host that
+ * never answers would double the wait (120 s each, up to five hosts).
  */
-const RETRYABLE_SOCKET_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+const RETRYABLE_SOCKET_CODES = new Set(["ECONNRESET", "EPIPE"]);
 
 function errorCode(err: unknown): string | undefined {
   const code = (err as { code?: unknown })?.code;

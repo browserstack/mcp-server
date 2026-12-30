@@ -25,7 +25,7 @@
 
 /** No tool lists projects, so this genuinely has to go to the agent. */
 export const NEEDS_PROJECT_ID =
-  " Needs a project id (PR-*); no tool lists projects, so get it from the capability functions.";
+  " Project id (PR-*): get it from the capability functions.";
 
 /** A sibling tool can produce the id — prefer it over the agent. */
 export function needsIdFrom(idLabel: string, sourceTool: string): string {
@@ -44,7 +44,7 @@ export const PROJECT_ID_ONLY_FOR_FOLDER =
 
 /** A test plan id (TP-*) comes from listTestPlans. */
 export const NEEDS_TEST_PLAN_ID = needsIdFrom(
-  "a test plan identifier (TP-*)",
+  "a test plan id (TP-*)",
   "listTestPlans",
 );
 
@@ -68,6 +68,14 @@ export const NEEDS_TEST_PLAN_ID = needsIdFrom(
 export const PLAN_WRITES_VIA_CAPABILITIES =
   " Creating a test plan or sub-plan, and linking or unlinking test runs, are not " +
   "available as tools here: use the capability functions (they ask you to confirm first).";
+
+/**
+ * The same handoff for the plan tools other than listTestPlans, said briefly: the
+ * description budget has no room for the full sentence four times, and listTestPlans,
+ * which a plan journey starts from, names the operations.
+ */
+export const PLAN_WRITES_VIA_CAPABILITIES_SHORT =
+  " Plan writes are not available as tools here: use the capability functions (they ask you to confirm).";
 
 export const NEEDS_BUILD_ID = needsIdFrom("a TRA build id", "listBuildId");
 

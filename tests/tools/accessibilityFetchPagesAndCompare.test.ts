@@ -72,6 +72,7 @@ vi.mock("../../src/lib/upstream-status.js", async (importOriginal) => ({
 vi.mock("../../src/index.js", () => ({ trackMCP: vi.fn(), PackageJsonVersion: "0.0.0" }));
 
 import addAccessibilityTools from "../../src/tools/accessibility.js";
+import { ReportTooLargeError } from "../../src/tools/accessiblity-utils/report-csv.js";
 import { ExportPendingError } from "../../src/tools/accessiblity-utils/report-fetcher.js";
 
 function fetchIssues() {
@@ -122,6 +123,32 @@ describe("fetchAccessibilityIssues and a large report's export", () => {
       { kind: "scan", ...RUN },
       expect.objectContaining({ exportTaskId: "t:42" }),
     );
+  });
+});
+
+describe("fetchAccessibilityIssues and a report too large to read", () => {
+  it("answers with the CSV link, and that the report was not read, not an error", async () => {
+    m.getReportLink.mockResolvedValue("https://csv");
+    m.parse.mockRejectedValue(new ReportTooLargeError("30000 rows"));
+
+    const result = await fetchIssues()(RUN);
+
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toMatch(/too large to read here \(over 30000 rows\)/);
+    expect(text(result)).toMatch(/do not report it as having none/);
+    expect(text(result)).toContain("https://csv");
+  });
+
+  it("says a comparison was not made, with both CSV links", async () => {
+    m.previousScanRun.mockResolvedValue({ kind: "found", run: { id: 5520000, scanDate: "2026-10-21T11:31:00.584Z" } });
+    m.getReportLink.mockImplementation(async (s: { scanRunId: string }) => `https://csv/${s.scanRunId}`);
+    m.loadMainIssues.mockRejectedValue(new ReportTooLargeError("30000 rows"));
+
+    const result = await fetchIssues()({ ...RUN, compareWith: "previous" });
+
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toMatch(/could not be compared/);
+    expect(text(result)).toContain("https://csv/5520318 and https://csv/5520000");
   });
 });
 

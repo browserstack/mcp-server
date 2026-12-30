@@ -5,6 +5,7 @@ import * as appAutomate from '../../src/tools/failurelogs-utils/app-automate';
 import { readAppAutomateSession } from '../../src/tools/failurelogs-utils/resolve-app-build-id';
 import { retrieveSessionVideo } from '../../src/tools/failurelogs-utils/video';
 import { detectSession } from '../../src/tools/automate-utils/resolve-hashed-build-id';
+import { LogsNotFoundError } from '../../src/tools/failurelogs-utils/utils';
 
 vi.mock('../../src/config', () => ({
   __esModule: true,
@@ -57,6 +58,8 @@ vi.mock('../../src/tools/failurelogs-utils/app-automate', () => ({
   retrieveDeviceLogs: vi.fn(),
   retrieveAppiumLogs: vi.fn(),
   retrieveCrashLogs: vi.fn(),
+  retrievePageSource: vi.fn(),
+  retrieveAppNetworkLogs: vi.fn(),
   filterDeviceFailures: vi.fn(() => []),
   summarizeAppiumFailures: vi.fn(() => ({ failures: [], totalLines: 0, omitted: 0 })),
   filterCrashFailures: vi.fn(() => []),
@@ -310,7 +313,7 @@ describe('BrowserStack Failure Logs', () => {
       expect(appAutomate.retrieveDeviceLogs).toHaveBeenCalledWith('test-session', 'app-build', mockServer, { throwOnNotFound: true });
     });
 
-    it('fetches appiumLogs for sessionLogs and reports networkLogs as unavailable on an app session', async () => {
+    it('fetches appiumLogs for sessionLogs and reports consoleLogs as unavailable on an app session', async () => {
       const mockServer = { server: { getClientVersion: () => "test-version" } };
       (detectSession as any).mockResolvedValue({ sessionType: 'app-automate', hashedBuildId: 'app-build' });
       vi.mocked(appAutomate.retrieveAppiumLogs).mockResolvedValue('appium logs');
@@ -318,7 +321,7 @@ describe('BrowserStack Failure Logs', () => {
 
       const result = await getFailureLogs({
         sessionId: 'test-session',
-        logTypes: ['sessionLogs', 'networkLogs'],
+        logTypes: ['sessionLogs', 'consoleLogs'],
         sessionType: 'app-automate'
       }, mockServer);
 
@@ -327,7 +330,7 @@ describe('BrowserStack Failure Logs', () => {
       expect(appAutomate.retrieveDeviceLogs).not.toHaveBeenCalled();
       expect(automate.retrieveSessionFailures).not.toHaveBeenCalled();
       const texts = result.content.map((c: any) => c.text).join('\n');
-      expect(texts).toContain("'networkLogs' is not available for app-automate sessions.");
+      expect(texts).toContain("'consoleLogs' is not available for app-automate sessions.");
     });
 
     it('reports a swapped or unavailable log type before the logs', async () => {
@@ -337,15 +340,104 @@ describe('BrowserStack Failure Logs', () => {
 
       const result = await getFailureLogs({
         sessionId: 'test-session',
-        logTypes: ['sessionLogs', 'networkLogs'],
+        logTypes: ['sessionLogs', 'consoleLogs'],
         sessionType: 'app-automate'
       }, mockServer);
 
       const texts = result.content.map((c: any) => c.text);
       expect(texts).toHaveLength(2);
       expect(texts[0]).toContain("'sessionLogs' is not available for app-automate sessions; fetched 'appiumLogs' instead.");
-      expect(texts[0]).toContain("'networkLogs' is not available for app-automate sessions.");
+      expect(texts[0]).toContain("'consoleLogs' is not available for app-automate sessions.");
       expect(texts[1]).toBe('appium logs');
+    });
+
+    it('reads networkLogs for an App Automate session from App Automate', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(appAutomate.retrieveAppNetworkLogs).mockResolvedValue('app network logs');
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        buildId: 'app-build',
+        logTypes: ['networkLogs'],
+        sessionType: 'app-automate'
+      }, mockServer);
+
+      expect(result.isError).toBeFalsy();
+      expect(appAutomate.retrieveAppNetworkLogs).toHaveBeenCalledWith('test-session', 'app-build', mockServer, { throwOnNotFound: true });
+      expect(automate.retrieveNetworkFailures).not.toHaveBeenCalled();
+      expect(result.content.map((c: any) => c.text)).toContain('app network logs');
+    });
+
+    it('still reads networkLogs for an Automate session from Automate', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(automate.retrieveNetworkFailures).mockResolvedValue('automate network logs');
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        logTypes: ['networkLogs'],
+        sessionType: 'automate'
+      }, mockServer);
+
+      expect(automate.retrieveNetworkFailures).toHaveBeenCalledWith('test-session', mockServer, { throwOnNotFound: true });
+      expect(appAutomate.retrieveAppNetworkLogs).not.toHaveBeenCalled();
+      expect(result.content.map((c: any) => c.text)).toContain('automate network logs');
+    });
+
+    it('reads networkLogs from App Automate when an App Automate session is passed as automate', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(automate.retrieveNetworkFailures).mockRejectedValue(
+        new LogsNotFoundError('No network logs available for this session'),
+      );
+      (detectSession as any).mockResolvedValue({ sessionType: 'app-automate', hashedBuildId: 'app-build' });
+      vi.mocked(appAutomate.retrieveAppNetworkLogs).mockResolvedValue('app network logs');
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        logTypes: ['networkLogs'],
+        sessionType: 'automate'
+      }, mockServer);
+
+      expect(detectSession).toHaveBeenCalledWith('test-session', 'automate', mockServer);
+      expect(appAutomate.retrieveAppNetworkLogs).toHaveBeenCalledWith('test-session', 'app-build', mockServer, { throwOnNotFound: true });
+      const texts = result.content.map((c: any) => c.text);
+      expect(texts).toContain('app network logs');
+      expect(texts.join('\n')).toContain('This is an App Automate session');
+    });
+
+    it('keeps the not-available text when an Automate session has no network logs', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(automate.retrieveNetworkFailures).mockRejectedValue(
+        new LogsNotFoundError('No network logs available for this session'),
+      );
+      (detectSession as any).mockResolvedValue({ sessionType: 'automate', hashedBuildId: 'h' });
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        logTypes: ['networkLogs'],
+        sessionType: 'automate'
+      }, mockServer);
+
+      expect(appAutomate.retrieveAppNetworkLogs).not.toHaveBeenCalled();
+      expect(result.content.map((c: any) => c.text)).toContain('No network logs available for this session');
+    });
+
+    it('keeps the logs already fetched when the session lookup fails', async () => {
+      const mockServer = { server: { getClientVersion: () => "test-version" } };
+      vi.mocked(automate.retrieveSessionFailures).mockResolvedValue('session failures');
+      vi.mocked(automate.retrieveNetworkFailures).mockRejectedValue(
+        new LogsNotFoundError('No network logs available for this session'),
+      );
+      (detectSession as any).mockRejectedValue(new Error('Failed to read automate session'));
+
+      const result = await getFailureLogs({
+        sessionId: 'test-session',
+        logTypes: ['sessionLogs', 'networkLogs'],
+        sessionType: 'automate'
+      }, mockServer);
+
+      const texts = result.content.map((c: any) => c.text);
+      expect(texts).toContain('session failures');
+      expect(texts).toContain('No network logs available for this session');
     });
 
     it('throws when mismatched log types name a session neither product knows', async () => {
@@ -393,7 +485,7 @@ describe('BrowserStack Failure Logs', () => {
         sessionType: 'automate'
       }, mockServer);
 
-      expect(automate.retrieveNetworkFailures).toHaveBeenCalledWith(mockSessionId, expect.anything());
+      expect(automate.retrieveNetworkFailures).toHaveBeenCalledWith(mockSessionId, expect.anything(), { throwOnNotFound: true });
       expect(result.content?.[0]?.type).toBe('text');
       if (result.content?.[0]?.type === 'text') {
         expect(result.content[0].text).toContain('Network Failures (1 found)');
@@ -490,6 +582,32 @@ describe('BrowserStack Failure Logs', () => {
         expect(result.content[0].text).toContain('Crash Failures (1 found)');
         expect(result.content[0].text).toContain('signal 11');
       }
+    });
+
+    it('fetches the page source from the text logs', async () => {
+      vi.mocked(appAutomate.retrievePageSource).mockResolvedValue('Page source captured at 7:0:42');
+      const result = await getFailureLogs({
+        sessionId: mockSessionId,
+        buildId: mockBuildId,
+        logTypes: ['pageSource'],
+        sessionType: 'app-automate'
+      }, {} as any);
+
+      expect(appAutomate.retrievePageSource).toHaveBeenCalledWith(mockSessionId, mockBuildId, expect.anything(), { throwOnNotFound: true });
+      expect(result.content.map((c: any) => c.text).join('\n')).toContain('Page source captured');
+    });
+
+    it('follows an Automate-labelled session to App Automate for pageSource', async () => {
+      (detectSession as any).mockResolvedValue({ sessionType: 'app-automate', hashedBuildId: 'resolved-build' });
+      vi.mocked(appAutomate.retrievePageSource).mockResolvedValue('Page source captured');
+      const result = await getFailureLogs({
+        sessionId: mockSessionId,
+        logTypes: ['pageSource'],
+        sessionType: 'automate'
+      }, {} as any);
+
+      expect(appAutomate.retrievePageSource).toHaveBeenCalledWith(mockSessionId, 'resolved-build', expect.anything(), { throwOnNotFound: true });
+      expect(result.isError).toBeUndefined();
     });
   });
 

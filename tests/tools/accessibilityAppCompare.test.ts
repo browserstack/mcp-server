@@ -789,9 +789,13 @@ describe("AccessibilityReportFetcher and Espresso / XCUITest build links", () =>
       })
       .mockResolvedValueOnce(ok({ builds: [], info: { next: null } }));
 
-    await expect(fetcher().sourceFromReportUrl(LINK)).rejects.toThrow(
-      /No App Accessibility build named "Build #13: Checkout.apk v1.0"/,
-    );
+    // The backend build name is now fenced; the guidance stays outside the block.
+    const err = await fetcher()
+      .sourceFromReportUrl(LINK)
+      .catch((e: Error) => e);
+    expect(err.message).toContain("No App Accessibility build named");
+    expect(err.message).toContain("Build #13: Checkout.apk v1.0");
+    expect(err.message).toContain("«UNTRUSTED build name ");
   });
 
   it("still takes the native build that started with the run when it names its framework", async () => {

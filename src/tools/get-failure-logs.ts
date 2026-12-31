@@ -20,7 +20,6 @@ import {
   retrieveDeviceLogs,
   retrieveAppiumLogs,
   retrieveCrashLogs,
-  retrievePageSource,
   retrieveAppNetworkLogs,
 } from "./failurelogs-utils/app-automate.js";
 
@@ -318,16 +317,6 @@ export async function getFailureLogs(
           results.push({ type: "text", text: response });
           break;
         }
-
-        case AppAutomateLogType.PageSource: {
-          response = await appLogs(logType, () =>
-            retrievePageSource(args.sessionId, buildId!, config, {
-              throwOnNotFound: true,
-            }),
-          );
-          results.push({ type: "text", text: response });
-          break;
-        }
       }
     }
   } catch (error) {
@@ -413,7 +402,6 @@ export default function registerGetFailureLogs(
             AppAutomateLogType.DeviceLogs,
             AppAutomateLogType.AppiumLogs,
             AppAutomateLogType.CrashLogs,
-            AppAutomateLogType.PageSource,
             SessionVideoLogType,
           ]),
         )

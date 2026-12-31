@@ -1172,7 +1172,7 @@ describe("what a web report's answer says about its issues", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(m.failureDetails).toHaveBeenCalledWith("scan-42", "run-7");
+    expect(m.failureDetails).toHaveBeenCalledWith("scan-42", "run-7", true);
     const body = text(result);
     // The reasons come from the scan and the site (a redirect target is the site's), so they
     // are quoted as data, with what to make of them outside.

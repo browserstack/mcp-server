@@ -2088,11 +2088,14 @@ async function scanOutcome(
     ];
   }
   if (status !== "completed") {
+    // Only a failed run gets a later reason worth waiting for. A cancelled one was the
+    // caller's choice, as failedScanRunResponse files it, whatever reason it carries.
     const [dashboardLink, details] = await Promise.all([
       scanner.dashboardLink(scanId),
-      scanner.failureDetails(scanId, scanRunId),
+      scanner.failureDetails(scanId, scanRunId, status === "failed"),
     ]);
-    attributeScanFailure(details);
+    if (status === "cancelled") markCallerFault();
+    else attributeScanFailure(details);
     return [
       createScanFailureResponse(
         scanName,

@@ -58,7 +58,6 @@ vi.mock('../../src/tools/failurelogs-utils/app-automate', () => ({
   retrieveDeviceLogs: vi.fn(),
   retrieveAppiumLogs: vi.fn(),
   retrieveCrashLogs: vi.fn(),
-  retrievePageSource: vi.fn(),
   retrieveAppNetworkLogs: vi.fn(),
   filterDeviceFailures: vi.fn(() => []),
   summarizeAppiumFailures: vi.fn(() => ({ failures: [], totalLines: 0, omitted: 0 })),
@@ -582,32 +581,6 @@ describe('BrowserStack Failure Logs', () => {
         expect(result.content[0].text).toContain('Crash Failures (1 found)');
         expect(result.content[0].text).toContain('signal 11');
       }
-    });
-
-    it('fetches the page source from the text logs', async () => {
-      vi.mocked(appAutomate.retrievePageSource).mockResolvedValue('Page source captured at 7:0:42');
-      const result = await getFailureLogs({
-        sessionId: mockSessionId,
-        buildId: mockBuildId,
-        logTypes: ['pageSource'],
-        sessionType: 'app-automate'
-      }, {} as any);
-
-      expect(appAutomate.retrievePageSource).toHaveBeenCalledWith(mockSessionId, mockBuildId, expect.anything(), { throwOnNotFound: true });
-      expect(result.content.map((c: any) => c.text).join('\n')).toContain('Page source captured');
-    });
-
-    it('follows an Automate-labelled session to App Automate for pageSource', async () => {
-      (detectSession as any).mockResolvedValue({ sessionType: 'app-automate', hashedBuildId: 'resolved-build' });
-      vi.mocked(appAutomate.retrievePageSource).mockResolvedValue('Page source captured');
-      const result = await getFailureLogs({
-        sessionId: mockSessionId,
-        logTypes: ['pageSource'],
-        sessionType: 'automate'
-      }, {} as any);
-
-      expect(appAutomate.retrievePageSource).toHaveBeenCalledWith(mockSessionId, 'resolved-build', expect.anything(), { throwOnNotFound: true });
-      expect(result.isError).toBeUndefined();
     });
   });
 

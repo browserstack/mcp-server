@@ -337,6 +337,24 @@ describe("startAccessibilityScan with scanScope", () => {
     expect(m.failureDetails).toHaveBeenCalledWith(expect.anything(), expect.anything(), true);
   });
 
+  // A cancelled run gets no later reason, and cancelling was the caller's choice.
+  it("does not wait for a cancelled run's reason, and files the run as the caller's", async () => {
+    m.waitUntilComplete.mockResolvedValue("cancelled");
+    m.failureDetails.mockResolvedValue({
+      reason: "Something went wrong. Please contact support if the issue persists",
+      pages: [],
+    });
+    const { run } = await tool();
+    const { withUpstreamScope } = await import("../../src/lib/upstream-status.js");
+    const scope: Record<string, unknown> = {};
+
+    await withUpstreamScope(scope, () => run({ name: "home", pageURL: "https://example.com/" }));
+
+    expect(m.failureDetails).toHaveBeenCalledWith(expect.anything(), expect.anything(), false);
+    expect(scope.callerFault).toBe(true);
+    expect(scope.upstreamFault).toBeUndefined();
+  });
+
   it("gives no scope hint for a page that failed for another reason", async () => {
     m.waitUntilComplete.mockResolvedValue("failed");
     m.failureDetails.mockResolvedValue({

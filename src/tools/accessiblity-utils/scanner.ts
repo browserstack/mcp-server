@@ -39,7 +39,7 @@ export const SCAN_WAIT_MS = 5 * 60 * 1000;
  */
 const GENERAL_REASON =
   /^something went wrong\. please contact support if the issue persists\.?$/i;
-/** How often, and how many times, the reason is read again while it is only that message. */
+/** How often, and how many times, the reason is read again while it is missing or only that message. */
 const REASON_REREAD_MS = 2000;
 const REASON_REREADS = 4;
 
@@ -560,7 +560,8 @@ export class AccessibilityScanner {
    * run is this one; each page's reason is in the run's scan logs ("[HTTP 403] Forbidden",
    * "Failed to start the test"). Either can be missing, and a read that fails gives nothing
    * rather than an error on top of the failed scan. With `justFailed`, a reason that is
-   * still the scanner's general message is read again for a few seconds.
+   * missing, or still the scanner's general message, is read again for a few seconds: the
+   * first read can fail, and the list can still show the run before this one.
    */
   async failureDetails(
     scanId: string,
@@ -575,8 +576,7 @@ export class AccessibilityScanner {
     for (
       let reread = 0;
       justFailed &&
-      reason &&
-      GENERAL_REASON.test(reason) &&
+      (!reason || GENERAL_REASON.test(reason)) &&
       reread < REASON_REREADS;
       reread++
     ) {

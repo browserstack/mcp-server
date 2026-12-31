@@ -223,5 +223,41 @@ describe("AccessibilityScanner.failureDetails", () => {
       expect((await details()).reason).toBe(GENERAL);
       expect(listReads()).toBe(1);
     });
+
+    // The first read can give nothing at all: the list read failed, or the list's last run
+    // is still the one before.
+    it("reads the reason again when the first read failed", async () => {
+      let read = 0;
+      m.get.mockImplementation(async ({ url }: { url: string }) => {
+        if (url.endsWith("/scan_logs")) return logs;
+        return read++ ? list({ scanRunId: 2, error: REAL }) : { ok: false, data: {} };
+      });
+      expect((await details(true)).reason).toBe(REAL);
+      expect(listReads()).toBe(2);
+    });
+
+    it("reads the reason again when the list does not have this run yet", async () => {
+      let read = 0;
+      m.get.mockImplementation(async ({ url }: { url: string }) => {
+        if (url.endsWith("/scan_logs")) return logs;
+        return list(read++ ? { scanRunId: 2, error: REAL } : { scanRunId: 1, error: "an older run" });
+      });
+      expect((await details(true)).reason).toBe(REAL);
+      expect(listReads()).toBe(2);
+    });
+
+    it("gives no reason when none ever comes", async () => {
+      reasons("");
+      const found = await details(true);
+      expect(found).not.toHaveProperty("reason");
+      expect(found.pages).toHaveLength(2);
+      expect(listReads()).toBe(5);
+    });
+
+    it("does not wait for a missing reason on a run that failed earlier", async () => {
+      reasons("", REAL);
+      expect(await details()).not.toHaveProperty("reason");
+      expect(listReads()).toBe(1);
+    });
   });
 });

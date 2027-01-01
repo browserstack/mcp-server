@@ -108,6 +108,26 @@ describe("the Web Accessibility dashboard capabilities", () => {
     }
   });
 
+  it("return the Screen Reader Agent report link and say why access is refused", () => {
+    const start = byName("start_screen_reader_agent_run");
+    const get = byName("get_screen_reader_agent_run");
+    expect(start.returns).toContain("data.reportUrl");
+    expect(get.returns).toContain("data.reportUrl");
+    // select refuses a field that is not listed, so the link has to be in the list.
+    expect(get.narrowable.fields).toContain("reportUrl");
+    expect(get.narrowable.fields).toContain("queuedReason");
+
+    const agent = dash.filter((c: any) =>
+      c.path.startsWith("/api/screen_reader_agent/"),
+    );
+    expect(agent.length).toBe(5);
+    for (const c of agent) {
+      const guidance = c.guidance.join(" ");
+      expect(guidance, c.name).toContain("requires_opt_in");
+      expect(guidance, c.name).toContain("requires_purchase");
+    }
+  });
+
   it("leave out what is served elsewhere or cannot be redacted", () => {
     const paths = dash.map((c: any) => `${c.method} ${c.path}`);
     // Saved login configs come back with raw authData; getAccessibilityAuthConfig strips it,

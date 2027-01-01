@@ -10,7 +10,8 @@ import globalConfig from "../config.js";
 import { redact } from "../tools/capability-registry/redact.js";
 import { stripUntrusted } from "./untrusted-content.js";
 import { isKnownProduct } from "../tools/capability-registry/config.js";
-import { accountRegion } from "./account-region.js";
+import { accountRegion, regionLookup, RegionSource } from "./account-region.js";
+import type { AuthFailureKind } from "./central-oauth.js";
 import { AxiosError } from "axios";
 import { HttpError } from "./error.js";
 import {
@@ -95,6 +96,8 @@ interface MCPEventPayload {
     failure_reason?: FailureReason;
     upstream_status?: number;
     account_region?: AccountRegion;
+    region_source?: RegionSource;
+    region_auth_failure?: AuthFailureKind;
   } & MCPEventExtras;
 }
 
@@ -147,11 +150,27 @@ const USAGE_FIELDS = new Set([
   "failure_class",
   "failure_reason",
   "account_region",
+  "region_source",
+  "region_auth_failure",
   "auth_failure_kind",
   "probe_status",
   "agent_note",
   "agent_fallback",
 ]);
+
+/**
+ * How the account's region was found, and why auth gave no token if it did not. A probe
+ * that succeeds leaves the call working, so without these a failing token lookup shows
+ * only in the logs. They describe the last lookup, which is reused across calls: a row
+ * with `probe` does not mean this call probed.
+ */
+function regionLookupProperties(config: any) {
+  const lookup = regionLookup(config);
+  return {
+    ...(lookup?.source ? { region_source: lookup.source } : {}),
+    ...(lookup?.authFailure ? { region_auth_failure: lookup.authFailure } : {}),
+  };
+}
 
 function forDataRegion(
   props: MCPEventPayload["event_properties"],
@@ -444,6 +463,9 @@ function failureClassOf(
       return byTokenMint(extras?.auth_failure_kind);
     return { failure_class: "caller" };
   }
+  // A token failure outside the registry (askBrowserStackAI) carries no refusal reason.
+  if (extras?.auth_failure_kind !== undefined)
+    return byTokenMint(extras.auth_failure_kind);
   if (scope.probeStatus !== undefined)
     return byProbe(scope.probeBlocked === true);
   if (status !== undefined && (status === 0 || status === 408 || status >= 500))
@@ -532,7 +554,10 @@ export async function withToolCall<T>(
             : {}),
           ...(attribution ?? {}),
           ...(accountRegionNow !== undefined
-            ? { account_region: accountRegionNow }
+            ? {
+                account_region: accountRegionNow,
+                ...regionLookupProperties(ctx.config ?? config),
+              }
             : {}),
           ...(ctx.error !== undefined ? errorProperties(ctx.error) : {}),
           ...(outcome === "error_result" && ctx.error === undefined && errorText

@@ -3,6 +3,7 @@ import logger from "../logger.js";
 import { apiClient } from "./apiClient.js";
 import { BrowserStackConfig } from "./types.js";
 import {
+  AuthFailureKind,
   CentralAuthError,
   fetchTokenTransport,
   mintCentralToken,
@@ -33,7 +34,20 @@ const PROBE_HOSTS: ReadonlyArray<[GrrRegion, string]> = [
 const REFUSED = new Set([401, 402, 403]);
 const MAX_ENTRIES = 1_000;
 
-interface Lookup {
+/**
+ * How the region in use was found: BrowserStack auth's token, a Test Management host that
+ * accepted the account, or the default host because every host refused it.
+ */
+export type RegionSource = "token" | "probe" | "fallback";
+
+/** What telemetry records about an account's region lookup. */
+export interface RegionLookup {
+  source?: RegionSource;
+  /** Why the latest lookup got no token, even when a probe then found the region. */
+  authFailure?: AuthFailureKind;
+}
+
+interface Lookup extends RegionLookup {
   settled?: AccountRegion;
   settledAt?: number;
   ttl?: number;
@@ -78,14 +92,17 @@ export function regionFromToken(token: string): AccountRegion {
   return "unknown";
 }
 
+interface TokenAnswer {
+  region: GrrRegion | "refused" | "unlisted" | null;
+  authFailure?: AuthFailureKind;
+}
+
 /**
  * The account's region from BrowserStack auth; "refused" when auth rejects the
  * credentials, "unlisted" when it names a region not known here, null when it can't
  * answer.
  */
-async function fromToken(
-  config: BrowserStackConfig,
-): Promise<GrrRegion | "refused" | "unlisted" | null> {
+async function fromToken(config: BrowserStackConfig): Promise<TokenAnswer> {
   try {
     const token = await mintCentralToken({
       url: AUTH_TOKEN_URL,
@@ -99,19 +116,18 @@ async function fromToken(
       cacheEnabled: false,
     });
     const region = regionFromToken(token);
-    return region === "unknown" ? "unlisted" : region;
+    return { region: region === "unknown" ? "unlisted" : region };
   } catch (error) {
     logger.warn(
       `Could not look up the account's region: ${(error as Error)?.message}`,
     );
+    // Anything else is a token that could not be read.
+    const authFailure =
+      error instanceof CentralAuthError ? error.kind : "unusable";
     // Auth answers a wrong key with a refusal (400 or 401), not a failure to answer.
-    if (
-      error instanceof CentralAuthError &&
-      (error.kind === "refused_credentials" || error.kind === "refused_scope")
-    ) {
-      return "refused";
-    }
-    return null;
+    const refused =
+      authFailure === "refused_credentials" || authFailure === "refused_scope";
+    return { region: refused ? "refused" : null, authFailure };
   }
 }
 
@@ -152,20 +168,30 @@ async function probe(
 
 interface Answer {
   region: GrrRegion;
+  source: RegionSource;
   ttl: number;
   /** The default host for want of an answer, not the account's region: never replaces a known one. */
   fallback?: true;
 }
 
-/** BrowserStack auth's answer, else a probe's; null when neither names a known region. */
-async function lookUp(config: BrowserStackConfig): Promise<Answer | null> {
-  const region = await fromToken(config);
+interface LookupResult {
+  /** Null when neither auth nor a probe names a known region. */
+  answer: Answer | null;
+  authFailure?: AuthFailureKind;
+}
+
+/** BrowserStack auth's answer, else a probe's. */
+async function lookUp(config: BrowserStackConfig): Promise<LookupResult> {
+  const { region, authFailure } = await fromToken(config);
   if (region && region !== "refused" && region !== "unlisted") {
-    return { region, ttl: REGION_TTL_MS };
+    return { answer: { region, source: "token", ttl: REGION_TTL_MS } };
   }
   const probed = await probe(config);
   if (probed && probed !== "rejected") {
-    return { region: probed, ttl: PROBED_TTL_MS };
+    return {
+      answer: { region: probed, source: "probe", ttl: PROBED_TTL_MS },
+      authFailure,
+    };
   }
   // Auth answered (refusing the key, or naming a region not known here) and every host
   // refused the account (401, 402, 403): that is about the account, not the lookup, a
@@ -173,9 +199,11 @@ async function lookUp(config: BrowserStackConfig): Promise<Answer | null> {
   // Send the call to the default host so the product reports the real problem, instead
   // of telling the user to retry a lookup that cannot change. When auth could not be
   // reached the region stays unknown, and the next call looks up again.
-  return region !== null && probed === "rejected"
-    ? { region: "us", ttl: PROBED_TTL_MS, fallback: true }
-    : null;
+  const answer: Answer | null =
+    region !== null && probed === "rejected"
+      ? { region: "us", source: "fallback", ttl: PROBED_TTL_MS, fallback: true }
+      : null;
+  return { answer, authFailure };
 }
 
 /**
@@ -213,9 +241,12 @@ export function accountRegion(
     settled: lookup?.settled,
     settledAt: lookup?.settledAt,
     ttl: lookup?.ttl,
+    source: lookup?.source,
+    authFailure: lookup?.authFailure,
   };
-  entry.pending = lookUp(config).then((answer) => {
+  entry.pending = lookUp(config).then(({ answer, authFailure }) => {
     entry.pending = undefined;
+    entry.authFailure = authFailure;
     if (answer === null || (answer.fallback && entry.settled)) {
       entry.failedAt = Date.now();
       return entry.settled ?? "unknown";
@@ -223,9 +254,19 @@ export function accountRegion(
     entry.settled = answer.region;
     entry.settledAt = Date.now();
     entry.ttl = answer.ttl;
+    entry.source = answer.source;
     entry.failedAt = undefined;
     return answer.region;
   });
   remember(key, entry);
   return entry.settled ?? entry.pending;
+}
+
+/** How the account's region was last looked up; undefined before any lookup. */
+export function regionLookup(
+  config: BrowserStackConfig | undefined,
+): RegionLookup | undefined {
+  if (!config) return undefined;
+  const lookup = lookups.get(keyFor(config));
+  return lookup && { source: lookup.source, authFailure: lookup.authFailure };
 }

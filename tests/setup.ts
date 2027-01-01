@@ -17,6 +17,7 @@ vi.mock("sharp", () => {
 // with withAccountRegion, and tests/lib/account-region.test.ts unmocks the lookup.
 vi.mock("../src/lib/account-region.js", () => ({
   accountRegion: () => undefined,
+  regionLookup: () => undefined,
 }));
 
 // No false-positive memory reads while fetching issues; tests/tools/fpMemory.test.ts

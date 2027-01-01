@@ -1,5 +1,6 @@
 import appConfig from "../../config.js";
 import logger from "../../logger.js";
+import type { AuthFailureKind } from "../../lib/central-oauth.js";
 
 /**
  * Where Atlas lives, and the timeout ladder.
@@ -72,7 +73,15 @@ export function runSettleCeilingMs(): number {
 }
 
 /** Thrown for anything this tool refuses to attempt. Never carries a credential. */
-export class AskError extends Error {}
+export class AskError extends Error {
+  constructor(
+    message: string,
+    /** Set when BrowserStack auth issued no token, so telemetry can say why. */
+    readonly authFailureKind?: AuthFailureKind,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * Off by default is wrong for a shipped feature, but a kill switch is not.

@@ -144,6 +144,38 @@ export class CallerError extends Error {
   }
 }
 
+/** One host the Test Management region probe tried, and how it answered. */
+export interface RegionProbeResult {
+  host: string;
+  /** The HTTP status, or 0 when the host never answered. */
+  status: number;
+  /** With status 0: the network error's code, such as ECONNRESET. */
+  code?: string;
+}
+
+/**
+ * TLS errors that mean the certificate presented is not one Node trusts: on BrowserStack's
+ * hosts, a proxy or security tool on the caller's network re-signing the traffic.
+ */
+export const TLS_INTERCEPTION_CODES: ReadonlySet<string> = new Set([
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+
+/** Whether every host tried failed the TLS certificate check. */
+export function everyHostRejectedCertificate(
+  results: ReadonlyArray<RegionProbeResult>,
+): boolean {
+  return (
+    results.length > 0 &&
+    results.every(
+      (r) => r.status === 0 && TLS_INTERCEPTION_CODES.has(r.code ?? ""),
+    )
+  );
+}
+
 /**
  * The Test Management region probe found no host that accepted the account. The
  * message is what the user sees (unchanged); `results` keeps each host's answer so
@@ -153,11 +185,15 @@ export class CallerError extends Error {
 export class RegionProbeError extends Error {
   constructor(
     message: string,
-    readonly results: ReadonlyArray<{ host: string; status: number }>,
+    readonly results: ReadonlyArray<RegionProbeResult>,
   ) {
     super(message);
     this.name = "RegionProbeError";
-    recordRegionProbeFailure(this.usStatus, this.everyHostBlocked);
+    recordRegionProbeFailure(
+      this.usStatus,
+      this.everyHostBlocked,
+      everyHostRejectedCertificate(results),
+    );
   }
 
   /** What the first (US) host answered; 0 when the connection was never answered. */

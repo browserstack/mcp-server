@@ -169,3 +169,99 @@ describe("getTMBaseURL — account region", () => {
     },
   );
 });
+
+describe("getTMBaseURL — socket errors and certificate errors", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const reset = () =>
+    Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+  const cert = () =>
+    Object.assign(new Error("self-signed certificate in certificate chain"), {
+      code: "SELF_SIGNED_CERT_IN_CHAIN",
+    });
+
+  it("retries a host once when its connection is reset, and uses it if the retry answers", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    (apiClient.get as any)
+      .mockRejectedValueOnce(reset())
+      .mockResolvedValueOnce({ ok: true });
+
+    await expect(getTMBaseURL(mockConfig)).resolves.toBe(
+      "https://test-management.browserstack.com",
+    );
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves to the next host when the retry is reset too", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    (apiClient.get as any)
+      .mockRejectedValueOnce(reset())
+      .mockRejectedValueOnce(reset())
+      .mockResolvedValueOnce({ ok: true });
+
+    await expect(getTMBaseURL(mockConfig)).resolves.toBe(
+      "https://test-management-eu.browserstack.com",
+    );
+    expect(apiClient.get).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry a host that timed out", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    // axios's own timeout error: code ECONNABORTED.
+    (apiClient.get as any)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("No answer from host for 120 s"), {
+          code: "ECONNABORTED",
+        }),
+      )
+      .mockResolvedValueOnce({ ok: true });
+
+    await expect(getTMBaseURL(mockConfig)).resolves.toBe(
+      "https://test-management-eu.browserstack.com",
+    );
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a certificate error", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    (apiClient.get as any)
+      .mockRejectedValueOnce(cert())
+      .mockResolvedValueOnce({ ok: true });
+
+    await expect(getTMBaseURL(mockConfig)).resolves.toBe(
+      "https://test-management-eu.browserstack.com",
+    );
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the user how to trust their network's certificate when every host fails the TLS check", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    (apiClient.get as any).mockRejectedValue(cert());
+
+    const err = (await getTMBaseURL(mockConfig).catch((e) => e)) as any;
+    expect(err.message).toMatch(
+      /^Unable to connect to BrowserStack Test Management/,
+    );
+    expect(err.message).toMatch(/BROWSERSTACK_LOCAL_OPTION_USECACERTIFICATE/);
+    expect(err.message).toMatch(/NODE_EXTRA_CA_CERTS/);
+    expect(err.message).toMatch(/SELF_SIGNED_CERT_IN_CHAIN/);
+    expect(err.results).toHaveLength(5);
+    expect(
+      err.results.every(
+        (r: any) => r.status === 0 && r.code === "SELF_SIGNED_CERT_IN_CHAIN",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the certificate hint out when only some hosts fail the TLS check", async () => {
+    const { apiClient, getTMBaseURL } = await loadModule(false);
+    (apiClient.get as any)
+      .mockRejectedValueOnce(cert())
+      .mockResolvedValue({ ok: false, status: 401 });
+
+    const err = (await getTMBaseURL(mockConfig).catch((e) => e)) as Error;
+    expect(err.message).not.toMatch(/NODE_EXTRA_CA_CERTS/);
+  });
+});

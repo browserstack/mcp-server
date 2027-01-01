@@ -62,6 +62,7 @@
         "name": "tm-maintain-test-cases",
         "title": "Test case maintenance",
         "handle": "update_test_cases_from_requirement",
+        "tagline": "when a PRD, spec or ticket changes",
         "description": "Checks a project's existing test cases against a new or changed requirement, drafts edits to the ones it affects and lists what no case covers, for review before saving. The uncovered gaps go on to test case generation.",
         "signals": [
           "requirement",
@@ -85,6 +86,7 @@
         "name": "tm-generate-test-data",
         "title": "Test data generation",
         "handle": "generate_test_data",
+        "tagline": "datasets, boundary values, valid/invalid inputs",
         "description": "Drafts datasets (named columns and rows) for data-driven testing from a requirement, random or derived from a stated rule, limit or boundary.",
         "signals": [
           "dataset",

@@ -176,7 +176,7 @@ export function registerPercyTools(
 
   tools.runPercyScan = server.tool(
     "runPercyScan",
-    "Run a Percy visual test scan. Example prompts : Run this Percy build/scan. Never run percy scan/build without this tool",
+    "Run a Percy visual test scan. E.g. Run this Percy build/scan. Never run percy scan/build without this tool",
     RunPercyScanParamsShape,
     {
       title: "Run Percy Scan",
@@ -202,7 +202,7 @@ export function registerPercyTools(
 
   tools.fetchPercyChanges = server.tool(
     "fetchPercyChanges",
-    "Retrieves and summarizes all visual changes detected by Percy AI between the latest and previous builds, helping quickly review what has changed in your project.",
+    "Summarizes all visual changes detected by Percy AI between the latest and previous builds.",
     FetchPercyChangesParamsShape,
     {
       title: "Fetch Percy Changes",
